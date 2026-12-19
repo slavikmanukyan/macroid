@@ -1,6 +1,7 @@
 package dev.macroid.ui
 
 import dev.macroid.service.ConnectionStatus
+import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -106,6 +107,14 @@ class MacroidStateHolder(
 
     fun setSyncSensitive(enabled: Boolean) {
         replace(_state.value.copy(syncSensitive = enabled))
+    }
+
+    fun setShizukuAutoSync(enabled: Boolean) {
+        replace(_state.value.copy(shizukuAutoSync = enabled))
+    }
+
+    fun setShizukuStatus(status: ShizukuAutoSyncStatus) {
+        replace(_state.value.copy(shizukuStatus = status))
     }
 
     fun setConnection(status: ConnectionStatus) {

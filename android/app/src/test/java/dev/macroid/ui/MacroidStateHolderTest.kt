@@ -64,6 +64,23 @@ class MacroidStateHolderTest {
     }
 
     @Test
+    fun shizukuAutoSyncDefaultsOffAndStatusCanMoveToActive() {
+        val holder = MacroidStateHolder()
+        assertFalse(holder.state.value.shizukuAutoSync)
+        assertEquals(
+            dev.macroid.shizuku.ShizukuAutoSyncStatus.DISABLED,
+            holder.state.value.shizukuStatus,
+        )
+        holder.setShizukuAutoSync(true)
+        holder.setShizukuStatus(dev.macroid.shizuku.ShizukuAutoSyncStatus.ACTIVE)
+        assertTrue(holder.state.value.shizukuAutoSync)
+        assertEquals(
+            dev.macroid.shizuku.ShizukuAutoSyncStatus.ACTIVE,
+            holder.state.value.shizukuStatus,
+        )
+    }
+
+    @Test
     fun pairingFailureStatesAreDistinct() {
         val holder = MacroidStateHolder()
         holder.setPairingError(PairingError.EXPIRED_CODE)

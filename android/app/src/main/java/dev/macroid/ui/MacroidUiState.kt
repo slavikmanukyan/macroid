@@ -3,6 +3,7 @@ package dev.macroid.ui
 import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.PROTOCOL_VERSION
 import dev.macroid.service.ConnectionStatus
+import dev.macroid.shizuku.ShizukuAutoSyncStatus
 
 data class SyncedClipboardItem(
     val text: String,
@@ -38,6 +39,8 @@ data class MacroidUiState(
     val paused: Boolean = false,
     val autoSyncOnFocus: Boolean = true,
     val syncSensitive: Boolean = false,
+    val shizukuAutoSync: Boolean = false,
+    val shizukuStatus: ShizukuAutoSyncStatus = ShizukuAutoSyncStatus.DISABLED,
     val tailscaleHint: String = "Keep Tailscale connected. Android cleartext ws:// needs a MagicDNS host such as my-mac.tailnet.ts.net.",
     val recentItems: List<SyncedClipboardItem> = emptyList(),
     val pairing: PairingFormState = PairingFormState(),

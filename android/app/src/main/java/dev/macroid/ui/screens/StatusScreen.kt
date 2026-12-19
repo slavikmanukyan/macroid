@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
 import dev.macroid.service.ConnectionStatus
+import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.SyncedClipboardItem
 
@@ -109,6 +110,13 @@ private fun ConnectionCard(state: MacroidUiState) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.connection_status), style = MaterialTheme.typography.titleMedium)
             Text(connectionLabel(state), style = MaterialTheme.typography.headlineSmall)
+            if (state.shizukuAutoSync && state.shizukuStatus == ShizukuAutoSyncStatus.ACTIVE) {
+                Text(
+                    stringResource(R.string.status_auto_sync_active),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             if (state.isPaired) {
                 AssistChip(
                     onClick = {},

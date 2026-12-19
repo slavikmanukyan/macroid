@@ -62,6 +62,7 @@ Clipboard data is **sensitive by default**. Controls:
 | Empty clipboard | Allowed, but implementations MAY debounce clears (300ms) to avoid wipe storms. |
 | No cloud history | Macroid does not persist clipboard bodies. Loop prevention keeps only `lastRemoteAppliedHash` in memory. |
 | Android 10+ read restriction | Background services cannot read the clipboard. Default Android → Mac paths require a focused activity, share sheet, or app focus. |
+| Optional Shizuku auto-sync | Off by default. When the user opts in and grants Shizuku, a shell-UID UserService can read background clips. Sensitive clips are still skipped unless “sync sensitive content” is on. Shizuku itself is a privileged helper the user installs and starts; Macroid does not bundle it. |
 
 v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
 

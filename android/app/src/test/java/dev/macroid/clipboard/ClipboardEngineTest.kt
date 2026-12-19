@@ -71,6 +71,50 @@ class ClipboardEngineTest {
     }
 
     @Test
+    fun autoWatchCapturedTextIsAcceptedWhenBackgroundClipboardIsEmpty() {
+        clipboard.itemCount = 0
+        clipboard.text = null
+        val accepted = engine.tryAcceptCapturedText(
+            text = "from-shizuku",
+            reason = ClipboardPushReason.AUTO_WATCH,
+        )
+        assertTrue(accepted)
+        assertEquals(1, outbound.size)
+        assertEquals("from-shizuku", outbound.single().update.text)
+        assertEquals(ClipboardPushReason.AUTO_WATCH, outbound.single().reason)
+    }
+
+    @Test
+    fun autoWatchHonorsSensitiveFilterAndRemoteEcho() {
+        clipboard.itemCount = 0
+        assertFalse(
+            engine.tryAcceptCapturedText(
+                text = "secret",
+                reason = ClipboardPushReason.AUTO_WATCH,
+                sensitive = true,
+            )
+        )
+        engine.syncSensitive = true
+        assertTrue(
+            engine.tryAcceptCapturedText(
+                text = "secret",
+                reason = ClipboardPushReason.AUTO_WATCH,
+                sensitive = true,
+            )
+        )
+
+        engine.write(dev.macroid.protocol.ClipboardDigest.snapshot("from-mac"))
+        outbound.clear()
+        assertFalse(
+            engine.tryAcceptCapturedText(
+                text = "from-mac",
+                reason = ClipboardPushReason.AUTO_WATCH,
+            )
+        )
+        assertTrue(outbound.isEmpty())
+    }
+
+    @Test
     fun sensitiveFlagSkipsLocalPushCompletely() {
         clipboard.itemCount = 1
         clipboard.text = "secret"

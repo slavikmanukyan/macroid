@@ -52,4 +52,23 @@ class ClipboardPushCoordinatorTest {
         val decision = coordinator.evaluateExplicit("hello", ClipboardPushReason.APP_FOCUS)
         assertEquals(PushDecision.Skip(SkipReason.TOO_LARGE), decision)
     }
+
+    @Test
+    fun autoWatchSkipsUnchangedRemoteEchoAndOversizedClips() {
+        val coordinator = ClipboardPushCoordinator(maxBytes = 8)
+        val first = coordinator.evaluateAutoWatch("hello")
+        assertTrue(first is PushDecision.Send)
+        assertEquals(PushDecision.Skip(SkipReason.UNCHANGED), coordinator.evaluateAutoWatch("hello"))
+        coordinator.noteRemoteApply(dev.macroid.protocol.ClipboardDigest.snapshot("from-mac"))
+        // noteRemoteApply records lastFocusHash, so the inbound write is treated
+        // as unchanged rather than re-broadcast.
+        assertEquals(
+            PushDecision.Skip(SkipReason.UNCHANGED),
+            coordinator.evaluateAutoWatch("from-mac"),
+        )
+        assertEquals(
+            PushDecision.Skip(SkipReason.TOO_LARGE),
+            coordinator.evaluateAutoWatch("too-large"),
+        )
+    }
 }

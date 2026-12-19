@@ -32,6 +32,7 @@ open class MainActivity : ComponentActivity() {
         maybeRequestNotificationPermission()
         handlePairingIntent(intent)
         MacroidRuntime.startSyncService()
+        MacroidRuntime.refreshShizuku()
         enableEdgeToEdge()
         setContent {
             MacroidTheme {
@@ -50,6 +51,7 @@ open class MainActivity : ComponentActivity() {
         if (hasWindowFocus()) {
             checkFocusedClipboard()
         }
+        MacroidRuntime.refreshShizuku()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

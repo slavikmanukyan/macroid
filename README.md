@@ -8,7 +8,7 @@
 [![macOS](https://img.shields.io/badge/macOS-14%2B-black.svg)](macos/)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84.svg)](android/)
 
-Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. The wire protocol is intentionally small, versioned, and extensible so file drop, notification mirroring, and quick actions can land as new message types — not as a rewrite.
+Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. The wire protocol is intentionally small, versioned, and extensible so file drop, notification mirroring, and quick actions can land as new message types — not as a rewrite.
 
 Traffic stays on [Tailscale](https://tailscale.com/) WireGuard. There is **no Macroid cloud**, no account, and no clipboard content leaving your tailnet.
 
@@ -63,6 +63,7 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 | Now (v1) | Next |
 | --- | --- |
 | Bidirectional UTF-8 clipboard sync | Image / rich clipboard |
+| Optional Shizuku background Android → Mac sync | — |
 | Device pairing (6-digit code + QR) | File drop / AirDrop-style send |
 | Capability negotiation (`device.hello`) | Notification mirroring |
 | SHA-256 loop prevention | Quick actions / commands |
@@ -76,6 +77,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 - **Tailscale CGNAT / MagicDNS only.** Example hosts: `my-mac.tailnet.ts.net`, `100.64.0.10` (generic — not real nodes). LAN and public binds are rejected in production builds.
 - **Pairing token + Bearer auth** after a short-lived 6-digit code. WebSocket upgrades use `Authorization: Bearer` only. Optional HMAC for later hardening.
 - **Clipboard privacy:** password-manager bundle/package IDs are excluded; a `sensitive` flag can skip writing secrets. Details in [`docs/SECURITY.md`](docs/SECURITY.md).
+- **Optional Shizuku auto-sync:** off by default. Setup notes: [`docs/SHIZUKU.md`](docs/SHIZUKU.md).
 
 ## Quick start
 
@@ -84,6 +86,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 3. Build and install the Android app (`android/` — minSdk 29, targetSdk 35).
 4. On the Mac, generate a pairing code. On the phone, scan the QR (or type the MagicDNS name + 6 digits).
 5. Copy text on either device. It should appear on the other.
+6. Optional: install [Shizuku](https://shizuku.rikka.app/download/), start it with Wireless Debugging, then enable **Automatic Background Sync (Shizuku)** in Macroid Settings. After a reboot, start Shizuku again unless you use root or Sui.
 
 Until the platform agents land, the modules are **compilable skeletons** plus a **normative protocol**. Validate the contract from any machine:
 
