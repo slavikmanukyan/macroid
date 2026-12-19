@@ -189,9 +189,11 @@ private fun readUntilHeadersEnd(input: BufferedInputStream): ByteArray? {
 
 internal class FakeWebSocket(
     private val request: Request,
-    private val listener: WebSocketListener
+    private val listener: WebSocketListener,
+    private val onSend: (String) -> Unit = {},
 ) : WebSocket {
     val sent = CopyOnWriteArrayList<String>()
+    private val sentSignals = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     @Volatile var closeCode: Int? = null
     @Volatile var closeReason: String? = null
 
@@ -200,7 +202,23 @@ internal class FakeWebSocket(
     override fun send(text: String): Boolean {
         if (closeCode != null) return false
         sent += text
+        sentSignals.trySend(text)
+        onSend(text)
         return true
+    }
+
+    suspend fun awaitSent(
+        timeoutMs: Long = 15_000L,
+        predicate: (String) -> Boolean,
+    ): String {
+        sent.firstOrNull(predicate)?.let { return it }
+        return kotlinx.coroutines.withTimeout(timeoutMs) {
+            while (true) {
+                val text = sentSignals.receive()
+                if (predicate(text)) return@withTimeout text
+            }
+            error("unreachable")
+        }
     }
     override fun send(bytes: ByteString): Boolean = false
     override fun close(code: Int, reason: String?): Boolean {
@@ -225,10 +243,16 @@ internal class FakeWebSocketConnector(
     @Volatile var lastListener: WebSocketListener? = null
     @Volatile var lastSocket: FakeWebSocket? = null
 
+    val deviceHello = kotlinx.coroutines.CompletableDeferred<String>()
+
     override fun open(request: Request, listener: WebSocketListener): WebSocket {
         requests += request
         lastListener = listener
-        val socket = FakeWebSocket(request, listener)
+        val socket = FakeWebSocket(request, listener) { text ->
+            if (text.contains("\"type\":\"device.hello\"")) {
+                deviceHello.complete(text)
+            }
+        }
         sockets += socket
         lastSocket = socket
         openCount.incrementAndGet()
@@ -236,6 +260,10 @@ internal class FakeWebSocketConnector(
             listener.onOpen(socket, switchingProtocols(request))
         }
         return socket
+    }
+
+    suspend fun awaitDeviceHello(timeoutMs: Long = 15_000L): String {
+        return kotlinx.coroutines.withTimeout(timeoutMs) { deviceHello.await() }
     }
 
     fun openNow() {

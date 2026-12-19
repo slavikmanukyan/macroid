@@ -147,6 +147,9 @@ object MacroidRuntime : ClipboardPushTrigger {
         clipboardEngine.maxImageBytes = prefs.getInt(KEY_MAX_IMAGE_BYTES, 8_388_608)
         clipboardAccess.maxImageBytes = clipboardEngine.maxImageBytes
         clipboardAccess.maxImageDimension = prefs.getInt(KEY_MAX_IMAGE_DIMENSION, 4096)
+        clipboardEngine.asyncLocalChange = { reason ->
+            scope.launch { clipboardEngine.requestPushAwaitingImage(reason) }
+        }
         ClipboardPushBus.bind(clipboardEngine)
         MacroidClientRegistry.pairingClient = transport.pairing
         MacroidClientRegistry.socketClient = TlsAwareSocketClient(transport.socket) {
@@ -307,7 +310,8 @@ object MacroidRuntime : ClipboardPushTrigger {
         )
         val shizukuEnabled = prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
         stateHolder.setShizukuAutoSync(shizukuEnabled)
-        if (shizukuEnabled) {
+        val paired = prefs.getString(KEY_HOST, null) != null
+        if (shizukuEnabled && paired) {
             shizukuController.setEnabled(true)
         }
         val mirroring = prefs.getBoolean(KEY_NOTIFICATION_MIRRORING, false)
@@ -357,16 +361,18 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (!initialized) return
         if (!peerSupportsImage()) return
         if (!stateHolder.state.value.autoSyncOnFocus) return
-        if (clipboardEngine.snapshotImageForRequest() == null) return
-        clipboardEngine.requestPush(dev.macroid.clipboard.ClipboardPushReason.APP_FOCUS)
+        scope.launch {
+            if (clipboardEngine.snapshotImageForRequest() == null) return@launch
+            clipboardEngine.requestPushAwaitingImage(dev.macroid.clipboard.ClipboardPushReason.APP_FOCUS)
+        }
     }
 
     fun onAppFocused(text: String?, sensitive: Boolean = false) {
         if (!initialized) return
-        if (peerSupportsImage() && clipboardEngine.snapshotImageForRequest() != null) {
-            return
-        }
         scope.launch {
+            if (peerSupportsImage() && clipboardEngine.snapshotImageForRequest() != null) {
+                return@launch
+            }
             val auto = stateHolder.state.value.autoSyncOnFocus
             when (val decision = coordinator.evaluateFocus(text, auto)) {
                 is PushDecision.Send -> send(decision, sensitive)
@@ -375,24 +381,38 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
     }
 
-    fun onExplicitText(text: String?, reason: ClipboardPushReason, sensitive: Boolean = false) {
-        if (!initialized) return
-        if (peerSupportsImage()) {
-            val image = clipboardEngine.snapshotImageForRequest()
-            if (image != null) {
-                clipboardEngine.requestPush(reason)
-                return
-            }
+    fun onExplicitText(
+        text: String?,
+        reason: ClipboardPushReason,
+        sensitive: Boolean = false,
+        onComplete: ((clipIsImage: Boolean) -> Unit)? = null,
+    ) {
+        if (!initialized) {
+            onComplete?.invoke(false)
+            return
         }
         scope.launch {
-            when (val decision = coordinator.evaluateExplicit(text, reason)) {
-                is PushDecision.Send -> send(decision, sensitive)
-                is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
+            var clipIsImage = false
+            try {
+                if (peerSupportsImage()) {
+                    val image = clipboardEngine.snapshotImageForRequest()
+                    if (image != null) {
+                        clipIsImage = true
+                        clipboardEngine.requestPushAwaitingImage(reason)
+                        return@launch
+                    }
+                }
+                when (val decision = coordinator.evaluateExplicit(text, reason)) {
+                    is PushDecision.Send -> send(decision, sensitive)
+                    is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
+                }
+            } finally {
+                onComplete?.invoke(clipIsImage)
             }
         }
     }
 
-    fun focusedClipIsImage(): Boolean {
+    suspend fun focusedClipIsImage(): Boolean {
         if (!initialized) return false
         return peerSupportsImage() && clipboardEngine.snapshotImageForRequest() != null
     }
@@ -491,6 +511,9 @@ object MacroidRuntime : ClipboardPushTrigger {
                 status = orchestrator.status.value
             )
             startSyncService()
+            if (prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false) && ::shizukuController.isInitialized) {
+                shizukuController.setEnabled(true)
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -541,6 +564,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     suspend fun unpair() {
+        cancelActiveTransfersForUnpair()
         orchestrator.unpair()
         peerCapabilities = emptySet()
         tokenStore.clear()
@@ -551,10 +575,43 @@ object MacroidRuntime : ClipboardPushTrigger {
             .remove(KEY_TOKEN)
             .remove(KEY_PEER_ID)
             .remove(KEY_PEER_NAME)
+            .putBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
             .apply()
+        stateHolder.setShizukuAutoSync(false)
         stateHolder.markUnpaired()
         appContext.stopService(Intent(appContext, ClipboardSyncService::class.java))
         publish()
+    }
+
+    private suspend fun cancelActiveTransfersForUnpair() {
+        mediaCancelled = true
+        stateHolder.setMediaProgress(null, null)
+        val cancels = RuntimeSessionCleanup.unpairLocalResources(
+            engine = if (::fileDropEngine.isInitialized) fileDropEngine else null,
+        ) {
+            if (::shizukuController.isInitialized) {
+                shizukuController.stop()
+            }
+        }
+        if (::fileDropHandler.isInitialized) {
+            cancels.forEach { cancel ->
+                try {
+                    fileDropHandler.sendCancel(cancel)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Peer may already be unreachable; local state is still cleared.
+                }
+            }
+        }
+        if (::fileDropEngine.isInitialized) {
+            deleteOutboundCache()
+            stateHolder.setPendingFileDrop(null)
+            stateHolder.setFileDropProgress(null)
+            if (::appContext.isInitialized) {
+                FileDropNotifier.clear(appContext)
+            }
+        }
     }
 
     fun setAutoSyncOnFocus(enabled: Boolean) {
@@ -566,12 +623,28 @@ object MacroidRuntime : ClipboardPushTrigger {
     fun syncSensitive(): Boolean = stateHolder.state.value.syncSensitive
 
     fun setSyncMedia(enabled: Boolean) {
+        val previous = stateHolder.state.value.syncMedia
         stateHolder.setSyncMedia(enabled)
         if (::clipboardEngine.isInitialized) {
             clipboardEngine.syncMedia = enabled
         }
         prefs.edit().putBoolean(KEY_SYNC_MEDIA, enabled).apply()
         publish()
+        val paired = initialized && orchestrator().session != null
+        val syncEnabled = stateHolder.state.value.syncEnabled
+        val paused = stateHolder.state.value.paused
+        if (RuntimeSessionCleanup.shouldRenegotiateHello(paired, syncEnabled, paused, previous, enabled)) {
+            val runtimeOrchestrator = orchestrator()
+            scope.launch {
+                try {
+                    RuntimeSessionCleanup.renegotiateHello(runtimeOrchestrator)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Reconnect failures surface through the existing status collector.
+                }
+            }
+        }
     }
 
     fun setMaxImageBytes(value: Int) {
@@ -845,7 +918,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     private fun localCapabilities(): List<String> =
-        if (stateHolder.state.value.syncMedia) DeviceHello.V11_CAPABILITIES else DeviceHello.V1_CAPABILITIES
+        RuntimeSessionCleanup.localCapabilities(stateHolder.state.value.syncMedia)
 
     private fun peerSupportsImage(): Boolean =
         stateHolder.state.value.syncMedia &&
@@ -860,11 +933,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         deviceName = "Android",
         platform = "android",
         appVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug"),
-        capabilities = if (stateHolder.state.value.syncMedia) {
-            DeviceHello.V11_CAPABILITIES
-        } else {
-            DeviceHello.V1_CAPABILITIES
-        }
+        capabilities = RuntimeSessionCleanup.localCapabilities(stateHolder.state.value.syncMedia)
     )
 
     private suspend fun send(decision: PushDecision.Send, sensitive: Boolean, quiet: Boolean = false) {

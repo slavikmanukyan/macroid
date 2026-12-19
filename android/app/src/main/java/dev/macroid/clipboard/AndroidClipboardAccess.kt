@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.os.Looper
 import android.os.PersistableBundle
 import androidx.core.content.FileProvider
 import dev.macroid.protocol.MAX_CLIPBOARD_IMAGE_BYTES
@@ -17,8 +16,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /**
  * Real [ClipboardAccess] backed by [ClipboardManager]. Clipboard reads guard
@@ -36,25 +33,41 @@ class AndroidClipboardAccess(
     private val listeners =
         mutableMapOf<() -> Unit, ClipboardManager.OnPrimaryClipChangedListener>()
 
-    override fun read(): LocalClipboardState {
+    override fun read(): LocalClipboardState = readMetadata().state
+
+    override suspend fun readSnapshot(): LocalClipboardState {
+        val metadata = readMetadata()
+        val image = if (!metadata.state.sensitive && metadata.state.itemCount > 0) {
+            readImage(metadata.uri, metadata.description)
+        } else {
+            null
+        }
+        return metadata.state.copy(image = image)
+    }
+
+    private fun readMetadata(): ClipboardMetadata {
         val clip = clipboard.primaryClip
-            ?: return LocalClipboardState(itemCount = 0, text = null, sensitive = false)
+            ?: return ClipboardMetadata(
+                state = LocalClipboardState(itemCount = 0, text = null, sensitive = false),
+                uri = null,
+                description = null,
+            )
         val sensitive = isSensitiveClip(clip.description)
         val text = ClipboardText.coercePrimaryText(clip.itemCount) {
             clip.getItemAt(0).coerceToText(context)
         }
         val html = if (clip.itemCount > 0) clip.getItemAt(0).htmlText else null
-        val image = if (!sensitive && clip.itemCount > 0) {
-            readImage(clip.getItemAt(0).uri, clip.description)
-        } else {
-            null
-        }
-        return LocalClipboardState(
-            itemCount = clip.itemCount,
-            text = text,
-            sensitive = sensitive,
-            html = html,
-            image = image,
+        val uri = if (clip.itemCount > 0) clip.getItemAt(0).uri else null
+        return ClipboardMetadata(
+            state = LocalClipboardState(
+                itemCount = clip.itemCount,
+                text = text,
+                sensitive = sensitive,
+                html = html,
+                image = null,
+            ),
+            uri = uri,
+            description = clip.description,
         )
     }
 
@@ -94,22 +107,17 @@ class AndroidClipboardAccess(
         clipboard.removePrimaryClipChangedListener(wrapped)
     }
 
-    private fun readImage(uri: Uri?, description: ClipDescription?): LocalClipboardImage? {
+    private suspend fun readImage(uri: Uri?, description: ClipDescription?): LocalClipboardImage? {
         if (uri == null) return null
-        val mime = description?.let { desc ->
-            (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }
-                .firstOrNull { it == "image/png" || it == "image/jpeg" || it.startsWith("image/") }
-        } ?: context.contentResolver.getType(uri) ?: return null
-        val work = {
+        return ClipboardImageIo.runRead {
+            val mime = description?.let { desc ->
+                (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }
+                    .firstOrNull { it == "image/png" || it == "image/jpeg" || it.startsWith("image/") }
+            } ?: context.contentResolver.getType(uri) ?: return@runRead null
             val bytes = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { readCapped(it, MAX_SOURCE_BYTES) }
             }.getOrNull()
             if (bytes == null) null else downscale(bytes, if (mime == "image/jpeg") "image/jpeg" else "image/png")
-        }
-        return if (Looper.myLooper() == Looper.getMainLooper()) {
-            runCatching { imageExecutor.submit(work).get(8, TimeUnit.SECONDS) }.getOrNull()
-        } else {
-            work()
         }
     }
 
@@ -118,8 +126,7 @@ class AndroidClipboardAccess(
         ByteArrayInputStream(bytes).use { BitmapFactory.decodeStream(it, null, bounds) }
         val width = bounds.outWidth
         val height = bounds.outHeight
-        if (width <= 0 || height <= 0) return null
-        if (width > MAX_SOURCE_DIMENSION || height > MAX_SOURCE_DIMENSION) return null
+        if (!ClipboardImageIo.sourceWithinCaps(bytes.size, width, height)) return null
         val detected = detectMime(bytes) ?: mimeType
         if ((detected == "image/png" || detected == "image/jpeg") &&
             bytes.size <= maxImageBytes &&
@@ -194,7 +201,6 @@ class AndroidClipboardAccess(
         const val IMAGE_DIR = "clipboard-images"
         const val MAX_SOURCE_BYTES = 32 * 1024 * 1024
         const val MAX_SOURCE_DIMENSION = 16_384
-        private val imageExecutor = Executors.newSingleThreadExecutor()
 
         internal fun readCapped(stream: InputStream, maxBytes: Int): ByteArray? {
             val output = ByteArrayOutputStream()
@@ -230,3 +236,9 @@ class AndroidClipboardAccess(
         }
     }
 }
+
+private data class ClipboardMetadata(
+    val state: LocalClipboardState,
+    val uri: Uri?,
+    val description: ClipDescription?,
+)

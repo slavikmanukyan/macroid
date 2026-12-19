@@ -194,12 +194,44 @@ class OkHttpMacroidSocketClientTest {
             }
         )
         session.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
-        val socket = connector.sockets.single()
-        waitUntil { socket.sent.any { it.contains("\"type\":\"device.hello\"") } }
-        val hello = MacroidJson.decodeEnvelope(socket.sent.first { it.contains("\"type\":\"device.hello\"") })
+        val helloJson = connector.awaitDeviceHello()
+        val hello = MacroidJson.decodeEnvelope(helloJson)
         assertEquals(MessageTypes.DEVICE_HELLO, hello.type)
         assertEquals(LOCAL_DEVICE_ID, hello.sourceDeviceId)
         session.disconnect()
+    }
+
+    @Test
+    fun connectSendsDeviceHelloWhenOpenCallbackRunsBeforeSocketRefIsStored() = runBlocking {
+        val immediateScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val connector = FakeWebSocketConnector()
+        val client = OkHttpMacroidSocketClient(
+            router = MessageRouter(),
+            localDeviceId = LOCAL_DEVICE_ID,
+            helloFactory = {
+                DeviceHello(
+                    deviceId = LOCAL_DEVICE_ID,
+                    deviceName = "Android",
+                    platform = "android",
+                    appVersion = "0.1.0",
+                    capabilities = DeviceHello.V1_CAPABILITIES
+                )
+            },
+            connector = connector,
+            reconnectPolicy = ReconnectPolicy(jitterRatio = 0.0),
+            scope = immediateScope,
+            sleeper = { },
+            heartbeatIntervalMs = 60_000L,
+            heartbeatTimeoutMs = 120_000L
+        )
+        clients += client
+        client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val helloJson = connector.awaitDeviceHello()
+        val hello = MacroidJson.decodeEnvelope(helloJson)
+        assertEquals(MessageTypes.DEVICE_HELLO, hello.type)
+        assertEquals(LOCAL_DEVICE_ID, hello.sourceDeviceId)
+        client.disconnect()
+        immediateScope.cancel()
     }
 
     @Test

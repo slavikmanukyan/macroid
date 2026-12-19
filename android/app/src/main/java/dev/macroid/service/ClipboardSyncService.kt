@@ -10,7 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import dev.macroid.MainActivity
+import dev.macroid.ui.MainActivity
 import dev.macroid.R
 import dev.macroid.clipboard.ClipboardPushReason
 import kotlinx.coroutines.CoroutineScope
