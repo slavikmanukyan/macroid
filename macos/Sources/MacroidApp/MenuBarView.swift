@@ -7,36 +7,31 @@ struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-            StatusBadge(status: model.status)
-            peerRow
-            syncToggle
-            mediaProgressRow
-            actionRow
-            fileDropSection
-            quickActionsSection
-            Divider()
-            historySection
-            Divider()
-            footer
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                headerBar
+                statusHeaderCard
+                controlsCard
+                mediaProgressRow
+                fileDropSection
+                quickActionsSummary
+                inlineStatusBanner
+                historySection
+                footer
+            }
+            .padding(12)
         }
-        .padding(14)
         .frame(width: 340)
+        .frame(maxHeight: 520)
         .task {
             await model.start()
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Macroid")
-                    .font(.headline)
-                Text("Clipboard and file drop over Tailscale")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private var headerBar: some View {
+        HStack(alignment: .center) {
+            Text("Macroid")
+                .font(.headline)
             Spacer()
             SettingsLink {
                 Image(systemName: "gearshape")
@@ -44,38 +39,92 @@ struct MenuBarView: View {
             .buttonStyle(.borderless)
             .help("Settings")
             .accessibilityLabel("Settings")
+            .keyboardShortcut(",", modifiers: .command)
         }
     }
 
-    private var peerRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Active peer")
-                .font(.caption)
+    private var statusHeaderCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatusBadge(status: model.status)
+            peerSummary
+            Text(model.tailscaleStatusLine)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .textSelection(.enabled)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var peerSummary: some View {
+        VStack(alignment: .leading, spacing: 2) {
             if let peer = model.activePeer {
                 Text(peer.deviceName)
-                    .font(.body.weight(.medium))
+                    .font(.subheadline.weight(.medium))
                 Text(peer.displayHost)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             } else {
                 Text("No phone paired")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var syncToggle: some View {
-        Toggle(isOn: Binding(
-            get: { model.autoSync },
-            set: { model.setAutoSync($0) }
-        )) {
-            Text("Sync")
+    private var controlsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(
+                get: { model.autoSync },
+                set: { model.setAutoSync($0) }
+            )) {
+                Text("Auto-sync clipboard")
+            }
+            .toggleStyle(.switch)
+            .accessibilityHint("Turns automatic clipboard sync on or off")
+
+            primaryActions
+
+            if MenuBarPresentation.pairingIsPrimaryAction(hasPairedPeer: model.activePeer != nil) {
+                Button {
+                    beginPairing()
+                } label: {
+                    Label("Pair New Device…", systemImage: "qrcode")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
         }
-        .toggleStyle(.switch)
-        .accessibilityHint("Turns automatic clipboard sync on or off")
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var primaryActions: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task { await model.pushClipboardNow() }
+            } label: {
+                Label("Push Clipboard", systemImage: "doc.on.clipboard")
+                    .frame(maxWidth: .infinity)
+            }
+            .keyboardShortcut("p", modifiers: [.command])
+            .disabled(model.status == .tailscaleOffline)
+
+            Button {
+                model.chooseAndSendFile()
+            } label: {
+                Label("Send File…", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
+        }
+        .buttonStyle(.bordered)
     }
 
     @ViewBuilder
@@ -91,38 +140,10 @@ struct MenuBarView: View {
                 }
                 .buttonStyle(.borderless)
             }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-    }
-
-    private var actionRow: some View {
-        VStack(spacing: 8) {
-            Button {
-                Task { await model.pushClipboardNow() }
-            } label: {
-                Label("Push Clipboard Now", systemImage: "arrow.up.doc")
-                    .frame(maxWidth: .infinity)
-            }
-            .keyboardShortcut("p", modifiers: [.command])
-            .disabled(model.status == .tailscaleOffline)
-
-            Button {
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: AppWindowID.pairing)
-                Task { await model.beginPairing() }
-            } label: {
-                Label("Pair New Device…", systemImage: "qrcode")
-                    .frame(maxWidth: .infinity)
-            }
-
-            Button {
-                model.chooseAndSendFile()
-            } label: {
-                Label("Send File…", systemImage: "arrow.up.doc.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
-        }
-        .buttonStyle(.bordered)
     }
 
     private var fileDropSection: some View {
@@ -173,30 +194,38 @@ struct MenuBarView: View {
         }
     }
 
-    private var quickActionsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Quick Actions")
+    @ViewBuilder
+    private var quickActionsSummary: some View {
+        let granted = QuickAction.allCases.filter { model.isActionAllowed($0) }
+        if let summary = MenuBarPresentation.quickActionsSummary(grantedDisplayNames: granted.map(\.displayName)) {
+            Text(summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            let granted = QuickAction.allCases.filter { model.isActionAllowed($0) }
-            if granted.isEmpty {
-                Text("All remote actions are denied. Allow them in Settings.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(granted.map(\.displayName).joined(separator: " · "))
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let message = model.lastQuickActionMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Quick actions. \(summary)")
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var inlineStatusBanner: some View {
+        if let status = MenuBarPresentation.inlineStatus(
+            lastError: model.lastError,
+            lastActionMessage: model.lastActionMessage,
+            lastQuickActionMessage: model.lastQuickActionMessage
+        ) {
+            Text(status.text)
+                .font(.caption)
+                .foregroundStyle(status.isError ? Color.red : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    (status.isError ? Color.red : Color.secondary).opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .accessibilityLabel(status.isError ? "Error. \(status.text)" : status.text)
+        }
     }
 
     private var historySection: some View {
@@ -215,67 +244,70 @@ struct MenuBarView: View {
             }
 
             if model.history.isEmpty {
-                Text("Synced items appear here. Sensitive clips are omitted.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "doc.on.clipboard")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text("Synced items appear here. Sensitive clips are omitted.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(model.history.prefix(8)) { entry in
-                            Button {
-                                model.copyHistoryItem(entry)
-                            } label: {
-                                HStack(alignment: .top, spacing: 8) {
-                                    Image(systemName: entry.direction == .remote ? "arrow.down.left" : "arrow.up.right")
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(model.history.prefix(8)) { entry in
+                        Button {
+                            model.copyHistoryItem(entry)
+                        } label: {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: entry.direction == .remote ? "arrow.down.left" : "arrow.up.right")
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 14)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.preview)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                    Text(entry.recordedAt, style: .relative)
+                                        .font(.caption2)
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 14)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.preview)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                        Text(entry.recordedAt, style: .relative)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
                                 }
-                                .padding(.vertical, 4)
-                                .contentShape(Rectangle())
+                                Spacer(minLength: 0)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Copy \(entry.preview)")
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Copy \(entry.preview)")
                     }
                 }
-                .frame(maxHeight: 180)
-            }
-
-            if let message = model.lastActionMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let error = model.lastError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
             }
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var footer: some View {
         HStack {
-            Text(model.tailscaleStatusLine)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            if !MenuBarPresentation.pairingIsPrimaryAction(hasPairedPeer: model.activePeer != nil) {
+                Button("Pair New Device…") {
+                    beginPairing()
+                }
+                .buttonStyle(.borderless)
+                .font(.caption)
+            }
             Spacer()
             Button("Quit") {
                 NSApplication.shared.terminate(nil)
             }
             .keyboardShortcut("q", modifiers: [.command])
         }
+    }
+
+    private func beginPairing() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: AppWindowID.pairing)
+        Task { await model.beginPairing() }
     }
 }
 
@@ -296,8 +328,6 @@ struct StatusBadge: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Status \(status.title). \(status.detail)")
     }

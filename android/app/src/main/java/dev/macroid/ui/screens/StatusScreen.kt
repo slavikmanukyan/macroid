@@ -6,6 +6,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,10 +23,12 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +63,7 @@ import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import dev.macroid.ui.ConnectionTone
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.SyncedClipboardItem
+import dev.macroid.ui.TailscaleHint
 import dev.macroid.ui.canRetryConnection
 import dev.macroid.ui.connectionTone
 import dev.macroid.ui.theme.MacroidSpacing
@@ -84,11 +89,19 @@ fun StatusScreen(
     onCancelFileDrop: () -> Unit = {},
     onQuickAction: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
-    onRetryConnection: () -> Unit = {}
+    onRetryConnection: () -> Unit = {},
+    onFeedbackShown: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val hostCopied = stringResource(R.string.host_copied)
+    LaunchedEffect(state.feedbackNonce) {
+        val message = state.feedback
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(message)
+            onFeedbackShown()
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -113,6 +126,9 @@ fun StatusScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
+            if (!state.isPaired) {
+                PairHeroCard(onPair = onPair)
+            }
             ConnectionCard(
                 state = state,
                 onRetry = onRetryConnection,
@@ -122,19 +138,12 @@ fun StatusScreen(
                     }
                 }
             )
-            Button(
-                onClick = onPushClipboard,
-                enabled = state.isPaired && state.syncEnabled && !state.paused,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.push_clipboard))
-            }
-            OutlinedButton(
-                onClick = onSendFile,
-                enabled = state.isPaired && state.syncEnabled && !state.paused,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.send_file))
+            if (state.isPaired) {
+                PrimaryActionRow(
+                    enabled = state.syncEnabled && !state.paused,
+                    onPushClipboard = onPushClipboard,
+                    onSendFile = onSendFile
+                )
             }
             FileDropSection(
                 state = state,
@@ -155,13 +164,12 @@ fun StatusScreen(
                 onQuickAction = onQuickAction,
                 onOpenUrl = onOpenUrl
             )
-            Text(
-                text = state.tailscaleHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            state.feedback?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
+            if (TailscaleHint.isVisible(state.tailscaleHint)) {
+                Text(
+                    text = state.tailscaleHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             state.mediaProgress?.let { progress ->
                 Text(state.mediaTransferLabel ?: stringResource(R.string.media_sending))
@@ -173,20 +181,58 @@ fun StatusScreen(
                     Text(stringResource(R.string.media_transfer_cancel))
                 }
             }
-            if (!state.isPaired) {
-                Button(onClick = onPair, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pair_with_mac))
-                }
-            } else {
-                OutlinedButton(onClick = onPair, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.pair_another))
-                }
-            }
             RecentList(
                 items = state.recentItems,
                 onCopy = onCopyRecent,
                 onClear = onClearRecent
             )
+        }
+    }
+}
+
+@Composable
+private fun PairHeroCard(onPair: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(MacroidSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
+        ) {
+            Text(stringResource(R.string.pair_with_mac), style = MaterialTheme.typography.headlineSmall)
+            Text(
+                stringResource(R.string.not_paired_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(onClick = onPair, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.pair_with_mac))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrimaryActionRow(
+    enabled: Boolean,
+    onPushClipboard: () -> Unit,
+    onSendFile: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+    ) {
+        Button(
+            onClick = onPushClipboard,
+            enabled = enabled,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(stringResource(R.string.push_clipboard))
+        }
+        OutlinedButton(
+            onClick = onSendFile,
+            enabled = enabled,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(stringResource(R.string.send_file))
         }
     }
 }
@@ -345,7 +391,9 @@ private fun QuickActionsCard(
     onQuickAction: (String) -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
-    var urlDraft by remember { mutableStateOf("https://example.com") }
+    var urlDraft by remember { mutableStateOf("") }
+    var urlExpanded by remember { mutableStateOf(false) }
+    var confirmLock by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(MacroidSpacing.card),
@@ -357,35 +405,88 @@ private fun QuickActionsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(
-                onClick = { onQuickAction("lock_mac") },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.action_lock_mac)) }
-            Button(
-                onClick = { onQuickAction("pause_media") },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.action_pause_media)) }
-            Button(
-                onClick = { onQuickAction("toggle_mute") },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.action_toggle_mute)) }
-            OutlinedTextField(
-                value = urlDraft,
-                onValueChange = { urlDraft = it },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.action_open_url_hint)) },
-                singleLine = true,
+                horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+            ) {
+                CompactActionChip(
+                    label = stringResource(R.string.action_lock_mac),
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = { confirmLock = true }
+                )
+                CompactActionChip(
+                    label = stringResource(R.string.action_pause_media),
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onQuickAction("pause_media") }
+                )
+                CompactActionChip(
+                    label = stringResource(R.string.action_toggle_mute),
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onQuickAction("toggle_mute") }
+                )
+            }
+            TextButton(
+                onClick = { urlExpanded = !urlExpanded },
                 enabled = enabled
-            )
-            OutlinedButton(
-                onClick = { onOpenUrl(urlDraft) },
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(stringResource(R.string.action_open_url)) }
+            ) {
+                Text(stringResource(R.string.action_open_url_expand))
+            }
+            if (urlExpanded) {
+                OutlinedTextField(
+                    value = urlDraft,
+                    onValueChange = { urlDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text(stringResource(R.string.action_open_url_hint)) },
+                    singleLine = true,
+                    enabled = enabled
+                )
+                OutlinedButton(
+                    onClick = { onOpenUrl(urlDraft) },
+                    enabled = enabled && urlDraft.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.action_open_url)) }
+            }
         }
+    }
+    if (confirmLock) {
+        AlertDialog(
+            onDismissRequest = { confirmLock = false },
+            title = { Text(stringResource(R.string.lock_mac_confirm_title)) },
+            text = { Text(stringResource(R.string.lock_mac_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmLock = false
+                        onQuickAction("lock_mac")
+                    }
+                ) { Text(stringResource(R.string.lock_mac_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLock = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CompactActionChip(
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2)
     }
 }
 

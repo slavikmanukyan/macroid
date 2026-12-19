@@ -12,7 +12,7 @@
     <string name="back">Back</string>
     <string name="sync_toggle">Sync</string>
     <string name="pair_with_mac">Pair with Mac</string>
-    <string name="pair_another">Pairing</string>
+    <string name="pair_another">Pair another Mac</string>
     <string name="pair_title">Pair</string>
     <string name="connection_status">Connection</string>
     <string name="unknown_host">Unknown host</string>
@@ -105,9 +105,10 @@
     <string name="protocol_version_label">Protocol version %1$d</string>
     <string name="push_clipboard_sent">Clipboard pushed to Mac</string>
     <string name="push_clipboard_empty">Clipboard is empty</string>
-    <string name="share_sent">Shared text sent to Macroid</string>
+    <string name="share_sent">Sending to Macroid…</string>
     <string name="share_empty">Nothing to share</string>
-    <string name="share_file_sent">Shared file sent to Macroid</string>
+    <string name="share_file_sent">Sending to Macroid…</string>
+    <string name="share_sending">Sending to Macroid…</string>
     <string name="send_file">Send file</string>
     <string name="file_drop_channel">File drop</string>
     <string name="file_drop_incoming_title">Incoming file</string>
@@ -124,6 +125,11 @@
     <string name="action_pause_media">Pause Media</string>
     <string name="action_toggle_mute">Toggle Mute</string>
     <string name="action_open_url">Open URL on Mac</string>
+    <string name="action_open_url_expand">Open URL…</string>
     <string name="action_open_url_hint">https://example.com</string>
+    <string name="lock_mac_confirm_title">Lock this Mac?</string>
+    <string name="lock_mac_confirm_body">The paired Mac will lock immediately.</string>
+    <string name="lock_mac_confirm">Lock Mac</string>
+    <string name="cancel">Cancel</string>
     <string name="quick_action_tile_label">Lock Mac</string>
 </resources>
