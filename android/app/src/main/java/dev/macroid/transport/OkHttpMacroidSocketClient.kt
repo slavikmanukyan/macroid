@@ -192,9 +192,13 @@ class OkHttpMacroidSocketClient(
         val gen = generation.incrementAndGet()
         connected.set(false)
         peerHelloReceived.set(false)
+        socketRef.set(null)
         val request = buildUpgradeRequest(url, deviceToken)
         val listener = SessionListener(gen)
-        socketRef.set(connector.open(request, listener))
+        // Publish the socket from onOpen so a synchronous open callback cannot
+        // race sendHello against a null socketRef.
+        val socket = connector.open(request, listener)
+        socketRef.compareAndSet(null, socket)
     }
 
     private fun disconnectLocked(notify: Boolean) {
@@ -466,6 +470,9 @@ class OkHttpMacroidSocketClient(
         private val gen: Int
     ) : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
+            if (gen == generation.get()) {
+                socketRef.set(webSocket)
+            }
             onSocketOpen(gen)
         }
 

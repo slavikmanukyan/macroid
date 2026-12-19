@@ -310,7 +310,8 @@ object MacroidRuntime : ClipboardPushTrigger {
         )
         val shizukuEnabled = prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
         stateHolder.setShizukuAutoSync(shizukuEnabled)
-        if (shizukuEnabled) {
+        val paired = prefs.getString(KEY_HOST, null) != null
+        if (shizukuEnabled && paired) {
             shizukuController.setEnabled(true)
         }
         val mirroring = prefs.getBoolean(KEY_NOTIFICATION_MIRRORING, false)
@@ -574,7 +575,9 @@ object MacroidRuntime : ClipboardPushTrigger {
             .remove(KEY_TOKEN)
             .remove(KEY_PEER_ID)
             .remove(KEY_PEER_NAME)
+            .putBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
             .apply()
+        stateHolder.setShizukuAutoSync(false)
         stateHolder.markUnpaired()
         appContext.stopService(Intent(appContext, ClipboardSyncService::class.java))
         publish()

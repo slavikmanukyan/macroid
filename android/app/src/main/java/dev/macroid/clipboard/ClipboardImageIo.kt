@@ -4,6 +4,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
@@ -19,12 +20,19 @@ import kotlinx.coroutines.withTimeout
 object ClipboardImageIo {
     const val READ_TIMEOUT_MS = 8_000L
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     suspend fun <T> runRead(
         timeoutMs: Long = READ_TIMEOUT_MS,
         dispatcher: CoroutineDispatcher = Dispatchers.IO,
         block: () -> T,
     ): T? {
-        val work = CoroutineScope(dispatcher).async { block() }
+        val scope = if (dispatcher === Dispatchers.IO) {
+            ioScope
+        } else {
+            CoroutineScope(SupervisorJob() + dispatcher)
+        }
+        val work = scope.async { block() }
         return try {
             withTimeout(timeoutMs) { work.await() }
         } catch (_: TimeoutCancellationException) {
