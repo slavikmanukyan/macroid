@@ -27,10 +27,16 @@ object MacroidJson {
     )
 
     fun decodeEnvelope(raw: String): Envelope {
+        JsonLimits.assertSafe(raw)
         val element = format.parseToJsonElement(raw).jsonObject
         val unknown = element.keys - envelopeKeys
         require(unknown.isEmpty()) { "Unknown envelope fields: $unknown" }
         return format.decodeFromJsonElement(Envelope.serializer(), element)
+    }
+
+    fun <T> decodeJson(raw: String, serializer: kotlinx.serialization.KSerializer<T>): T {
+        JsonLimits.assertSafe(raw)
+        return format.decodeFromString(serializer, raw)
     }
 
     inline fun <reified T> decodePayload(payload: JsonObject): T =

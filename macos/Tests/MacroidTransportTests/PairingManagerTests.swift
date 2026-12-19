@@ -146,6 +146,14 @@ final class PairingManagerTests: XCTestCase {
         XCTAssertFalse(ConstantTime.equals("482917", "48291"))
     }
 
+    func testConstantTimeTokenCompare() {
+        let token = "macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldA"
+        XCTAssertTrue(ConstantTime.equals(token, token))
+        XCTAssertFalse(ConstantTime.equals(token, token + "x"))
+        XCTAssertFalse(ConstantTime.equals(token, "macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldB"))
+        XCTAssertFalse(ConstantTime.equals(token, ""))
+    }
+
     func testDeviceTokenDescriptionNeverLeaksRawValue() {
         let token = SecureRandom.deviceToken()
         XCTAssertEqual(String(describing: token), "DeviceToken(***)")

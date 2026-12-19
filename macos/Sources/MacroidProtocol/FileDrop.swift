@@ -169,7 +169,23 @@ public enum FileNameSanitizer: Sendable {
         }
         if base.isEmpty || base == "." || base == ".." { return nil }
         if utf8ByteCount(base) > nameMaxBytes { return nil }
+        if isReservedName(base) { return nil }
         return base
+    }
+
+    /// Windows reserved device names are rejected even on POSIX hosts so a
+    /// drop cannot create `CON` / `NUL` / `COM1` on a later hop.
+    public static func isReservedName(_ filename: String) -> Bool {
+        let stem = filename.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+            .first
+            .map(String.init)?
+            .uppercased() ?? filename.uppercased()
+        let reserved: Set<String> = [
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+        ]
+        return reserved.contains(stem)
     }
 
     public static func collisionSafeName(_ filename: String, existing: Set<String>) -> String {

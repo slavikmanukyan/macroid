@@ -30,6 +30,11 @@ final class FileDropEngineTests: XCTestCase {
         XCTAssertNil(FileNameSanitizer.sanitize("..\\secret.txt"))
         XCTAssertNil(FileNameSanitizer.sanitize("foo/../../etc/passwd"))
         XCTAssertNil(FileNameSanitizer.sanitize("hello\u{0007}.txt"))
+        XCTAssertNil(FileNameSanitizer.sanitize("hello\u{0000}.txt"))
+        XCTAssertNil(FileNameSanitizer.sanitize("CON"))
+        XCTAssertNil(FileNameSanitizer.sanitize("nul.txt"))
+        XCTAssertNil(FileNameSanitizer.sanitize("COM1.log"))
+        XCTAssertNil(FileNameSanitizer.sanitize("LPT9"))
         XCTAssertNil(FileNameSanitizer.sanitize("."))
         XCTAssertNil(FileNameSanitizer.sanitize(".."))
         XCTAssertNil(FileNameSanitizer.sanitize(""))
@@ -297,6 +302,52 @@ final class FileDropEngineTests: XCTestCase {
         XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: downloads.path)).isEmpty)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
         XCTAssertTrue(leftovers.filter { $0.hasSuffix(".part") }.isEmpty)
+    }
+
+    func testOversizedChunkIsRejected() throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        let huge = Data(repeating: 0x61, count: MacroidConstants.maxFileDropChunkBytes + 1)
+        let chunk = FileDropChunk.make(
+            transferId: offer.transferId,
+            index: 0,
+            offset: 0,
+            bytes: huge
+        )
+        XCTAssertThrowsError(try receiver.handleChunk(chunk)) { error in
+            XCTAssertEqual(error as? FileDropError, .invalidChunk)
+        }
+    }
+
+    func testSymlinkPartFileIsRejected() throws {
+        let offer = FileDropOffer(
+            transferId: LowercaseUUID(string: "11111111-1111-4111-8111-111111111101")!,
+            filename: "hello.txt",
+            byteLength: 5,
+            sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        )
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        let outside = root.appendingPathComponent("outside.txt")
+        try Data("secret".utf8).write(to: outside)
+        let part = temp.appendingPathComponent("\(offer.transferId.description).part")
+        try FileManager.default.createSymbolicLink(at: part, withDestinationURL: outside)
+        XCTAssertThrowsError(try receiver.acceptPending()) { error in
+            XCTAssertEqual(error as? FileDropError, .ioFailure)
+        }
+        XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), "secret")
+    }
+
+    func testStaleTempFilesAreRemoved() throws {
+        let stale = temp.appendingPathComponent("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.part")
+        try Data("old".utf8).write(to: stale)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-90_000)],
+            ofItemAtPath: stale.path
+        )
+        receiver.cleanupStaleTemps(maxAge: 60)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stale.path))
     }
 
     func testCollisionSafeSave() throws {

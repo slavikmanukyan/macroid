@@ -124,6 +124,7 @@ class SyncOrchestrator(
         }
         _status.value = ConnectionStatus.CONNECTING
         try {
+            socketClient.bindExpectedPeer(current.peerDeviceId)
             socketClient.connect(current.endpoint, current.token)
             _status.value = ConnectionStatus.CONNECTED
         } catch (error: Exception) {

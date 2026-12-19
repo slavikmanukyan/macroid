@@ -25,4 +25,8 @@ class TlsAwareSocketClient(
     override suspend fun disconnect() {
         inner.disconnect()
     }
+
+    override fun bindExpectedPeer(deviceId: String?) {
+        inner.bindExpectedPeer(deviceId)
+    }
 }

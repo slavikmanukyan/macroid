@@ -13,6 +13,7 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
     private let clock: any TransportClock
     private let queue = DispatchQueue(label: "dev.macroid.transport")
     private let state = ServerState()
+    private let connections = ConnectionLimiter()
 
     public var bindAddress: String { configuration.bindAddress }
 
@@ -176,6 +177,18 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
     private func accept(_ connection: NWConnection) async {
         let io = NWConnectionIO(connection: connection, queue: queue)
         io.start()
+        if !connections.tryAcquire(limit: configuration.maxConcurrentConnections) {
+            TransportLog.info("rejected connection: concurrency limit")
+            try? await io.send(HTTPResponse.error(status: 503, reason: "Service Unavailable", code: "too_many_connections").serialize())
+            io.cancel()
+            return
+        }
+        var handedToSession = false
+        defer {
+            if !handedToSession {
+                connections.release()
+            }
+        }
         let remote = io.remoteHost.map(SourceAddress.normalize) ?? ""
         if !SourceAddress.isAllowed(remote, allowLoopback: configuration.allowLoopback) {
             TransportLog.info("rejected source outside tailnet")
@@ -197,7 +210,7 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         }
 
         if request.path == MacroidConstants.wsPath {
-            await handleWebSocketUpgrade(request, io: io)
+            handedToSession = await handleWebSocketUpgrade(request, io: io)
             return
         }
 
@@ -296,26 +309,27 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         }
     }
 
-    private func handleWebSocketUpgrade(_ request: HTTPRequest, io: NWConnectionIO) async {
+    /// Returns `true` when the TCP connection was handed to [SessionManager].
+    private func handleWebSocketUpgrade(_ request: HTTPRequest, io: NWConnectionIO) async -> Bool {
         guard request.method == "GET", request.wantsWebSocketUpgrade else {
             try? await io.send(HTTPResponse.error(status: 400, reason: "Bad Request", code: "upgrade_required").serialize())
             io.cancel()
-            return
+            return false
         }
         if request.hasQueryString {
             try? await io.send(HTTPResponse.error(status: 401, reason: "Unauthorized", code: "unauthorized").serialize())
             io.cancel()
-            return
+            return false
         }
         guard let key = request.header("sec-websocket-key"), !key.isEmpty else {
             try? await io.send(HTTPResponse.error(status: 400, reason: "Bad Request", code: "missing_websocket_key").serialize())
             io.cancel()
-            return
+            return false
         }
         if let version = request.header("sec-websocket-version"), version != "13" {
             try? await io.send(HTTPResponse.error(status: 400, reason: "Bad Request", code: "unsupported_websocket_version").serialize())
             io.cancel()
-            return
+            return false
         }
         let device: PairedDevice
         do {
@@ -323,16 +337,43 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         } catch {
             try? await io.send(HTTPResponse.error(status: 401, reason: "Unauthorized", code: "unauthorized").serialize())
             io.cancel()
-            return
+            return false
         }
         let accept = WebSocketAccept.value(for: key)
         do {
             try await io.send(HTTPCodec.switchingProtocols(accept: accept))
         } catch {
             io.cancel()
-            return
+            return false
         }
-        await sessions.attach(io: io, device: device)
+        let limiter = connections
+        let released = ResumeFlag()
+        await sessions.attach(io: io, device: device) {
+            if released.take() {
+                limiter.release()
+            }
+        }
+        return true
+    }
+}
+
+/// Caps in-flight TCP connections so a tailnet peer cannot exhaust file descriptors.
+final class ConnectionLimiter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func tryAcquire(limit: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if count >= limit { return false }
+        count += 1
+        return true
+    }
+
+    func release() {
+        lock.lock()
+        defer { lock.unlock() }
+        if count > 0 { count -= 1 }
     }
 }
 

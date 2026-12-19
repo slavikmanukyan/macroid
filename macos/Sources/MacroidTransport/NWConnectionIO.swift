@@ -87,6 +87,7 @@ final class NWConnectionIO: @unchecked Sendable {
     }
 
     private func readHTTPRequestBody(maxHeaderBytes: Int, maxBodyBytes: Int) async throws -> HTTPRequest {
+        let maxBufferBytes = maxHeaderBytes + maxBodyBytes + 1_024
         while true {
             do {
                 if let parsed = try HTTPCodec.parseRequest(
@@ -100,11 +101,12 @@ final class NWConnectionIO: @unchecked Sendable {
             } catch HTTPParseError.incomplete {
                 // keep reading
             }
-            try await fill()
+            try await fill(maxBufferBytes: maxBufferBytes)
         }
     }
 
     func readWebSocketFrame(maxFrameBytes: Int) async throws -> WebSocketFrame {
+        let maxBufferBytes = maxFrameBytes + 32
         while true {
             if let parsed = try WebSocketCodec.parseFrame(
                 from: buffer,
@@ -114,11 +116,11 @@ final class NWConnectionIO: @unchecked Sendable {
                 buffer = Data(buffer.dropFirst(parsed.1))
                 return parsed.0
             }
-            try await fill()
+            try await fill(maxBufferBytes: maxBufferBytes)
         }
     }
 
-    private func fill() async throws {
+    private func fill(maxBufferBytes: Int) async throws {
         let chunk: Data = try await withCheckedThrowingContinuation { continuation in
             connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { data, _, isComplete, error in
                 if let error {
@@ -138,6 +140,9 @@ final class NWConnectionIO: @unchecked Sendable {
         }
         if chunk.isEmpty {
             throw ConnectionIOError.closed
+        }
+        if buffer.count + chunk.count > maxBufferBytes {
+            throw ConnectionIOError.failed(TransportError.frameTooLarge)
         }
         buffer.append(chunk)
     }
