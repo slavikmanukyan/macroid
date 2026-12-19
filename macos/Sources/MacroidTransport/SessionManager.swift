@@ -43,7 +43,7 @@ public actor SessionManager {
         }
     }
 
-    public func attach(io: NWConnectionIO, device: PairedDevice) async {
+    func attach(io: NWConnectionIO, device: PairedDevice) async {
         if let existing = sessions[device.deviceId] {
             await close(session: existing, reason: .replaced, notify: true)
         }
