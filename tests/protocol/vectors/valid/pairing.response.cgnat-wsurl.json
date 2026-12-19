@@ -1,6 +1,6 @@
 {
   "id": "pairing-response-cgnat-wsurl",
-  "description": "wsUrl may use a generic Tailscale CGNAT literal.",
+  "description": "wsUrl may use a generic Tailscale CGNAT literal. Protocol-valid; Android cleartext ws:// requires MagicDNS because network_security_config cannot scope CIDR.",
   "schema": "pairing.response",
   "expect": "valid",
   "document": {

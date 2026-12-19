@@ -44,6 +44,10 @@ Android  ── Tailscale WireGuard ──  macOS
 
 All v1 URLs are rooted at `http://<tailscale-host>:17490`. Implementations MAY use `https://` later; v1 assumes **Tailscale provides the encrypted pipe**, so cleartext HTTP *inside the tailnet* is acceptable. Do **not** expose these ports on LAN or public interfaces.
 
+IPv6 host literals MUST be bracketed in URLs (`http://[fd7a:115c:a1e0::1]:17490`, `ws://[fd7a:115c:a1e0::1]:17490/v1/ws`, `wss://…`).
+
+**Android cleartext policy (normative for the Android client):** Android `network_security_config` can allow cleartext only by domain name, not by CIDR. Cleartext `http://` / `ws://` on Android therefore REQUIRES MagicDNS (`*.ts.net`, enabled by default in Tailscale). `wss://` issued with `tailscale cert` also works on `*.ts.net`. CGNAT (`100.64.0.0/10`) and Tailscale IPv6 ULA literals remain valid protocol hosts (schemas, vectors, macOS), but the Android client MUST NOT open cleartext sockets to raw IP literals. See [docs/TAILSCALE_SETUP.md](../docs/TAILSCALE_SETUP.md) and [docs/SECURITY.md](../docs/SECURITY.md).
+
 ### 3.1 Bind policy
 
 The host MUST bind the server to:
@@ -113,12 +117,12 @@ Revokes the token presented in `Authorization`. **204** on success. **401** if u
 
 ### 3.3 WebSocket `/v1/ws`
 
-1. Client sends `Authorization: Bearer <deviceToken>` on the upgrade request. Implementations MAY also accept `?access_token=` for environments that cannot set WS headers; hosts that accept the query parameter MUST still require a paired token.
+1. Client MUST send `Authorization: Bearer <deviceToken>` on the WebSocket upgrade request. Hosts MUST NOT accept a query-string token (`?access_token=` or any other query parameter). Tokens in URLs leak into HTTP access logs, crash breadcrumbs, and proxy traces.
 2. After upgrade, **both** peers MUST send `device.hello` as their first envelope within **10 seconds**.
 3. If capability negotiation fails (see [§5](#5-capability-negotiation)), the socket is closed with code `4403`.
 4. Subsequent messages are JSON text frames, one envelope per frame.
 5. Binary frames are **reserved** for a future `file.drop.chunk` transport (see [§9](#9-extensibility)). v1 peers MUST close with `4400` if they receive a binary frame. Do not send binary in v1.
-6. Maximum frame size: **1,114,112** bytes (`1 MiB` clipboard + envelope overhead). Larger frames → close `4420`.
+6. Maximum frame size: **2,621,440** bytes (2.5 MiB). A 1 MiB UTF-8 clipboard payload can expand under JSON escaping (`\"`, `\\`, `\u00XX`) plus envelope overhead; the frame cap MUST stay above that expanded size so the host returns a `too_large` ack instead of closing `4420`. Larger frames → close `4420`.
 
 Close codes (v1):
 
@@ -367,7 +371,9 @@ URI form (optional, same data):
 macroid://pair?v=1&host=my-mac.tailnet.ts.net&port=17490&code=482917&deviceId=11111111-1111-4111-8111-111111111111
 ```
 
-`host` MUST be a MagicDNS name (`*.ts.net`), a CGNAT IPv4 literal (`100.64.0.0/10`), or a Tailscale IPv6 ULA (`fd7a:115c:a1e0::/48`). LAN hostnames and public IPs are invalid in v1.
+`host` MUST be a MagicDNS name (`*.ts.net`), a CGNAT IPv4 literal in `100.64.0.0/10` (`100.64.0.0`–`100.127.255.255`, each octet `0`–`255`), or a Tailscale IPv6 ULA (`fd7a:115c:a1e0::/48`). Addresses such as `100.63.0.10`, `100.128.0.10`, or `100.64.0.999` are invalid. LAN hostnames and public IPs are invalid in v1.
+
+Android clients pairing over cleartext MUST use the MagicDNS form. See [§3](#3-transport).
 
 ### 7.2 Pairing request
 
@@ -395,7 +401,7 @@ macroid://pair?v=1&host=my-mac.tailnet.ts.net&port=17490&code=482917&deviceId=11
 }
 ```
 
-`wsUrl` MUST target a Tailscale host: MagicDNS `*.ts.net`, IPv4 in `100.64.0.0/10`, or IPv6 in `fd7a:115c:a1e0::/48` (bracketed in the URL). Public DNS names, LAN IPs, and non-Tailscale hosts are invalid. Path MUST be `/v1/ws`.
+`wsUrl` MUST target a Tailscale host: MagicDNS `*.ts.net`, IPv4 in `100.64.0.0/10` with each octet `0`–`255`, or IPv6 in `fd7a:115c:a1e0::/48` (bracketed in the URL). Public DNS names, LAN IPs, and non-Tailscale hosts are invalid. Path MUST be `/v1/ws`. Android cleartext `ws://` REQUIRES a MagicDNS host; `wss://` on `*.ts.net` is also valid.
 
 `deviceToken` is an opaque, high-entropy (≥128 bits) secret. Prefix `macroid_` is recommended so log scanners can redact it. Store it in the platform keystore / Keychain, **never** in source control, screenshots, or issue trackers.
 
@@ -408,6 +414,8 @@ After pairing, every authenticated HTTP request and the WebSocket upgrade MUST i
 ```
 Authorization: Bearer <deviceToken>
 ```
+
+WebSocket upgrades MUST use this header only. Query-string tokens are forbidden.
 
 Unknown, revoked, or malformed tokens → **401**.
 

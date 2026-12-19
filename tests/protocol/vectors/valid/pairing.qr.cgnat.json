@@ -1,6 +1,6 @@
 {
   "id": "pairing-qr-cgnat",
-  "description": "QR payload using a generic Tailscale CGNAT literal.",
+  "description": "QR payload using a generic Tailscale CGNAT literal. Protocol-valid; Android cleartext dialing still requires MagicDNS (*.ts.net).",
   "schema": "pairing.qr",
   "expect": "valid",
   "document": {

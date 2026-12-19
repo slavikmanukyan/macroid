@@ -1,6 +1,6 @@
 {
   "id": "pairing-qr-ipv6-ula",
-  "description": "QR payload using a generic Tailscale IPv6 ULA (documentation prefix, not a real node).",
+  "description": "QR payload using a generic Tailscale IPv6 ULA (documentation prefix, not a real node). Protocol-valid; Android cleartext dialing still requires MagicDNS (*.ts.net).",
   "schema": "pairing.qr",
   "expect": "valid",
   "document": {
