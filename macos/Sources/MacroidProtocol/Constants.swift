@@ -17,4 +17,5 @@ public enum MacroidConstants: Sendable {
     public static let capabilitiesPath = "/v1/capabilities"
     public static let tokenPrefix = "macroid_"
     public static let cgnatPrefix = "100.64.0.0/10"
+    public static let tailscaleIPv6Prefix = "fd7a:115c:a1e0::/48"
 }

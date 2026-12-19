@@ -1,35 +1,32 @@
 import Foundation
 import MacroidProtocol
 
-/// In-memory SHA-256 ring used to break A→B→A clipboard loops.
+/// Suppresses only the echo of the snapshot most recently applied from the peer.
 ///
-/// See `protocol/PROTOCOL.md` §6.2. Call `remember` after a local write *and*
-/// after an outbound send. Call `shouldEmit` before sending a local change.
+/// See `protocol/PROTOCOL.md` §6.2. Do **not** record outbound sends.
+/// A distinct local change (different hash) clears suppression so A→B→A
+/// re-copies are emitted.
 public struct LoopGuard: Sendable {
-    private var hashes: [String]
-    private let capacity: Int
+    public private(set) var lastRemoteAppliedHash: String?
 
-    public init(capacity: Int = 16) {
-        self.hashes = []
-        self.capacity = max(1, capacity)
+    public init() {}
+
+    /// Call immediately **before** writing a remote snapshot to the pasteboard.
+    public mutating func noteRemoteApply(_ sha256: String) {
+        lastRemoteAppliedHash = sha256
     }
 
-    public var recentHashes: [String] { hashes }
-
-    /// `true` when this snapshot did not originate from a recent apply/send.
-    public func shouldEmit(_ sha256: String) -> Bool {
-        !hashes.contains(sha256)
+    public mutating func noteRemoteApply(snapshot: ClipboardSnapshot) {
+        noteRemoteApply(snapshot.sha256)
     }
 
-    public mutating func remember(_ sha256: String) {
-        hashes.removeAll { $0 == sha256 }
-        hashes.append(sha256)
-        if hashes.count > capacity {
-            hashes.removeFirst(hashes.count - capacity)
+    /// `true` when this local snapshot should be sent to the peer.
+    /// Clears suppression when the local hash differs from the last remote apply.
+    public mutating func shouldEmitLocalChange(_ sha256: String) -> Bool {
+        if sha256 == lastRemoteAppliedHash {
+            return false
         }
-    }
-
-    public mutating func remember(snapshot: ClipboardSnapshot) {
-        remember(snapshot.sha256)
+        lastRemoteAppliedHash = nil
+        return true
     }
 }

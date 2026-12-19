@@ -1,4 +1,5 @@
 import XCTest
+@testable import MacroidApp
 import MacroidProtocol
 
 /// App UI tests will live here once the menu bar flow is implemented.

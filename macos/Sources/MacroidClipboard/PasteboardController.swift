@@ -33,7 +33,7 @@ public final class PasteboardController: ClipboardSyncing, @unchecked Sendable {
 
     public func write(_ snapshot: ClipboardSnapshot) throws {
         try ClipboardUpdate.utf8Text(snapshot.text).validateInvariants()
-        guardState.remember(snapshot: snapshot)
+        guardState.noteRemoteApply(snapshot: snapshot)
         pasteboard.clearContents()
         pasteboard.setString(snapshot.text, forType: .string)
         lastChangeCount = pasteboard.changeCount
@@ -45,8 +45,8 @@ public final class PasteboardController: ClipboardSyncing, @unchecked Sendable {
         lastChangeCount = count
         guard let text = pasteboard.string(forType: .string) else { return }
         let snapshot = ClipboardDigest.snapshot(of: text)
-        guard guardState.shouldEmit(snapshot.sha256) else { return }
-        guardState.remember(snapshot: snapshot)
+        // Do not remember local sends — only suppress the remote-apply echo.
+        guard guardState.shouldEmitLocalChange(snapshot.sha256) else { return }
         onLocalChange?(snapshot)
     }
 }

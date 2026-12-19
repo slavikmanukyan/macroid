@@ -67,7 +67,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MacroidAppTests",
-            dependencies: ["MacroidProtocol"],
+            dependencies: ["MacroidApp", "MacroidProtocol"],
             path: "Tests/MacroidAppTests"
         )
     ]

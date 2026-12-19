@@ -51,10 +51,12 @@ public protocol PairingService: Sendable {
 
 /// Host HTTP + WebSocket server bound to the Tailscale interface.
 /// Implementation belongs to the transport agent; this type is the seam.
+/// Inbound envelopes MUST be dispatched through `MessageRouter`, not a
+/// single process-wide callback.
 public protocol TailscaleBoundServer: MacroidServing {
-    /// Must be a CGNAT address (`100.64.0.0/10`) or loopback in development.
+    /// Must be a CGNAT address (`100.64.0.0/10`), Tailscale IPv6 ULA, or loopback in development.
     var bindAddress: String { get }
-    var onEnvelope: (@Sendable (AnyEnvelope) async -> Void)? { get set }
+    var router: MessageRouter { get }
 }
 
 public enum TransportError: Error, Equatable, Sendable {
