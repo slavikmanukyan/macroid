@@ -52,11 +52,6 @@
         </activity>
 
         <activity
-            android:name=".MainActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Macroid" />
-
-        <activity
             android:name=".service.QuickActionActivity"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -111,13 +106,6 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Persistent Tailscale WebSocket connection for cross-device clipboard sync" />
         </service>
-
-        <service
-            android:name=".service.MacroidTileService"
-            android:exported="false"
-            android:icon="@drawable/ic_launcher"
-            android:label="@string/tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" />
 
         <service
             android:name=".notifications.MacroidNotificationListenerService"

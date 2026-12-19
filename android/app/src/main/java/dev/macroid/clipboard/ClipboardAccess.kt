@@ -39,6 +39,11 @@ data class LocalClipboardState(
  */
 interface ClipboardAccess {
     fun read(): LocalClipboardState
+    /**
+     * Full snapshot including any image payload. Production Android reads
+     * decode images on a background dispatcher; fakes return [read].
+     */
+    suspend fun readSnapshot(): LocalClipboardState = read()
     fun writeText(text: String, sensitive: Boolean = false, html: String? = null)
     fun writeImage(bytes: ByteArray, mimeType: String, sensitive: Boolean = false) {}
     fun addChangeListener(listener: () -> Unit) {}

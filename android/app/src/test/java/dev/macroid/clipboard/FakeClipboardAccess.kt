@@ -18,6 +18,8 @@ class FakeClipboardAccess(
         private set
     private val listeners = mutableListOf<() -> Unit>()
 
+    override suspend fun readSnapshot(): LocalClipboardState = read()
+
     override fun read(): LocalClipboardState {
         val coerced = ClipboardText.coercePrimaryText(itemCount) {
             itemZeroReads += 1

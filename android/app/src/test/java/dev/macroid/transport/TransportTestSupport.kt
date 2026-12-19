@@ -192,6 +192,7 @@ internal class FakeWebSocket(
     private val listener: WebSocketListener
 ) : WebSocket {
     val sent = CopyOnWriteArrayList<String>()
+    private val sentSignals = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     @Volatile var closeCode: Int? = null
     @Volatile var closeReason: String? = null
 
@@ -200,7 +201,22 @@ internal class FakeWebSocket(
     override fun send(text: String): Boolean {
         if (closeCode != null) return false
         sent += text
+        sentSignals.trySend(text)
         return true
+    }
+
+    suspend fun awaitSent(
+        timeoutMs: Long = 2_000L,
+        predicate: (String) -> Boolean,
+    ): String {
+        sent.firstOrNull(predicate)?.let { return it }
+        return kotlinx.coroutines.withTimeout(timeoutMs) {
+            while (true) {
+                val text = sentSignals.receive()
+                if (predicate(text)) return@withTimeout text
+            }
+            error("unreachable")
+        }
     }
     override fun send(bytes: ByteString): Boolean = false
     override fun close(code: Int, reason: String?): Boolean {

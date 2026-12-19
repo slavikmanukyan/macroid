@@ -31,21 +31,24 @@ class ClipboardPushActivity : Activity() {
             clipboard = clipboard,
             syncSensitive = MacroidRuntime.syncSensitive(),
         )
+        val text = captured?.text
         MacroidRuntime.onExplicitText(
-            captured?.text,
+            text,
             reasonFromIntent(),
             sensitive = captured?.sensitive == true,
-        )
-        val text = captured?.text
-        val message = if (MacroidRuntime.focusedClipIsImage()) {
-            getString(R.string.push_clipboard_sent)
-        } else if (text.isNullOrEmpty()) {
-            getString(R.string.push_clipboard_empty)
-        } else {
-            getString(R.string.push_clipboard_sent)
+        ) { clipIsImage ->
+            runOnUiThread {
+                val message = if (clipIsImage) {
+                    getString(R.string.push_clipboard_sent)
+                } else if (text.isNullOrEmpty()) {
+                    getString(R.string.push_clipboard_empty)
+                } else {
+                    getString(R.string.push_clipboard_sent)
+                }
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                finish()
+            }
         }
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-        finish()
     }
 
     private fun reasonFromIntent(): ClipboardPushReason {

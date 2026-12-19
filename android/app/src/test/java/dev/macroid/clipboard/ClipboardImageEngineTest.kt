@@ -4,6 +4,7 @@ import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardImageChunks
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.PreparedClipboardImage
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -19,7 +20,7 @@ class ClipboardImageEngineTest {
     )
 
     @Test
-    fun inboundImageWritesClipboardAndSuppressesEcho() {
+    fun inboundImageWritesClipboardAndSuppressesEcho() = runBlocking {
         val clipboard = FakeClipboardAccess()
         val engine = ClipboardEngine(clipboard, phone, clock = { Instant.parse("2026-12-19T13:00:00.000Z") })
         val image = PreparedClipboardImage(png, "image/png", 1, 1, ClipboardDigest.sha256(png))
@@ -40,7 +41,7 @@ class ClipboardImageEngineTest {
     }
 
     @Test
-    fun sensitiveImageIsRejectedWhenSyncSensitiveOff() {
+    fun sensitiveImageIsRejectedWhenSyncSensitiveOff() = runBlocking {
         val clipboard = FakeClipboardAccess()
         val engine = ClipboardEngine(clipboard, phone)
         val image = PreparedClipboardImage(png, "image/png", 1, 1, ClipboardDigest.sha256(png))
@@ -74,7 +75,7 @@ class ClipboardImageEngineTest {
     }
 
     @Test
-    fun inboundImageRejectsMagicByteMismatch() {
+    fun inboundImageRejectsMagicByteMismatch() = runBlocking {
         val clipboard = FakeClipboardAccess()
         val engine = ClipboardEngine(clipboard, phone)
         val image = PreparedClipboardImage(png, "image/jpeg", 1, 1, ClipboardDigest.sha256(png))
@@ -91,12 +92,25 @@ class ClipboardImageEngineTest {
     }
 
     @Test
-    fun localSensitiveImageIsNotSnapshotted() {
+    fun localSensitiveImageIsNotSnapshotted() = runBlocking {
         val clipboard = FakeClipboardAccess()
         clipboard.itemCount = 1
         clipboard.sensitive = true
         clipboard.image = LocalClipboardImage(png, "image/png", 1, 1)
         val engine = ClipboardEngine(clipboard, phone)
         assertNull(engine.snapshotImageForRequest())
+    }
+
+    @Test
+    fun awaitingImagePushReadsTheSuspendSnapshot() = runBlocking {
+        val clipboard = FakeClipboardAccess()
+        clipboard.itemCount = 1
+        clipboard.image = LocalClipboardImage(png, "image/png", 1, 1)
+        val engine = ClipboardEngine(clipboard, phone, clock = { Instant.parse("2026-12-19T13:00:00.000Z") })
+        var emitted = 0
+        engine.onImageOutbound = { _, _ -> emitted += 1 }
+        engine.requestPushAwaitingImage(ClipboardPushReason.APP_FOCUS)
+        assertEquals(1, emitted)
+        assertNotNull(engine.snapshotImageForRequest())
     }
 }

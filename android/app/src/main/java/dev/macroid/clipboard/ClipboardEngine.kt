@@ -58,8 +58,19 @@ class ClipboardEngine(
     var lastOutbound: ClipboardOutbound? = null
         private set
 
+    /**
+     * Production hook so clipboard-change evaluation can await an off-main
+     * image decode. Tests leave this null and keep the synchronous [read] path.
+     */
+    var asyncLocalChange: ((ClipboardPushReason) -> Unit)? = null
+
     private val changeListener: () -> Unit = {
-        evaluateLocalPush(ClipboardPushReason.AUTO_WATCH)
+        val async = asyncLocalChange
+        if (async != null) {
+            async(ClipboardPushReason.AUTO_WATCH)
+        } else {
+            evaluateLocalPush(ClipboardPushReason.AUTO_WATCH, clipboard.read())
+        }
     }
     private var watching = false
     private var emittedOnLastPush = false
@@ -90,7 +101,19 @@ class ClipboardEngine(
     @Synchronized
     override fun requestPush(reason: ClipboardPushReason) {
         emittedOnLastPush = false
-        evaluateLocalPush(reason)
+        evaluateLocalPush(reason, clipboard.read())
+    }
+
+    /**
+     * Same policy as [requestPush], awaiting [ClipboardAccess.readSnapshot] so
+     * image decode never blocks the caller thread.
+     */
+    suspend fun requestPushAwaitingImage(reason: ClipboardPushReason) {
+        val state = clipboard.readSnapshot()
+        synchronized(this) {
+            emittedOnLastPush = false
+            evaluateLocalPush(reason, state)
+        }
     }
 
     /**
@@ -100,6 +123,11 @@ class ClipboardEngine(
     @Synchronized
     fun tryRequestPush(reason: ClipboardPushReason): Boolean {
         requestPush(reason)
+        return emittedOnLastPush
+    }
+
+    suspend fun tryRequestPushAwaitingImage(reason: ClipboardPushReason): Boolean {
+        requestPushAwaitingImage(reason)
         return emittedOnLastPush
     }
 
@@ -264,17 +292,17 @@ class ClipboardEngine(
         return ClipboardOutbound(update, stamp, ClipboardPushReason.APP_FOCUS)
     }
 
-    @Synchronized
-    fun snapshotImageForRequest(): PreparedClipboardImage? {
+    suspend fun snapshotImageForRequest(): PreparedClipboardImage? {
         if (!syncMedia) return null
-        val state = clipboard.read()
-        if (!state.hasPrimaryItem) return null
-        if (state.sensitive && !syncSensitive) return null
-        return preparedImage(state)
+        val state = clipboard.readSnapshot()
+        synchronized(this) {
+            if (!state.hasPrimaryItem) return null
+            if (state.sensitive && !syncSensitive) return null
+            return preparedImage(state)
+        }
     }
 
-    @Synchronized
-    fun applyInboundImage(
+    suspend fun applyInboundImage(
         messageId: String,
         timestamp: String,
         sourceDeviceId: String,
@@ -306,22 +334,24 @@ class ClipboardEngine(
         if (AndroidClipboardAccess.detectMime(bytes) != transfer.mimeType) {
             return rejected(REASON_UNSUPPORTED_MIME)
         }
-        val local = clipboard.read().image
-        if (local != null && ClipboardDigest.sha256(local.bytes) == transfer.sha256) {
-            return ClipboardAck(messageId, STATUS_DUPLICATE)
-        }
-        val incoming = ClipboardStamp(timestamp, sourceDeviceId, transfer.sha256)
-        val decision = ClipboardTimestamps.decideOrMalformed(incoming, currentStamp)
-            ?: return rejected(REASON_INVALID_TIMESTAMP)
-        return when (decision) {
-            ClipboardLwwDecision.DUPLICATE -> ClipboardAck(messageId, STATUS_DUPLICATE)
-            ClipboardLwwDecision.STALE -> rejected(REASON_STALE)
-            ClipboardLwwDecision.APPLY -> {
-                loopGuard.noteRemoteApply(transfer.sha256)
-                lastObservedHash = transfer.sha256
-                clipboard.writeImage(bytes, transfer.mimeType, sensitive = transfer.sensitive == true)
-                currentStamp = incoming
-                ClipboardAck(messageId, STATUS_APPLIED)
+        val local = clipboard.readSnapshot().image
+        synchronized(this) {
+            if (local != null && ClipboardDigest.sha256(local.bytes) == transfer.sha256) {
+                return ClipboardAck(messageId, STATUS_DUPLICATE)
+            }
+            val incoming = ClipboardStamp(timestamp, sourceDeviceId, transfer.sha256)
+            val decision = ClipboardTimestamps.decideOrMalformed(incoming, currentStamp)
+                ?: return rejected(REASON_INVALID_TIMESTAMP)
+            return when (decision) {
+                ClipboardLwwDecision.DUPLICATE -> ClipboardAck(messageId, STATUS_DUPLICATE)
+                ClipboardLwwDecision.STALE -> rejected(REASON_STALE)
+                ClipboardLwwDecision.APPLY -> {
+                    loopGuard.noteRemoteApply(transfer.sha256)
+                    lastObservedHash = transfer.sha256
+                    clipboard.writeImage(bytes, transfer.mimeType, sensitive = transfer.sensitive == true)
+                    currentStamp = incoming
+                    ClipboardAck(messageId, STATUS_APPLIED)
+                }
             }
         }
     }
@@ -331,8 +361,7 @@ class ClipboardEngine(
         imageAssembler.cancel(transferId)
     }
 
-    private fun evaluateLocalPush(reason: ClipboardPushReason) {
-        val state = clipboard.read()
+    private fun evaluateLocalPush(reason: ClipboardPushReason, state: LocalClipboardState) {
         if (state.itemCount <= 0) return
         if (state.sensitive && !syncSensitive) return
         if (syncMedia) {
