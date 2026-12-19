@@ -118,6 +118,7 @@ struct AppSettings: Equatable, Sendable {
     var autoSync: Bool
     var serverPort: Int
     var launchAtLogin: Bool
+    var showMirroredNotifications: Bool
     /// Catalog action names the user has granted. Empty means default-deny.
     var allowedActions: [String]
 
@@ -125,6 +126,7 @@ struct AppSettings: Equatable, Sendable {
         autoSync: true,
         serverPort: MacroidConstants.defaultPort,
         launchAtLogin: false,
+        showMirroredNotifications: true,
         allowedActions: []
     )
 

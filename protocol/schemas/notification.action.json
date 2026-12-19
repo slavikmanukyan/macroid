@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/notification.action.json",
+  "title": "notification.action payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["key", "actionId"],
+  "properties": {
+    "key": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/notificationKey"
+    },
+    "actionId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/notificationActionId"
+    },
+    "replyText": {
+      "type": "string",
+      "maxLength": 4096
+    }
+  }
+}

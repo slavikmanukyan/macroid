@@ -1,0 +1,16 @@
+{
+  "id": "notification-post-full-text",
+  "description": "Full notification text mode sends the original body with redacted false.",
+  "schema": "notification.post",
+  "expect": "valid",
+  "document": {
+    "key": "0|com.example.chat|2|null|10001",
+    "packageName": "com.example.chat",
+    "appName": "Example Chat",
+    "title": "New message",
+    "text": "Meet at the cafe at 3",
+    "redacted": false,
+    "actions": [],
+    "postedAt": "2026-12-19T13:00:01.000Z"
+  }
+}

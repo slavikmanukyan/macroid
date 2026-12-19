@@ -1,0 +1,24 @@
+{
+  "id": "envelope-notification-post",
+  "description": "Android posts a redacted notification to the paired Mac.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440030",
+    "type": "notification.post",
+    "timestamp": "2026-12-19T13:00:02.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "key": "0|com.example.chat|1|null|10001",
+      "packageName": "com.example.chat",
+      "appName": "Example Chat",
+      "title": "New message",
+      "text": "Notification content hidden",
+      "redacted": true,
+      "actions": [
+        { "id": "0", "title": "Reply" }
+      ]
+    }
+  }
+}

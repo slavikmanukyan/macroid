@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/notification.dismiss.json",
+  "title": "notification.dismiss payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["key"],
+  "properties": {
+    "key": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/notificationKey"
+    }
+  }
+}

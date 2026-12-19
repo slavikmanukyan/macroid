@@ -180,6 +180,9 @@ v1 registered types:
 | `clipboard.update` | both | [`clipboard.update.json`](schemas/clipboard.update.json) |
 | `clipboard.ack` | both | [`clipboard.ack.json`](schemas/clipboard.ack.json) |
 | `clipboard.request` | both | [`clipboard.request.json`](schemas/clipboard.request.json) |
+| `notification.post` | Android → Mac | [`notification.post.json`](schemas/notification.post.json) |
+| `notification.dismiss` | both | [`notification.dismiss.json`](schemas/notification.dismiss.json) |
+| `notification.action` | Mac → Android | [`notification.action.json`](schemas/notification.action.json) |
 | `action.invoke` | Android → macOS | [`action.invoke.json`](schemas/action.invoke.json) |
 | `action.result` | macOS → Android | [`action.result.json`](schemas/action.result.json) |
 | `ping` | both | [`ping.json`](schemas/ping.json) |
@@ -238,6 +241,7 @@ v1 capability tokens:
 | `clipboard.request` | Honor `clipboard.request`. |
 | `clipboard.sensitive` | Understand optional `sensitive` on updates (v1 senders MAY omit). |
 | `file.drop` | Send/receive `file.drop.*` on the same WebSocket. |
+| `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
 | `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
 
 Intersection rules:
@@ -248,6 +252,8 @@ Intersection rules:
 4. If the intersection does not include `clipboard.text`, either peer MAY close `4403` (clipboard-only apps SHOULD).
 5. `file.drop` is enabled only when **both** hellos advertise it. Missing `file.drop` MUST NOT close the socket.
 6. `deviceId` in hello MUST match the paired device; mismatch → close `4401`.
+7. Notification mirroring is enabled only when **both** hellos include `notification.mirror`. Peers that omit the token MUST ignore `notification.*` types (unknown-type rule still applies).
+8. Quick actions are enabled only when **both** hellos include `action.invoke`. The Mac still default-denies each catalog action until the user grants it.
 
 ---
 
@@ -477,13 +483,90 @@ Recommended interval: **15s**. If no `pong` (or any other valid envelope) arrive
 
 ---
 
-## 9. Quick actions
+## 9. Notification mirroring
+
+v1.3 ships **Android → macOS** mirroring first. macOS → Android notification capture is out of scope.
+
+Mirroring is **opt-in**. Android MUST NOT start a `NotificationListenerService` session until the user enables Notification Mirroring **and** grants Notification Access. Message bodies are **redacted by default**.
+
+### 9.1 `notification.post`
+
+Android sends this when a posted notification should appear on the Mac.
+
+```json
+{
+  "key": "0|com.example.chat|1|null|10001",
+  "packageName": "com.example.chat",
+  "appName": "Example Chat",
+  "title": "New message",
+  "text": "Notification content hidden",
+  "redacted": true,
+  "actions": [
+    { "id": "0", "title": "Reply" }
+  ],
+  "postedAt": "2026-12-19T13:00:00.000Z"
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `key` | yes | Stable OS identity. Android MUST use `StatusBarNotification.key`. 1–512 characters. |
+| `packageName` | yes | Source application id. |
+| `appName` | yes | User-visible app label. |
+| `title` | yes | May be empty. Max 512 characters. |
+| `text` | yes | Body. Max 4096 characters. When `redacted` is `true`, senders MUST use `Notification content hidden` (`constants.json` → `redactedNotificationText`). |
+| `redacted` | yes | `true` unless the user enabled full notification text. |
+| `actions` | no | Up to 8 `{ id, title }` entries. `id` is stable for that `key` while the notification is posted. |
+| `postedAt` | no | RFC 3339 timestamp of the original post. |
+
+Receivers MUST ignore posts whose `key` is empty. Ongoing / foreground-service notifications, lock-screen-secret (`VISIBILITY_SECRET`), local-only (`FLAG_LOCAL_ONLY`), group-summary (`FLAG_GROUP_SUMMARY`), and Macroid’s own notifications MUST NOT be forwarded.
+
+Logging: NEVER log `title`, `text`, or `replyText`. Log `type`, envelope `id`, `key`, and `packageName` only.
+
+### 9.2 `notification.dismiss`
+
+Either peer MAY send this when a mirrored notification is removed.
+
+```json
+{
+  "key": "0|com.example.chat|1|null|10001"
+}
+```
+
+- Android → Mac: the phone notification was dismissed or cancelled.
+- Mac → Android: the user dismissed the Mac banner. Android MUST cancel the matching notification if it is still posted.
+
+Implementations MUST suppress the echo: a dismiss applied because of an inbound `notification.dismiss` MUST NOT be re-sent.
+
+### 9.3 `notification.action`
+
+The Mac sends this when the user activates a mirrored action.
+
+```json
+{
+  "key": "0|com.example.chat|1|null|10001",
+  "actionId": "0",
+  "replyText": "On my way"
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `key` | yes | Same key as the original `notification.post`. |
+| `actionId` | yes | Matches an `actions[].id` from that post. |
+| `replyText` | no | Remote-input text when the action accepts a reply. Max 4096 characters. |
+
+Android MUST invoke the matching `PendingIntent` only if that notification and action are still present. Missing keys or actions are ignored. Remote input MUST be filled only when the action declared `RemoteInput`s.
+
+---
+
+## 10. Quick actions
 
 Quick actions let the paired phone ask the Mac to perform a **fixed catalog** operation. There is **no remote shell**, no arbitrary command string, and no AppleScript payload on the wire.
 
 A feature is enabled only when **both** `device.hello` messages advertise `action.invoke`. The Mac MUST still default-deny every catalog action until the user grants it in Settings.
 
-### 9.1 Catalog
+### 10.1 Catalog
 
 | `action` | Arguments | Effect on the Mac |
 | --- | --- | --- |
@@ -494,7 +577,7 @@ A feature is enabled only when **both** `device.hello` messages advertise `actio
 
 Unknown `action` values MUST NOT be executed. The host replies `action.result` with `status: "unsupported"`.
 
-### 9.2 `action.invoke`
+### 10.2 `action.invoke`
 
 ```json
 {
@@ -513,11 +596,11 @@ Unknown `action` values MUST NOT be executed. The host replies `action.result` w
 
 `open_url` MUST reject every other scheme, including `file:`, `javascript:`, `ssh:`, and custom schemes such as `macroid:`. Hosts MUST validate the URL again before calling `NSWorkspace` (or equivalent), even if the payload already passed schema checks.
 
-### 9.3 Allowlist (normative)
+### 10.3 Allowlist (normative)
 
 The Mac stores a per-action allowlist. Defaults are **deny**. An inbound `action.invoke` for a catalog action that the user has not granted MUST return `action.result` with `status: "denied"` and MUST NOT run the handler.
 
-### 9.4 `action.result`
+### 10.4 `action.result`
 
 ```json
 {
@@ -546,7 +629,7 @@ Receivers of `action.invoke` SHOULD reply within **5 seconds**. Missing results 
 
 ---
 
-## 10. Extensibility
+## 11. Extensibility
 
 New features MUST:
 
@@ -558,22 +641,11 @@ New features MUST:
 
 v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields. Known types such as `action.invoke` still produce a typed `action.result` when the payload is understood.
 
-### 10.1 Reserved binary / chunk framing
+### 11.1 Reserved binary / chunk framing
 
 v1 uses JSON **text** frames only. Binary WebSocket frames remain reserved. Receiving a binary frame is a protocol error (`4400`).
 
 v1.2 file drop does **not** use binary frames. Control messages and chunk payloads are JSON envelopes on the existing WebSocket (see [§12](#12-file-drop)). Do not introduce a cloud bucket or Tailscale Funnel.
-
----
-
-## 11. Implementation notes
-
-- JSON: UTF-8, no BOM, `application/json` for HTTP.
-- UUID: lowercase, RFC 4122 variant; version 4 recommended.
-- Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
-- SHA-256: lowercase hex, 64 characters.
-- Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log `text`, `deviceToken`, `pairingCode`, or file chunk `data`. Log `sha256`, `byteLength`, `id`, `type`, and `transferId` only.
 
 ---
 
@@ -695,7 +767,18 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 
 ---
 
-## 12. Schema index
+## 13. Implementation notes
+
+- JSON: UTF-8, no BOM, `application/json` for HTTP.
+- UUID: lowercase, RFC 4122 variant; version 4 recommended.
+- Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
+- SHA-256: lowercase hex, 64 characters.
+- Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
+- Logging: NEVER log clipboard `text`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, or file chunk `data`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, and `transferId` only.
+
+---
+
+## 14. Schema index
 
 | File | Validates |
 | --- | --- |
@@ -704,6 +787,9 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 | [`clipboard.update.json`](schemas/clipboard.update.json) | Clipboard payload |
 | [`clipboard.ack.json`](schemas/clipboard.ack.json) | Ack payload |
 | [`clipboard.request.json`](schemas/clipboard.request.json) | Request payload |
+| [`notification.post.json`](schemas/notification.post.json) | Notification post payload |
+| [`notification.dismiss.json`](schemas/notification.dismiss.json) | Notification dismiss payload |
+| [`notification.action.json`](schemas/notification.action.json) | Notification action payload |
 | [`action.invoke.json`](schemas/action.invoke.json) | Quick-action invoke payload |
 | [`action.result.json`](schemas/action.result.json) | Quick-action result payload |
 | [`ping.json`](schemas/ping.json) | Ping payload |

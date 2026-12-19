@@ -29,6 +29,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     private let autoSyncKey = "dev.macroid.settings.autoSync"
     private let portKey = "dev.macroid.settings.serverPort"
     private let launchKey = "dev.macroid.settings.launchAtLogin"
+    private let mirroredNotificationsKey = "dev.macroid.settings.showMirroredNotifications"
     private let allowedActionsKey = "dev.macroid.settings.allowedActions"
     private let deviceIdKey = "dev.macroid.settings.deviceId"
 
@@ -40,11 +41,14 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         let autoSync = defaults.object(forKey: autoSyncKey) as? Bool ?? AppSettings.default.autoSync
         let storedPort = defaults.object(forKey: portKey) as? Int ?? AppSettings.default.serverPort
         let launch = defaults.object(forKey: launchKey) as? Bool ?? AppSettings.default.launchAtLogin
+        let mirrored = defaults.object(forKey: mirroredNotificationsKey) as? Bool
+            ?? AppSettings.default.showMirroredNotifications
         let allowed = defaults.stringArray(forKey: allowedActionsKey) ?? AppSettings.default.allowedActions
         return AppSettings(
             autoSync: autoSync,
             serverPort: AppSettings.sanitizedPort(storedPort),
             launchAtLogin: launch,
+            showMirroredNotifications: mirrored,
             allowedActions: allowed
         )
     }
@@ -53,6 +57,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         defaults.set(settings.autoSync, forKey: autoSyncKey)
         defaults.set(AppSettings.sanitizedPort(settings.serverPort), forKey: portKey)
         defaults.set(settings.launchAtLogin, forKey: launchKey)
+        defaults.set(settings.showMirroredNotifications, forKey: mirroredNotificationsKey)
         defaults.set(settings.allowedActions, forKey: allowedActionsKey)
     }
 

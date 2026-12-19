@@ -1,0 +1,16 @@
+{
+  "id": "envelope-notification-dismiss",
+  "description": "Either peer dismisses a mirrored notification by key.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440031",
+    "type": "notification.dismiss",
+    "timestamp": "2026-12-19T13:00:03.000Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {
+      "key": "0|com.example.chat|1|null|10001"
+    }
+  }
+}

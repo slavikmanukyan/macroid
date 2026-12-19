@@ -1,0 +1,19 @@
+{
+  "id": "notification-post-redacted",
+  "description": "Default privacy: body is the redacted placeholder and redacted is true.",
+  "schema": "notification.post",
+  "expect": "valid",
+  "document": {
+    "key": "0|com.example.chat|1|null|10001",
+    "packageName": "com.example.chat",
+    "appName": "Example Chat",
+    "title": "New message",
+    "text": "Notification content hidden",
+    "redacted": true,
+    "actions": [
+      { "id": "0", "title": "Reply" },
+      { "id": "1", "title": "Mark read" }
+    ],
+    "postedAt": "2026-12-19T13:00:00.000Z"
+  }
+}
