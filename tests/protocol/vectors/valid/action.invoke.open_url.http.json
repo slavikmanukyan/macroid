@@ -1,0 +1,12 @@
+{
+  "id": "action-invoke-open-url-http",
+  "description": "open_url accepts an http URL.",
+  "schema": "action.invoke",
+  "expect": "valid",
+  "document": {
+    "action": "open_url",
+    "args": {
+      "url": "http://example.com"
+    }
+  }
+}

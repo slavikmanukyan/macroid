@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/action.result.json",
+  "title": "action.result payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["messageId", "action", "status"],
+  "properties": {
+    "messageId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "action": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/actionName"
+    },
+    "status": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/actionStatus"
+    },
+    "error": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    }
+  }
+}

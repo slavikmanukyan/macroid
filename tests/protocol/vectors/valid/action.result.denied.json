@@ -1,0 +1,12 @@
+{
+  "id": "action-result-denied",
+  "description": "Host refused an action that the user has not allowlisted.",
+  "schema": "action.result",
+  "expect": "valid",
+  "document": {
+    "messageId": "550e8400-e29b-41d4-a716-446655440202",
+    "action": "toggle_mute",
+    "status": "denied",
+    "error": "not_allowlisted"
+  }
+}

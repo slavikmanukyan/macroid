@@ -1,0 +1,12 @@
+{
+  "id": "action-invoke-open-url-https",
+  "description": "open_url accepts an https URL.",
+  "schema": "action.invoke",
+  "expect": "valid",
+  "document": {
+    "action": "open_url",
+    "args": {
+      "url": "https://example.com/docs"
+    }
+  }
+}

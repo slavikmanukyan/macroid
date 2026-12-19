@@ -1,0 +1,18 @@
+{
+  "id": "envelope-action-result",
+  "description": "Mac reports that lock_mac completed.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440211",
+    "type": "action.result",
+    "timestamp": "2026-12-19T13:00:00.015Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {
+      "messageId": "550e8400-e29b-41d4-a716-446655440210",
+      "action": "lock_mac",
+      "status": "ok"
+    }
+  }
+}

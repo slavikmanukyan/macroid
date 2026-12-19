@@ -1,0 +1,12 @@
+{
+  "id": "action-invoke-unknown-action",
+  "description": "Arbitrary shell commands are not catalog actions.",
+  "schema": "action.invoke",
+  "expect": "schema_invalid",
+  "document": {
+    "action": "run_shell",
+    "args": {
+      "command": "echo hi"
+    }
+  }
+}

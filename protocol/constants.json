@@ -19,5 +19,8 @@
   "pairPath": "/v1/pair",
   "capabilitiesPath": "/v1/capabilities",
   "authScheme": "Bearer",
-  "hmacScheme": "HMAC-SHA256"
+  "hmacScheme": "HMAC-SHA256",
+  "quickActions": ["lock_mac", "open_url", "pause_media", "toggle_mute"],
+  "quickActionCapability": "action.invoke",
+  "maxOpenUrlBytes": 2048
 }
