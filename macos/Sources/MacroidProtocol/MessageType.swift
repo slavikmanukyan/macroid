@@ -8,6 +8,9 @@ public enum MessageType: Hashable, Sendable, Codable {
     case clipboardRequest
     case clipboardImage
     case clipboardImageCancel
+    case notificationPost
+    case notificationDismiss
+    case notificationAction
     case actionInvoke
     case actionResult
     case ping
@@ -27,6 +30,9 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .clipboardRequest: return "clipboard.request"
         case .clipboardImage: return "clipboard.image"
         case .clipboardImageCancel: return "clipboard.image.cancel"
+        case .notificationPost: return "notification.post"
+        case .notificationDismiss: return "notification.dismiss"
+        case .notificationAction: return "notification.action"
         case .actionInvoke: return "action.invoke"
         case .actionResult: return "action.result"
         case .ping: return "ping"
@@ -48,6 +54,9 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "clipboard.request": self = .clipboardRequest
         case "clipboard.image": self = .clipboardImage
         case "clipboard.image.cancel": self = .clipboardImageCancel
+        case "notification.post": self = .notificationPost
+        case "notification.dismiss": self = .notificationDismiss
+        case "notification.action": self = .notificationAction
         case "action.invoke": self = .actionInvoke
         case "action.result": self = .actionResult
         case "ping": self = .ping

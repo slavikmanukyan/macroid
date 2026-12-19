@@ -133,6 +133,18 @@ class MacroidStateHolder(
         replace(_state.value.copy(shizukuStatus = status))
     }
 
+    fun setNotificationMirroring(enabled: Boolean) {
+        replace(_state.value.copy(notificationMirroring = enabled))
+    }
+
+    fun setNotificationFullText(enabled: Boolean) {
+        replace(_state.value.copy(notificationFullText = enabled))
+    }
+
+    fun setNotificationAccessGranted(granted: Boolean) {
+        replace(_state.value.copy(notificationAccessGranted = granted))
+    }
+
     fun setConnection(status: ConnectionStatus) {
         replace(_state.value.copy(connection = status))
     }

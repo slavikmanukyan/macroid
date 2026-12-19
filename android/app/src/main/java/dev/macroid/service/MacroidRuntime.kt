@@ -28,12 +28,16 @@ import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardSnapshot
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
+import dev.macroid.protocol.Capabilities
 import dev.macroid.protocol.DeviceHello
-import dev.macroid.protocol.Envelope
-import dev.macroid.protocol.MacroidJson
-import dev.macroid.protocol.MessageHandling
-import dev.macroid.protocol.MessageTypes
 import dev.macroid.protocol.PreparedClipboardImage
+import dev.macroid.notifications.DeviceHelloHandler
+import dev.macroid.notifications.ForwardingNotificationAccess
+import dev.macroid.notifications.NotificationAccess
+import dev.macroid.notifications.NotificationAccessSettings
+import dev.macroid.notifications.NotificationMessageHandler
+import dev.macroid.notifications.NotificationMirrorEngine
+import dev.macroid.notifications.NotificationSnapshot
 import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.EncryptedTokenStore
 import dev.macroid.transport.MacroidTransport
@@ -81,12 +85,14 @@ object MacroidRuntime : ClipboardPushTrigger {
     @Volatile
     private var mediaCancelled = false
     @Volatile
-    private var peerCapabilities: List<String> = DeviceHello.V1_CAPABILITIES
+    private var peerCapabilities: Set<String> = DeviceHello.V1_CAPABILITIES.toSet()
     private lateinit var fileDropEngine: FileDropEngine
     private lateinit var fileDropHandler: FileDropMessageHandler
     @Volatile
     private var outboundCacheFile: File? = null
     private lateinit var shizukuController: ShizukuClipboardController
+    private lateinit var notificationEngine: NotificationMirrorEngine
+    private val notificationAccess = ForwardingNotificationAccess()
     private lateinit var quickActionClient: QuickActionClient
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
@@ -184,16 +190,25 @@ object MacroidRuntime : ClipboardPushTrigger {
             scope.launch { sendImage(image, quiet = false) }
         }
         transport.session.register(clipboardHandler)
-        transport.session.register(object : MessageHandling {
-            override val namespace: String = "device"
-            override suspend fun handle(envelope: Envelope) {
-                if (envelope.type != MessageTypes.DEVICE_HELLO) return
-                val hello = runCatching {
-                    MacroidJson.decodePayload<DeviceHello>(envelope.payload)
-                }.getOrNull() ?: return
-                peerCapabilities = hello.capabilities
+        notificationEngine = NotificationMirrorEngine(
+            ownPackage = appContext.packageName,
+            localDeviceId = deviceId,
+            mirroringEnabled = { prefs.getBoolean(KEY_NOTIFICATION_MIRRORING, false) },
+            fullTextEnabled = { prefs.getBoolean(KEY_NOTIFICATION_FULL_TEXT, false) },
+            peerSupportsMirror = { peerCapabilities.contains(Capabilities.NOTIFICATION_MIRROR) },
+            send = { envelope ->
+                if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
+                    transport.socket.send(envelope)
+                }
+            },
+            access = notificationAccess
+        )
+        transport.session.register(NotificationMessageHandler(notificationEngine))
+        transport.session.register(
+            DeviceHelloHandler { hello ->
+                peerCapabilities = hello.capabilities.toSet()
             }
-        })
+        )
         val downloads = File(appContext.cacheDir, "filedrop-verified").also { it.mkdirs() }
         val temp = File(appContext.cacheDir, "filedrop-tmp").also { it.mkdirs() }
         fileDropEngine = FileDropEngine(FileDropStorage(downloads, temp))
@@ -295,6 +310,12 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (shizukuEnabled) {
             shizukuController.setEnabled(true)
         }
+        val mirroring = prefs.getBoolean(KEY_NOTIFICATION_MIRRORING, false)
+        val fullText = prefs.getBoolean(KEY_NOTIFICATION_FULL_TEXT, false)
+        stateHolder.setNotificationMirroring(mirroring)
+        stateHolder.setNotificationFullText(fullText)
+        NotificationAccessSettings.setListenerEnabled(appContext, mirroring)
+        refreshNotificationAccess()
         initialized = true
         publish()
         scope.launch {
@@ -521,6 +542,7 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     suspend fun unpair() {
         orchestrator.unpair()
+        peerCapabilities = emptySet()
         tokenStore.clear()
         prefs.edit()
             .remove(KEY_HOST)
@@ -588,6 +610,63 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
         prefs.edit().putBoolean(KEY_SYNC_SENSITIVE, enabled).apply()
         publish()
+    }
+
+    fun setNotificationMirroring(enabled: Boolean) {
+        ensureInitialized(appContext)
+        prefs.edit().putBoolean(KEY_NOTIFICATION_MIRRORING, enabled).apply()
+        if (!enabled) {
+            prefs.edit().putBoolean(KEY_NOTIFICATION_FULL_TEXT, false).apply()
+            stateHolder.setNotificationFullText(false)
+        }
+        stateHolder.setNotificationMirroring(enabled)
+        NotificationAccessSettings.setListenerEnabled(appContext, enabled)
+        refreshNotificationAccess()
+        if (enabled && !stateHolder.state.value.notificationAccessGranted) {
+            NotificationAccessSettings.openAccessSettings(appContext)
+        }
+        publish()
+    }
+
+    fun setNotificationFullText(enabled: Boolean) {
+        ensureInitialized(appContext)
+        prefs.edit().putBoolean(KEY_NOTIFICATION_FULL_TEXT, enabled).apply()
+        stateHolder.setNotificationFullText(enabled)
+        publish()
+    }
+
+    fun openNotificationAccessSettings() {
+        ensureInitialized(appContext)
+        NotificationAccessSettings.openAccessSettings(appContext)
+    }
+
+    fun refreshNotificationAccess() {
+        if (!initialized && !::appContext.isInitialized) return
+        val granted = runCatching { NotificationAccessSettings.isAccessGranted(appContext) }.getOrDefault(false)
+        stateHolder.setNotificationAccessGranted(granted)
+        publish()
+    }
+
+    fun attachNotificationAccess(access: NotificationAccess) {
+        notificationAccess.live = access
+        refreshNotificationAccess()
+    }
+
+    fun detachNotificationAccess(access: NotificationAccess) {
+        if (notificationAccess.live === access) {
+            notificationAccess.live = null
+        }
+        refreshNotificationAccess()
+    }
+
+    fun onNotificationPosted(snapshot: NotificationSnapshot) {
+        if (!initialized) return
+        scope.launch { notificationEngine.onPosted(snapshot) }
+    }
+
+    fun onNotificationRemoved(key: String) {
+        if (!initialized) return
+        scope.launch { notificationEngine.onRemoved(key) }
     }
 
     fun copyRecent(item: SyncedClipboardItem) {
@@ -770,11 +849,11 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     private fun peerSupportsImage(): Boolean =
         stateHolder.state.value.syncMedia &&
-            ClipboardCapabilities.imageEnabled(localCapabilities(), peerCapabilities)
+            ClipboardCapabilities.imageEnabled(localCapabilities(), peerCapabilities.toList())
 
     private fun peerSupportsHtml(): Boolean =
         stateHolder.state.value.syncMedia &&
-            ClipboardCapabilities.htmlEnabled(localCapabilities(), peerCapabilities)
+            ClipboardCapabilities.htmlEnabled(localCapabilities(), peerCapabilities.toList())
 
     private fun localHello(): DeviceHello = DeviceHello(
         deviceId = localDeviceId,
@@ -855,6 +934,8 @@ object MacroidRuntime : ClipboardPushTrigger {
         val maxImageBytes = prefs.getInt(KEY_MAX_IMAGE_BYTES, 8_388_608)
         val maxImageDimension = prefs.getInt(KEY_MAX_IMAGE_DIMENSION, 4096)
         val shizukuAutoSync = prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
+        val notificationMirroring = prefs.getBoolean(KEY_NOTIFICATION_MIRRORING, false)
+        val notificationFullText = prefs.getBoolean(KEY_NOTIFICATION_FULL_TEXT, false)
         stateHolder.setSyncEnabled(syncEnabled)
         stateHolder.setAutoSyncOnFocus(autoSync)
         stateHolder.setSyncSensitive(syncSensitive)
@@ -862,6 +943,8 @@ object MacroidRuntime : ClipboardPushTrigger {
         stateHolder.setMaxImageBytes(maxImageBytes)
         stateHolder.setMaxImageDimension(maxImageDimension)
         stateHolder.setShizukuAutoSync(shizukuAutoSync)
+        stateHolder.setNotificationMirroring(notificationMirroring)
+        stateHolder.setNotificationFullText(notificationFullText)
         if (::clipboardEngine.isInitialized) {
             clipboardEngine.syncSensitive = syncSensitive
         }
@@ -872,7 +955,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         val tls = prefs.getBoolean(KEY_TLS, false)
         val peerId = prefs.getString(KEY_PEER_ID, "") ?: ""
         val peerName = prefs.getString(KEY_PEER_NAME, host) ?: host
-        peerCapabilities = DeviceHello.V1_CAPABILITIES
+        peerCapabilities = DeviceHello.V1_CAPABILITIES.toSet()
         orchestrator.restore(
             PairedSession(
                 endpoint = PeerEndpoint(host, port),
@@ -978,6 +1061,8 @@ object MacroidRuntime : ClipboardPushTrigger {
     private const val KEY_SYNC_MEDIA = "sync_media"
     private const val KEY_MAX_IMAGE_BYTES = "max_image_bytes"
     private const val KEY_MAX_IMAGE_DIMENSION = "max_image_dimension"
+    private const val KEY_NOTIFICATION_MIRRORING = "notification_mirroring"
+    private const val KEY_NOTIFICATION_FULL_TEXT = "notification_full_text"
 
     private suspend fun sendImage(image: PreparedClipboardImage, quiet: Boolean) {
         if (orchestrator.session == null) {

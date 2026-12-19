@@ -1,0 +1,10 @@
+{
+  "id": "notification-action-no-reply",
+  "description": "Invoke a mirrored notification action that has no remote input.",
+  "schema": "notification.action",
+  "expect": "valid",
+  "document": {
+    "key": "0|com.example.chat|1|null|10001",
+    "actionId": "1"
+  }
+}

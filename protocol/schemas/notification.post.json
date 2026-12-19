@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/notification.post.json",
+  "title": "notification.post payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["key", "packageName", "appName", "title", "text", "redacted"],
+  "properties": {
+    "key": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/notificationKey"
+    },
+    "packageName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "appName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "redacted": {
+      "type": "boolean"
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/notificationActionId"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      }
+    },
+    "postedAt": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/iso8601"
+    }
+  }
+}

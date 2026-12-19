@@ -23,7 +23,6 @@ final class AppModel {
     private(set) var peerSessionActive = false
     private(set) var mediaProgress: Double?
     private(set) var mediaTransferLabel: String?
-    private(set) var peerCapabilities: [String] = DeviceHello.v1Capabilities
     private(set) var pendingFileDrop: PendingFileDrop?
     private(set) var fileDropProgress: FileDropProgress?
     private(set) var lastReceivedFileName: String?
@@ -32,6 +31,7 @@ final class AppModel {
     var autoSync: Bool
     var serverPort: Int
     var launchAtLogin: Bool
+    var showMirroredNotifications: Bool
     var portDraft: String
     var syncMedia: Bool
     var maxImageBytes: Int
@@ -55,6 +55,9 @@ final class AppModel {
     private let pasteboardReader: any PasteboardReading
     private let hostBuilder: (any HostBuilding)?
     let fileDrop: FileDropEngine
+    private let notificationMirror: NotificationMirrorController
+    private let notificationPresenter: any MirroredNotificationPresenting
+    private(set) var peerCapabilities: Set<String> = Set(DeviceHello.v1Capabilities)
     private let actionExecutor: any ActionExecuting
 
     private var historyStore = ClipboardHistory()
@@ -82,6 +85,7 @@ final class AppModel {
         hostBuilder: (any HostBuilding)? = nil,
         hostTokenStore: (any TokenStore)? = nil,
         fileDrop: FileDropEngine = FileDropEngine(),
+        notificationPresenter: (any MirroredNotificationPresenting)? = nil,
         actionExecutor: any ActionExecuting = NativeActionExecutor(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
@@ -102,17 +106,28 @@ final class AppModel {
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
         self.liveHost = server as? MacroidServer
+        let presenter = notificationPresenter ?? NoOpMirroredNotificationPresenter()
+        self.notificationPresenter = presenter
+        self.notificationMirror = NotificationMirrorController(presenter: presenter)
 
         let settings = settingsStore.load()
         self.autoSync = settings.autoSync
         self.serverPort = settings.serverPort
         self.launchAtLogin = settings.launchAtLogin
+        self.showMirroredNotifications = settings.showMirroredNotifications
         self.portDraft = String(settings.serverPort)
         self.syncMedia = settings.syncMedia
         self.maxImageBytes = settings.maxImageBytes
         self.maxImageDimension = settings.maxImageDimension
         self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         applyClipboardMediaSettings()
+        self.notificationMirror.showBannersEnabled = settings.showMirroredNotifications
+        self.notificationMirror.sendDismiss = { [weak self] key, peerId in
+            await self?.sendNotificationDismiss(key, to: peerId)
+        }
+        self.notificationMirror.sendAction = { [weak self] key, actionId, reply, peerId in
+            await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply, to: peerId)
+        }
         reloadPairedPeers()
         recomputeStatus()
     }
@@ -169,6 +184,9 @@ final class AppModel {
         startPeriodicRefresh()
         applyLaunchAtLoginPreference()
         await reloadPairedPeersFromHost()
+        if showMirroredNotifications {
+            await notificationPresenter.requestAuthorization()
+        }
     }
 
     func refreshTailscale() async {
@@ -228,6 +246,37 @@ final class AppModel {
         mediaProgress = nil
         mediaTransferLabel = nil
         lastActionMessage = "Media transfer cancelled."
+    }
+
+    func setShowMirroredNotifications(_ enabled: Bool) {
+        showMirroredNotifications = enabled
+        notificationMirror.showBannersEnabled = enabled
+        persistSettings()
+        if enabled {
+            Task { await notificationPresenter.requestAuthorization() }
+        }
+    }
+
+    func notePeerCapabilities(_ capabilities: [String]) {
+        peerCapabilities = Set(capabilities)
+        notificationMirror.peerSupportsMirrorEnabled = peerCapabilities.contains(DeviceHello.notificationMirror)
+        peerSupportsFileDrop = peerCapabilities.contains("file.drop")
+    }
+
+    func handleInboundNotificationPost(_ post: NotificationPost, from peerId: LowercaseUUID? = nil) async {
+        await notificationMirror.handlePost(post, from: peerId)
+    }
+
+    func handleInboundNotificationDismiss(_ dismiss: NotificationDismiss) async {
+        await notificationMirror.handleRemoteDismiss(dismiss)
+    }
+
+    func handleMirroredBannerDismissed(_ key: String) async {
+        await notificationMirror.handleLocalDismiss(key)
+    }
+
+    func handleMirroredBannerAction(key: String, actionId: String, replyText: String?) async {
+        await notificationMirror.handleLocalAction(key: key, actionId: actionId, replyText: replyText)
     }
 
     func isActionAllowed(_ action: QuickAction) -> Bool {
@@ -563,6 +612,11 @@ final class AppModel {
             }
         )
         await router.register(
+            NamespaceHandler(namespace: "notification") { [weak self] envelope in
+                await self?.dispatchNotification(envelope)
+            }
+        )
+        await router.register(
             NamespaceHandler(namespace: "file") { [weak self] envelope in
                 await self?.dispatchFileDrop(envelope)
             }
@@ -572,6 +626,23 @@ final class AppModel {
                 await self?.dispatchAction(envelope)
             }
         )
+    }
+
+    private func dispatchNotification(_ envelope: AnyEnvelope) async {
+        switch envelope.type {
+        case .notificationPost:
+            guard let post = try? EnvelopePayload.decode(NotificationPost.self, from: envelope) else {
+                return
+            }
+            await handleInboundNotificationPost(post, from: envelope.sourceDeviceId)
+        case .notificationDismiss:
+            guard let dismiss = try? EnvelopePayload.decode(NotificationDismiss.self, from: envelope) else {
+                return
+            }
+            await handleInboundNotificationDismiss(dismiss)
+        default:
+            return
+        }
     }
 
     private func dispatchAction(_ envelope: AnyEnvelope) async {
@@ -670,8 +741,7 @@ final class AppModel {
         }
         peerSessionActive = true
         pairingSession = nil
-        peerCapabilities = hello.capabilities
-        peerSupportsFileDrop = hello.capabilities.contains("file.drop")
+        notePeerCapabilities(hello.capabilities)
         if let index = pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) {
             var peers = pairedPeers
             peers[index].deviceName = hello.deviceName
@@ -722,11 +792,11 @@ final class AppModel {
     }
 
     private var peerSupportsImage: Bool {
-        ClipboardCapabilities.imageEnabled(local: localCapabilities, peer: peerCapabilities)
+        ClipboardCapabilities.imageEnabled(local: localCapabilities, peer: Array(peerCapabilities))
     }
 
     private var peerSupportsHTML: Bool {
-        ClipboardCapabilities.htmlEnabled(local: localCapabilities, peer: peerCapabilities)
+        ClipboardCapabilities.htmlEnabled(local: localCapabilities, peer: Array(peerCapabilities))
     }
 
     private var localCapabilities: [String] {
@@ -840,6 +910,42 @@ final class AppModel {
                 mediaTransferLabel = nil
             }
             await sendClipboardAck(result, messageId: envelope.id, to: envelope.sourceDeviceId.description)
+        }
+    }
+
+    private func sendNotificationDismiss(_ key: String, to peerId: LowercaseUUID?) async {
+        guard let sender, let peerId else { return }
+        do {
+            let envelope = AnyEnvelope(
+                type: .notificationDismiss,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(NotificationDismiss(key: key))
+            )
+            try await sender.send(envelope, to: peerId)
+        } catch {
+            // Best-effort: the phone may already have dismissed the notification.
+        }
+    }
+
+    private func sendNotificationAction(
+        key: String,
+        actionId: String,
+        replyText: String?,
+        to peerId: LowercaseUUID?
+    ) async {
+        guard let sender, let peerId else { return }
+        do {
+            let cappedReply = replyText.map { String($0.prefix(MacroidConstants.maxNotificationTextChars)) }
+            let envelope = AnyEnvelope(
+                type: .notificationAction,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(
+                    NotificationActionInvoke(key: key, actionId: actionId, replyText: cappedReply)
+                )
+            )
+            try await sender.send(envelope, to: peerId)
+        } catch {
+            // Best-effort action delivery.
         }
     }
 
@@ -1070,6 +1176,7 @@ final class AppModel {
                 autoSync: autoSync,
                 serverPort: serverPort,
                 launchAtLogin: launchAtLogin,
+                showMirroredNotifications: showMirroredNotifications,
                 syncMedia: syncMedia,
                 maxImageBytes: maxImageBytes,
                 maxImageDimension: maxImageDimension,

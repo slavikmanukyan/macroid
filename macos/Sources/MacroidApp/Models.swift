@@ -147,6 +147,7 @@ struct AppSettings: Equatable, Sendable {
     var autoSync: Bool
     var serverPort: Int
     var launchAtLogin: Bool
+    var showMirroredNotifications: Bool
     var syncMedia: Bool
     var maxImageBytes: Int
     var maxImageDimension: Int
@@ -157,6 +158,7 @@ struct AppSettings: Equatable, Sendable {
         autoSync: true,
         serverPort: MacroidConstants.defaultPort,
         launchAtLogin: false,
+        showMirroredNotifications: true,
         syncMedia: true,
         maxImageBytes: MacroidConstants.maxClipboardImageBytes,
         maxImageDimension: MacroidConstants.maxClipboardImageDimension,

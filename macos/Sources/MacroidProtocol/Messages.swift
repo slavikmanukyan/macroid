@@ -59,7 +59,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.request",
         "clipboard.sensitive",
         "clipboard.text",
-        "file.drop"
+        "file.drop",
+        "notification.mirror"
     ]
 
     public static let v11Capabilities = [
@@ -69,8 +70,11 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.request",
         "clipboard.sensitive",
         "clipboard.text",
-        "file.drop"
+        "file.drop",
+        "notification.mirror"
     ]
+
+    public static let notificationMirror = "notification.mirror"
 }
 
 public struct ClipboardUpdate: Codable, Sendable, Equatable {
@@ -545,5 +549,66 @@ public struct HealthResponse: Codable, Sendable, Equatable {
         self.appVersion = appVersion
         self.deviceId = deviceId
         self.uptimeSeconds = uptimeSeconds
+    }
+}
+
+public struct NotificationAction: Codable, Sendable, Equatable {
+    public var id: String
+    public var title: String
+
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
+public struct NotificationPost: Codable, Sendable, Equatable {
+    public var key: String
+    public var packageName: String
+    public var appName: String
+    public var title: String
+    public var text: String
+    public var redacted: Bool
+    public var actions: [NotificationAction]
+    public var postedAt: Date?
+
+    public init(
+        key: String,
+        packageName: String,
+        appName: String,
+        title: String,
+        text: String,
+        redacted: Bool,
+        actions: [NotificationAction] = [],
+        postedAt: Date? = nil
+    ) {
+        self.key = key
+        self.packageName = packageName
+        self.appName = appName
+        self.title = title
+        self.text = text
+        self.redacted = redacted
+        self.actions = actions
+        self.postedAt = postedAt
+    }
+}
+
+public struct NotificationDismiss: Codable, Sendable, Equatable {
+    public var key: String
+
+    public init(key: String) {
+        self.key = key
+    }
+}
+
+public struct NotificationActionInvoke: Codable, Sendable, Equatable {
+    public var key: String
+    public var actionId: String
+    public var replyText: String?
+
+    public init(key: String, actionId: String, replyText: String? = nil) {
+        self.key = key
+        self.actionId = actionId
+        self.replyText = replyText
     }
 }

@@ -40,10 +40,10 @@ Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Fun
 
 ## v1.3 — Notification mirroring
 
-- `notification.post` / `notification.dismiss` / `notification.action`
-- Android `NotificationListenerService` → macOS banners
-- macOS → Android is optional and easy to get wrong (Focus modes); ship Android→Mac first
-- Redact message bodies unless the user enables “full notification text”
+- [x] `notification.post` / `notification.dismiss` / `notification.action`
+- [x] Android `NotificationListenerService` → macOS banners
+- [x] macOS → Android capture remains out of scope (Focus modes); Android→Mac shipped first
+- [x] Redact message bodies unless the user enables “full notification text”
 
 ## v1.4 — Quick actions
 

@@ -43,6 +43,9 @@ fun SettingsScreen(
     onShizukuAutoSyncChange: (Boolean) -> Unit,
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
+    onNotificationMirroringChange: (Boolean) -> Unit,
+    onNotificationFullTextChange: (Boolean) -> Unit,
+    onOpenNotificationAccess: () -> Unit,
     onUnpair: () -> Unit
 ) {
     val context = LocalContext.current
@@ -167,6 +170,48 @@ fun SettingsScreen(
                 ) {
                     OutlinedButton(onClick = onOpenShizuku, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.shizuku_open_manager))
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.notification_mirroring), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.notification_mirroring_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.notificationMirroring, onCheckedChange = onNotificationMirroringChange)
+            }
+            if (state.notificationMirroring) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.notification_full_text), style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.notification_full_text_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = state.notificationFullText, onCheckedChange = onNotificationFullTextChange)
+                }
+                if (!state.notificationAccessGranted) {
+                    Text(
+                        stringResource(R.string.notification_access_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = onOpenNotificationAccess, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.notification_access_grant))
                     }
                 }
             }

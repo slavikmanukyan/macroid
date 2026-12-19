@@ -1,0 +1,13 @@
+{
+  "id": "notification-post-missing-key",
+  "description": "notification.post requires a stable key.",
+  "schema": "notification.post",
+  "expect": "schema_invalid",
+  "document": {
+    "packageName": "com.example.chat",
+    "appName": "Example Chat",
+    "title": "New message",
+    "text": "Notification content hidden",
+    "redacted": true
+  }
+}

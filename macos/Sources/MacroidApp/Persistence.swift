@@ -29,6 +29,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     private let autoSyncKey = "dev.macroid.settings.autoSync"
     private let portKey = "dev.macroid.settings.serverPort"
     private let launchKey = "dev.macroid.settings.launchAtLogin"
+    private let mirroredNotificationsKey = "dev.macroid.settings.showMirroredNotifications"
     private let allowedActionsKey = "dev.macroid.settings.allowedActions"
     private let deviceIdKey = "dev.macroid.settings.deviceId"
     private let mediaKey = "dev.macroid.settings.syncMedia"
@@ -46,11 +47,14 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         let media = defaults.object(forKey: mediaKey) as? Bool ?? AppSettings.default.syncMedia
         let maxBytes = defaults.object(forKey: maxImageBytesKey) as? Int ?? AppSettings.default.maxImageBytes
         let maxDimension = defaults.object(forKey: maxImageDimensionKey) as? Int ?? AppSettings.default.maxImageDimension
+        let mirrored = defaults.object(forKey: mirroredNotificationsKey) as? Bool
+            ?? AppSettings.default.showMirroredNotifications
         let allowed = defaults.stringArray(forKey: allowedActionsKey) ?? AppSettings.default.allowedActions
         return AppSettings(
             autoSync: autoSync,
             serverPort: AppSettings.sanitizedPort(storedPort),
             launchAtLogin: launch,
+            showMirroredNotifications: mirrored,
             syncMedia: media,
             maxImageBytes: AppSettings.sanitizedImageBytes(maxBytes),
             maxImageDimension: AppSettings.sanitizedImageDimension(maxDimension),
@@ -62,6 +66,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         defaults.set(settings.autoSync, forKey: autoSyncKey)
         defaults.set(AppSettings.sanitizedPort(settings.serverPort), forKey: portKey)
         defaults.set(settings.launchAtLogin, forKey: launchKey)
+        defaults.set(settings.showMirroredNotifications, forKey: mirroredNotificationsKey)
         defaults.set(settings.syncMedia, forKey: mediaKey)
         defaults.set(AppSettings.sanitizedImageBytes(settings.maxImageBytes), forKey: maxImageBytesKey)
         defaults.set(AppSettings.sanitizedImageDimension(settings.maxImageDimension), forKey: maxImageDimensionKey)

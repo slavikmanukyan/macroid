@@ -25,6 +25,9 @@ object MessageTypes {
     const val CLIPBOARD_REQUEST = "clipboard.request"
     const val CLIPBOARD_IMAGE = "clipboard.image"
     const val CLIPBOARD_IMAGE_CANCEL = "clipboard.image.cancel"
+    const val NOTIFICATION_POST = "notification.post"
+    const val NOTIFICATION_DISMISS = "notification.dismiss"
+    const val NOTIFICATION_ACTION = "notification.action"
     const val ACTION_INVOKE = "action.invoke"
     const val ACTION_RESULT = "action.result"
     const val PING = "ping"
@@ -35,6 +38,18 @@ object MessageTypes {
     const val FILE_DROP_COMPLETE = "file.drop.complete"
     const val FILE_DROP_CANCEL = "file.drop.cancel"
 }
+
+object Capabilities {
+    const val CLIPBOARD_TEXT = "clipboard.text"
+    const val CLIPBOARD_REQUEST = "clipboard.request"
+    const val CLIPBOARD_SENSITIVE = "clipboard.sensitive"
+    const val NOTIFICATION_MIRROR = "notification.mirror"
+    const val FILE_DROP = "file.drop"
+}
+
+const val MAX_NOTIFICATION_TEXT_CHARS = 4096
+const val MAX_NOTIFICATION_ACTIONS = 8
+const val REDACTED_NOTIFICATION_TEXT = "Notification content hidden"
 
 @Serializable
 data class Envelope(
@@ -67,11 +82,12 @@ data class DeviceHello(
 
     companion object {
         val V1_CAPABILITIES = listOf(
-            "action.invoke",
-            "clipboard.request",
-            "clipboard.sensitive",
-            "clipboard.text",
-            "file.drop"
+            QuickActions.CAPABILITY,
+            Capabilities.CLIPBOARD_REQUEST,
+            Capabilities.CLIPBOARD_SENSITIVE,
+            Capabilities.CLIPBOARD_TEXT,
+            Capabilities.FILE_DROP,
+            Capabilities.NOTIFICATION_MIRROR
         )
         val V11_CAPABILITIES = listOf(
             "action.invoke",
@@ -80,7 +96,8 @@ data class DeviceHello(
             "clipboard.request",
             "clipboard.sensitive",
             "clipboard.text",
-            "file.drop"
+            "file.drop",
+            "notification.mirror"
         )
     }
 }
@@ -283,4 +300,34 @@ data class HealthResponse(
     val appVersion: String? = null,
     val deviceId: String? = null,
     val uptimeSeconds: Int? = null
+)
+
+@Serializable
+data class NotificationAction(
+    val id: String,
+    val title: String
+)
+
+@Serializable
+data class NotificationPost(
+    val key: String,
+    val packageName: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val redacted: Boolean,
+    val actions: List<NotificationAction> = emptyList(),
+    val postedAt: String? = null
+)
+
+@Serializable
+data class NotificationDismiss(
+    val key: String
+)
+
+@Serializable
+data class NotificationActionInvoke(
+    val key: String,
+    val actionId: String,
+    val replyText: String? = null
 )

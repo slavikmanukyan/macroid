@@ -1,0 +1,9 @@
+{
+  "id": "notification-action-missing-action-id",
+  "description": "notification.action requires actionId.",
+  "schema": "notification.action",
+  "expect": "schema_invalid",
+  "document": {
+    "key": "0|com.example.chat|1|null|10001"
+  }
+}

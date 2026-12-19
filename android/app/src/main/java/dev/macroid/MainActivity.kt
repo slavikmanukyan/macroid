@@ -41,6 +41,7 @@ open class MainActivity : ComponentActivity() {
         handlePairingIntent(intent)
         MacroidRuntime.startSyncService()
         MacroidRuntime.refreshShizuku()
+        MacroidRuntime.refreshNotificationAccess()
         MacroidRuntime.filePickLauncher = { openDocument.launch(arrayOf("*/*")) }
         enableEdgeToEdge()
         setContent {
@@ -61,6 +62,7 @@ open class MainActivity : ComponentActivity() {
             checkFocusedClipboard()
         }
         MacroidRuntime.refreshShizuku()
+        MacroidRuntime.refreshNotificationAccess()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

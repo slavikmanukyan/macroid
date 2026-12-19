@@ -46,7 +46,7 @@ Store tokens in:
 - macOS: Keychain (this device, not iCloud unless the user opts in later)
 - Android: Encrypted SharedPreferences / Keystore
 
-Never log `deviceToken`, `pairingCode`, or clipboard `text`. Log `type`, envelope `id`, `sha256`, and `byteLength` only.
+Never log `deviceToken`, `pairingCode`, clipboard `text`, notification bodies, or file chunk `data`. Log `type`, envelope `id`, `sha256`, `byteLength`, notification `key`, `packageName`, and `transferId` only.
 
 Optional v1 HMAC (`X-Macroid-Signature`) is specified in PROTOCOL.md §7.5 so we can require it later without a new envelope version.
 
@@ -67,6 +67,10 @@ Clipboard data is **sensitive by default**. Controls:
 | No cloud history | Macroid does not persist clipboard bodies. Loop prevention keeps only `lastRemoteAppliedHash` in memory. |
 | Android 10+ read restriction | Background services cannot read the clipboard. Default Android → Mac paths require a focused activity, share sheet, or app focus. |
 | Optional Shizuku auto-sync | Off by default. When the user opts in and grants Shizuku, a shell-UID UserService can read background clips. Sensitive clips are still skipped unless “sync sensitive content” is on. Shizuku itself is a privileged helper the user installs and starts; Macroid does not bundle it. |
+
+## Notification privacy
+
+Notification mirroring is **off by default**. The Android listener stays disabled until the user opts in and grants Notification Access. Message bodies are redacted unless the user enables **Full notification text**. Macroid never forwards its own notifications, ongoing / foreground-service noise, lock-screen-secret alerts, local-only notifications, or group summaries. Logs may include notification `key` and `packageName`, never `title`, `text`, or `replyText`.
 
 v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
 

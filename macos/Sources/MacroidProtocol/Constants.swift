@@ -9,6 +9,9 @@ public enum MacroidConstants: Sendable {
     public static let maxClipboardImageBytes = 8_388_608
     public static let maxClipboardImageDimension = 4_096
     public static let maxImageChunkBytes = 524_288
+    public static let maxNotificationTextChars = 4_096
+    public static let maxNotificationActions = 8
+    public static let redactedNotificationText = "Notification content hidden"
     public static let maxFrameBytes = 2_621_440
     public static let maxFileDropBytes = 268_435_456
     public static let fileDropChunkBytes = 262_144

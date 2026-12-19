@@ -1,0 +1,7 @@
+{
+  "id": "notification-dismiss-missing-key",
+  "description": "notification.dismiss requires key.",
+  "schema": "notification.dismiss",
+  "expect": "schema_invalid",
+  "document": {}
+}

@@ -1,0 +1,14 @@
+{
+  "id": "notification-post-empty-key",
+  "description": "notification.post key must be non-empty.",
+  "schema": "notification.post",
+  "expect": "schema_invalid",
+  "document": {
+    "key": "",
+    "packageName": "com.example.chat",
+    "appName": "Example Chat",
+    "title": "New message",
+    "text": "Notification content hidden",
+    "redacted": true
+  }
+}

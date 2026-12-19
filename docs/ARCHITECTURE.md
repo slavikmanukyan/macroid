@@ -195,7 +195,13 @@ Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, 
 
 ## Capability negotiation
 
-First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. v1.1 adds `clipboard.image` and `clipboard.html`; peers that omit those tokens keep text-only sync. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Unknown future types (`notification.post`) are ignored by peers that do not implement them.
+First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. v1.1 adds `clipboard.image` and `clipboard.html`; peers that omit those tokens keep text-only sync. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Unknown future types are ignored by peers that do not implement them.
+
+## Notification mirroring (Android → Mac)
+
+Android notification mirroring is opt-in and off by default. After the user enables **Notification mirroring** and grants Notification Access, `MacroidNotificationListenerService` forwards posted notifications as `notification.post` and removals as `notification.dismiss`. Ongoing / foreground-service posts, lock-screen-secret, local-only, group-summary, and Macroid’s own notifications are skipped. Bodies are replaced with `Notification content hidden` unless **Full notification text** is on.
+
+The Mac shows inbound posts as `UNUserNotificationCenter` banners behind `MirroredNotificationPresenting` so unit tests do not need notification entitlements. Dismissing a banner sends `notification.dismiss` back to the originating phone; activating an action sends `notification.action`. Echo dismissals are suppressed on both sides.
 
 ## Heartbeats and reconnect
 
