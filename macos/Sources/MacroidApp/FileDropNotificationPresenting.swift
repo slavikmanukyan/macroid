@@ -1,0 +1,31 @@
+import Foundation
+
+/// Incoming file-drop banner payload. Kept free of UserNotifications so tests stay headless.
+struct IncomingFileDropNotification: Equatable, Sendable {
+    var filename: String
+    var byteLength: Int
+    var senderName: String
+
+    var title: String { "Incoming file" }
+
+    var body: String {
+        "\(filename) · \(TransferFormatting.incomingOfferCaption(byteLength: byteLength, senderName: senderName))"
+    }
+}
+
+/// Testable seam over local file-drop banners. Production uses `UNUserNotificationCenter`.
+protocol FileDropNotificationPresenting: AnyObject, Sendable {
+    var onAccept: (@Sendable () -> Void)? { get set }
+    var onDecline: (@Sendable () -> Void)? { get set }
+
+    func requestAuthorization() async
+    func presentIncomingFileDrop(_ offer: IncomingFileDropNotification) async
+    func dismissIncomingFileDrop() async
+}
+
+enum FileDropNotificationAction {
+    static let notificationId = "macroid.filedrop.incoming"
+    static let categoryId = "macroid.filedrop.incoming"
+    static let accept = "macroid.filedrop.accept"
+    static let decline = "macroid.filedrop.decline"
+}

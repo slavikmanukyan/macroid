@@ -36,6 +36,7 @@ struct MacroidApp: App {
                 hostBuilder: LiveHostBuilder(tokenStore: hostTokens),
                 hostTokenStore: hostTokens,
                 notificationPresenter: notifications,
+                fileDropNotificationPresenter: notifications as? any FileDropNotificationPresenting,
                 actionExecutor: NativeActionExecutor(),
                 deviceName: deviceName
             )
@@ -57,7 +58,7 @@ struct MacroidApp: App {
             MenuBarView()
                 .environment(model)
         } label: {
-            Label("Macroid", systemImage: model.status.menuBarSymbol)
+            Label("Macroid", systemImage: model.menuBarSymbol)
         }
         .menuBarExtraStyle(.window)
 

@@ -4,9 +4,11 @@ import UserNotifications
 
 /// Production presenter. Failures are swallowed so an unsigned local build
 /// still runs clipboard sync when banners cannot be posted.
-final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPresenting, UNUserNotificationCenterDelegate, @unchecked Sendable {
+final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPresenting, FileDropNotificationPresenting, UNUserNotificationCenterDelegate, @unchecked Sendable {
     var onAction: (@Sendable (String, String, String?) -> Void)?
     var onDismiss: (@Sendable (String) -> Void)?
+    var onAccept: (@Sendable () -> Void)?
+    var onDecline: (@Sendable () -> Void)?
 
     private let center: UNUserNotificationCenter
     private let lock = NSLock()
@@ -68,6 +70,49 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         center.removePendingNotificationRequests(withIdentifiers: [key])
     }
 
+    func presentIncomingFileDrop(_ offer: IncomingFileDropNotification) async {
+        let accept = UNNotificationAction(
+            identifier: FileDropNotificationAction.accept,
+            title: "Accept",
+            options: [.foreground]
+        )
+        let decline = UNNotificationAction(
+            identifier: FileDropNotificationAction.decline,
+            title: "Decline",
+            options: []
+        )
+        let category = UNNotificationCategory(
+            identifier: FileDropNotificationAction.categoryId,
+            actions: [accept, decline],
+            intentIdentifiers: [],
+            options: []
+        )
+        let active = withLock { categories.upsert(category) }
+        center.setNotificationCategories(Set(active))
+
+        let content = UNMutableNotificationContent()
+        content.title = offer.title
+        content.body = offer.body
+        content.sound = .default
+        content.categoryIdentifier = FileDropNotificationAction.categoryId
+        content.userInfo = ["macroidFileDrop": true]
+        content.threadIdentifier = FileDropNotificationAction.notificationId
+
+        let request = UNNotificationRequest(
+            identifier: FileDropNotificationAction.notificationId,
+            content: content,
+            trigger: nil
+        )
+        try? await center.add(request)
+    }
+
+    func dismissIncomingFileDrop() async {
+        let active = withLock { categories.remove(identifier: FileDropNotificationAction.categoryId) }
+        center.setNotificationCategories(Set(active))
+        center.removeDeliveredNotifications(withIdentifiers: [FileDropNotificationAction.notificationId])
+        center.removePendingNotificationRequests(withIdentifiers: [FileDropNotificationAction.notificationId])
+    }
+
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
@@ -79,6 +124,11 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        if response.notification.request.identifier == FileDropNotificationAction.notificationId
+            || (response.notification.request.content.userInfo["macroidFileDrop"] as? Bool) == true {
+            handleFileDropResponse(response)
+            return
+        }
         let key = (response.notification.request.content.userInfo["macroidKey"] as? String)
             ?? response.notification.request.identifier
         pruneCategory(for: key)
@@ -92,6 +142,17 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         }
         let reply = (response as? UNTextInputNotificationResponse)?.userText
         onAction?(key, response.actionIdentifier, reply)
+    }
+
+    private func handleFileDropResponse(_ response: UNNotificationResponse) {
+        switch response.actionIdentifier {
+        case FileDropNotificationAction.accept:
+            onAccept?()
+        case FileDropNotificationAction.decline:
+            onDecline?()
+        default:
+            break
+        }
     }
 
     private func pruneCategory(for key: String) {
