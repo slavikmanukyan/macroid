@@ -455,6 +455,7 @@ final class AppModel {
         if pairedPeers.isEmpty {
             peerSessionActive = false
         }
+        justPairedDeviceName = nil
         recomputeStatus()
         lastError = nil
         lastActionMessage = "Unpaired \(peer.deviceName)."
@@ -747,8 +748,10 @@ final class AppModel {
             return
         }
         peerSessionActive = true
-        let celebratingPairing = pairingSession != nil
-        pairingSession = nil
+        let celebratingPairing = hasActiveUnexpiredPairingSession
+        if celebratingPairing {
+            pairingSession = nil
+        }
         notePeerCapabilities(hello.capabilities)
         if let index = pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) {
             var peers = pairedPeers
@@ -1073,8 +1076,10 @@ final class AppModel {
         switch event {
         case .connected, .reconnected:
             peerSessionActive = true
-            let celebratingPairing = pairingSession != nil
-            pairingSession = nil
+            let celebratingPairing = hasActiveUnexpiredPairingSession
+            if celebratingPairing {
+                pairingSession = nil
+            }
             await reloadPairedPeersFromHost()
             if celebratingPairing {
                 recordPairingSuccess(deviceName: pairedPeers.first?.deviceName ?? "Android phone")
@@ -1122,6 +1127,12 @@ final class AppModel {
     func requestNotificationAuthorizationIfNeeded() async {
         guard showMirroredNotifications, !pairedPeers.isEmpty else { return }
         await notificationPresenter.requestAuthorization()
+    }
+
+    /// True only while a pairing code is still valid. An expired session stays
+    /// on screen for regenerate, but must not count as a successful pair.
+    private var hasActiveUnexpiredPairingSession: Bool {
+        pairingSession.map { !$0.isExpired(at: Date()) } ?? false
     }
 
     private func recordPairingSuccess(deviceName: String) {

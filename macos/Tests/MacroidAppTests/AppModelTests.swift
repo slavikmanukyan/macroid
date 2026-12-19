@@ -136,6 +136,41 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.justPairedDeviceName, "Android phone")
     }
 
+    func testReconnectAfterExpiredPairingDoesNotCelebrate() async {
+        let model = makeModel(discovery: OnlineDiscovery())
+        model.noteSuccessfulPairing(
+            deviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            deviceName: "Pixel",
+            token: DeviceToken("macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldA"),
+            magicDNS: nil
+        )
+        model.acknowledgePairingSuccess()
+        await model.beginPairing()
+        await model.expirePairingSession()
+        XCTAssertNotNil(model.pairingSession)
+        XCTAssertTrue(model.pairingSession?.isExpired() == true)
+
+        await model.handleSessionEvent(
+            .reconnected(deviceId: LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!)
+        )
+        XCTAssertNil(model.justPairedDeviceName)
+        XCTAssertNotNil(model.pairingSession)
+    }
+
+    func testUnpairClearsJustPairedDeviceName() async {
+        let model = makeModel(discovery: OnlineDiscovery())
+        model.noteSuccessfulPairing(
+            deviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            deviceName: "Pixel",
+            token: DeviceToken("macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldA"),
+            magicDNS: nil
+        )
+        XCTAssertEqual(model.justPairedDeviceName, "Pixel")
+        await model.unpair(model.pairedPeers[0])
+        XCTAssertNil(model.justPairedDeviceName)
+        XCTAssertTrue(model.pairedPeers.isEmpty)
+    }
+
     func testEnablingMirroringWhilePairedRequestsNotificationAuthorization() async {
         let presenter = FakeMirroredNotificationPresenter()
         let settings = InMemorySettingsStore(

@@ -1,9 +1,8 @@
-import AppKit
 import SwiftUI
 
 struct PairingView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         VStack(spacing: 16) {
@@ -21,14 +20,12 @@ struct PairingView: View {
                 await model.beginPairing()
             }
         }
-        .onChange(of: model.justPairedDeviceName) { _, name in
-            guard name != nil else { return }
-            Task {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard model.justPairedDeviceName != nil else { return }
-                model.acknowledgePairingSuccess()
-                closeWindow()
-            }
+        .task(id: model.justPairedDeviceName) {
+            guard model.justPairedDeviceName != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, model.justPairedDeviceName != nil else { return }
+            model.acknowledgePairingSuccess()
+            closePairingWindow()
         }
     }
 
@@ -150,7 +147,7 @@ struct PairingView: View {
 
                 Button("Done") {
                     model.cancelPairing()
-                    closeWindow()
+                    closePairingWindow()
                 }
                 .keyboardShortcut(.cancelAction)
             }
@@ -181,8 +178,7 @@ struct PairingView: View {
         }
     }
 
-    private func closeWindow() {
-        dismiss()
-        NSApp.keyWindow?.close()
+    private func closePairingWindow() {
+        dismissWindow(id: AppWindowID.pairing)
     }
 }

@@ -538,6 +538,8 @@ object MacroidRuntime : ClipboardPushTrigger {
                     useTls = stateHolder.state.value.pairing.useTls
                 )
             )
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             stateHolder.setPairingError(PairingError.INVALID_QR)
         }
