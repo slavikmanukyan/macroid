@@ -33,4 +33,13 @@ final class LoopGuardTests: XCTestCase {
         loopGuard.noteRemoteApply(ClipboardDigest.sha256(of: "from-phone"))
         XCTAssertTrue(loopGuard.shouldEmitLocalChange(ClipboardDigest.sha256(of: "typed-on-mac")))
     }
+
+    func testUnsyncedLocalChangeClearsSuppression() {
+        var loopGuard = LoopGuard()
+        let hello = ClipboardDigest.sha256(of: "hello")
+        loopGuard.noteRemoteApply(hello)
+        loopGuard.noteUnsyncedLocalChange()
+        XCTAssertNil(loopGuard.lastRemoteAppliedHash)
+        XCTAssertTrue(loopGuard.shouldEmitLocalChange(hello), "re-copy after a skipped secret must emit")
+    }
 }

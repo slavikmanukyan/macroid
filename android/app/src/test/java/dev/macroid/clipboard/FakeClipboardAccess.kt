@@ -1,0 +1,53 @@
+package dev.macroid.clipboard
+
+/**
+ * In-memory [ClipboardAccess] for JVM tests. Records whether item 0 was
+ * requested so `itemCount == 0` can assert the guarded path.
+ */
+class FakeClipboardAccess(
+    var itemCount: Int = 0,
+    var text: String? = null,
+    var sensitive: Boolean = false,
+    var originPackage: String? = null,
+) : ClipboardAccess {
+    var itemZeroReads: Int = 0
+        private set
+    var writes: Int = 0
+        private set
+    private val listeners = mutableListOf<() -> Unit>()
+
+    override fun read(): LocalClipboardState {
+        val coerced = ClipboardText.coercePrimaryText(itemCount) {
+            itemZeroReads += 1
+            text
+        }
+        return LocalClipboardState(
+            itemCount = itemCount,
+            text = coerced,
+            sensitive = sensitive,
+            originPackage = originPackage,
+        )
+    }
+
+    override fun writeText(text: String) {
+        writes += 1
+        this.text = text
+        this.itemCount = 1
+        this.sensitive = false
+        listeners.toList().forEach { it.invoke() }
+    }
+
+    override fun addChangeListener(listener: () -> Unit) {
+        listeners += listener
+    }
+
+    override fun removeChangeListener(listener: () -> Unit) {
+        listeners -= listener
+    }
+
+    fun setLocal(text: String?, itemCount: Int = if (text == null) 0 else 1) {
+        this.text = text
+        this.itemCount = itemCount
+        listeners.toList().forEach { it.invoke() }
+    }
+}
