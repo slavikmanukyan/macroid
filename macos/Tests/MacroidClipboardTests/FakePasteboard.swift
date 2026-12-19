@@ -78,13 +78,23 @@ final class FakePasteboard: PasteboardAccessing, @unchecked Sendable {
         storedTypes = [PasteboardTypes.utf8PlainText] + extraTypes
     }
 
-    func simulateLocalImage(_ data: Data, mimeType: String = PasteboardTypes.png) {
+    func simulateLocalImage(_ data: Data, mimeType: String = PasteboardTypes.png, extraTypes: [String] = []) {
         lock.lock()
         defer { lock.unlock() }
         storedChangeCount += 1
         storedStrings = [:]
         storedData = [mimeType: data]
-        storedTypes = [mimeType]
+        storedTypes = [mimeType] + extraTypes
+    }
+
+    /// Simulate an app that puts both UTF-8 text and a preview image on the pasteboard.
+    func simulateLocalCopyWithPreviewImage(_ text: String, image: Data, mimeType: String = PasteboardTypes.png) {
+        lock.lock()
+        defer { lock.unlock() }
+        storedChangeCount += 1
+        storedStrings = [PasteboardTypes.utf8PlainText: text]
+        storedData = [mimeType: image]
+        storedTypes = [PasteboardTypes.utf8PlainText, mimeType]
     }
 
     /// Advertise marker types without a readable string (concealed items).

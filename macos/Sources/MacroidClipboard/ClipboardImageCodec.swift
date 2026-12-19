@@ -2,7 +2,8 @@ import Foundation
 import MacroidProtocol
 
 #if os(macOS)
-import AppKit
+import CoreGraphics
+import ImageIO
 #endif
 
 /// Prepared clipboard image after size/dimension caps.
@@ -32,7 +33,13 @@ public protocol ClipboardImagePreparing: Sendable {
 }
 
 /// Downscales and re-encodes pasteboard images so they fit protocol caps.
+/// Decoding uses ImageIO so work stays off AppKit and pixel dimensions are
+/// checked before a full bitmap is created.
 public struct ClipboardImageCodec: ClipboardImagePreparing {
+    /// Hard ceiling on source pixels before any decode. Larger claims are treated
+    /// as decompression bombs and rejected.
+    public static let maxSourceDimension = 16_384
+
     public init() {}
 
     public func prepare(
@@ -67,12 +74,11 @@ public struct ClipboardImageCodec: ClipboardImagePreparing {
 
     public static func dimensions(of data: Data, mimeType: String) -> (width: Int, height: Int)? {
         #if os(macOS)
-        guard let image = NSImage(data: data) else { return nil }
-        let size = image.size
-        let width = Int(size.width.rounded())
-        let height = Int(size.height.rounded())
-        guard width > 0, height > 0 else { return nil }
-        return (width, height)
+        _ = mimeType
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+        }
+        return pixelSize(of: source)
         #else
         _ = mimeType
         return data.isEmpty ? nil : (1, 1)
@@ -86,9 +92,16 @@ public struct ClipboardImageCodec: ClipboardImagePreparing {
         maxBytes: Int,
         maxDimension: Int
     ) -> PreparedClipboardImage? {
-        guard let image = NSImage(data: data) else { return nil }
-        var width = max(1, Int(image.size.width.rounded()))
-        var height = max(1, Int(image.size.height.rounded()))
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+        }
+        guard let size = Self.pixelSize(of: source) else { return nil }
+        var width = size.width
+        var height = size.height
+        guard width <= Self.maxSourceDimension, height <= Self.maxSourceDimension else {
+            return nil
+        }
+
         if let detected = Self.detectMime(data),
            detected == mimeType || mimeType == "image/png" || mimeType == "image/jpeg",
            data.count <= maxBytes,
@@ -103,17 +116,15 @@ public struct ClipboardImageCodec: ClipboardImagePreparing {
                 sha256: ClipboardDigest.sha256(of: data)
             )
         }
+
         let longest = max(width, height)
-        var working = image
-        if longest > maxDimension {
-            let scale = Double(maxDimension) / Double(longest)
-            width = max(1, Int((Double(width) * scale).rounded()))
-            height = max(1, Int((Double(height) * scale).rounded()))
-            working = resized(image, width: width, height: height) ?? image
-        }
+        var targetLongest = min(longest, maxDimension)
+        guard var image = thumbnail(source, maxPixel: targetLongest) else { return nil }
+        width = image.width
+        height = image.height
 
         let preferPNG = mimeType == "image/png"
-        if preferPNG, let png = encode(working, jpeg: false), png.count <= maxBytes {
+        if preferPNG, let png = encode(image, jpeg: false), png.count <= maxBytes {
             return PreparedClipboardImage(
                 data: png,
                 mimeType: "image/png",
@@ -125,7 +136,7 @@ public struct ClipboardImageCodec: ClipboardImagePreparing {
 
         var quality: CGFloat = 0.86
         while quality >= 0.4 {
-            if let jpeg = encode(working, jpeg: true, quality: quality), jpeg.count <= maxBytes {
+            if let jpeg = encode(image, jpeg: true, quality: quality), jpeg.count <= maxBytes {
                 return PreparedClipboardImage(
                     data: jpeg,
                     mimeType: "image/jpeg",
@@ -137,21 +148,18 @@ public struct ClipboardImageCodec: ClipboardImagePreparing {
             quality -= 0.12
         }
 
-        // Last resort: shrink until the JPEG fits.
-        var current = working
-        var currentWidth = width
-        var currentHeight = height
-        while currentWidth > 32 && currentHeight > 32 {
-            currentWidth = max(1, currentWidth * 3 / 4)
-            currentHeight = max(1, currentHeight * 3 / 4)
-            guard let next = resized(current, width: currentWidth, height: currentHeight) else { break }
-            current = next
-            if let jpeg = encode(current, jpeg: true, quality: 0.7), jpeg.count <= maxBytes {
+        while targetLongest > 32 {
+            targetLongest = max(1, targetLongest * 3 / 4)
+            guard let next = thumbnail(source, maxPixel: targetLongest) else { break }
+            image = next
+            width = image.width
+            height = image.height
+            if let jpeg = encode(image, jpeg: true, quality: 0.7), jpeg.count <= maxBytes {
                 return PreparedClipboardImage(
                     data: jpeg,
                     mimeType: "image/jpeg",
-                    width: currentWidth,
-                    height: currentHeight,
+                    width: width,
+                    height: height,
                     sha256: ClipboardDigest.sha256(of: jpeg)
                 )
             }
@@ -159,27 +167,37 @@ public struct ClipboardImageCodec: ClipboardImagePreparing {
         return nil
     }
 
-    private func resized(_ image: NSImage, width: Int, height: Int) -> NSImage? {
-        let target = NSSize(width: width, height: height)
-        let output = NSImage(size: target)
-        output.lockFocus()
-        image.draw(
-            in: NSRect(origin: .zero, size: target),
-            from: NSRect(origin: .zero, size: image.size),
-            operation: .copy,
-            fraction: 1
-        )
-        output.unlockFocus()
-        return output
+    private static func pixelSize(of source: CGImageSource) -> (width: Int, height: Int)? {
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return nil
+        }
+        let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        guard width > 0, height > 0 else { return nil }
+        return (width, height)
     }
 
-    private func encode(_ image: NSImage, jpeg: Bool, quality: CGFloat = 0.86) -> Data? {
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+    private func thumbnail(_ source: CGImageSource, maxPixel: Int) -> CGImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixel),
+            kCGImageSourceShouldCache: false
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private func encode(_ image: CGImage, jpeg: Bool, quality: CGFloat = 0.86) -> Data? {
+        let data = NSMutableData()
+        let type = (jpeg ? "public.jpeg" : "public.png") as CFString
+        guard let destination = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
+        var properties: [CFString: Any] = [:]
         if jpeg {
-            return rep.representation(using: .jpeg, properties: [.compressionFactor: quality])
+            properties[kCGImageDestinationLossyCompressionQuality] = quality
         }
-        return rep.representation(using: .png, properties: [:])
+        CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return data as Data
     }
     #endif
 

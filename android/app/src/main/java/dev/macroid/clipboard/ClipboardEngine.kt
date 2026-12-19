@@ -142,6 +142,7 @@ class ClipboardEngine(
                 !trustCaptured && live?.sensitive == true
             ),
             originPackage = originPackage ?: live?.originPackage,
+            html = live?.html,
         )
         return emittedOnLastPush
     }
@@ -189,6 +190,10 @@ class ClipboardEngine(
             if ((update.htmlByteLength ?: 0) > MAX_CLIPBOARD_HTML_BYTES ||
                 (update.rtfByteLength ?: 0) > MAX_CLIPBOARD_HTML_BYTES
             ) {
+                return rejected(REASON_TOO_LARGE)
+            }
+            val combined = update.byteLength + (update.htmlByteLength ?: 0) + (update.rtfByteLength ?: 0)
+            if (combined > dev.macroid.protocol.MAX_FRAME_BYTES) {
                 return rejected(REASON_TOO_LARGE)
             }
         }
@@ -298,6 +303,9 @@ class ClipboardEngine(
         } catch (_: Exception) {
             return rejected(REASON_HASH_MISMATCH)
         }
+        if (AndroidClipboardAccess.detectMime(bytes) != transfer.mimeType) {
+            return rejected(REASON_UNSUPPORTED_MIME)
+        }
         val local = clipboard.read().image
         if (local != null && ClipboardDigest.sha256(local.bytes) == transfer.sha256) {
             return ClipboardAck(messageId, STATUS_DUPLICATE)
@@ -340,6 +348,7 @@ class ClipboardEngine(
             reason = reason,
             sensitive = state.sensitive,
             originPackage = state.originPackage,
+            html = state.html,
         )
     }
 
@@ -348,6 +357,7 @@ class ClipboardEngine(
         reason: ClipboardPushReason,
         sensitive: Boolean,
         originPackage: String?,
+        html: String? = null,
     ) {
         if (sensitive && !syncSensitive) return
         if (originPackage != null && originPackage in excludedOriginPackages) return
@@ -373,14 +383,14 @@ class ClipboardEngine(
             sha256 = snapshot.sha256,
         )
         currentStamp = stamp
-        val html = if (syncMedia) clipboard.read().html?.takeIf {
+        val richHtml = if (syncMedia) html?.takeIf {
             ClipboardDigest.snapshot(it).byteLength <= MAX_CLIPBOARD_HTML_BYTES
         } else null
         val update = ClipboardUpdate.utf8Text(
             text = snapshot.text,
             originApp = originPackage,
             sensitive = if (sensitive) true else null,
-            html = html,
+            html = richHtml,
         )
         emittedOnLastPush = true
         val outbound = ClipboardOutbound(update, stamp, reason)

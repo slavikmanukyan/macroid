@@ -11,6 +11,7 @@ import dev.macroid.protocol.MessageHandling
 import dev.macroid.protocol.MessageTypes
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
@@ -55,7 +56,8 @@ class ClipboardMessageHandler(
                 onApplied(update)
             }
             result
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             ClipboardAck(
                 messageId = envelope.id,
                 status = ClipboardEngine.STATUS_REJECTED,
@@ -128,7 +130,8 @@ class ClipboardMessageHandler(
                 onImageApplied?.invoke(image)
             }
             result
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             ClipboardAck(envelope.id, ClipboardEngine.STATUS_REJECTED, "invalid_payload")
         }
         send(ackEnvelope(ack))

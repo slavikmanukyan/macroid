@@ -52,6 +52,7 @@ public enum ClipboardImageChunks: Sendable {
 
 /// In-memory reassembly of inbound image chunks keyed by `transferId`.
 public struct ClipboardImageAssembler: Sendable {
+    public static let maxInFlightTransfers = 4
     public struct Transfer: Sendable {
         public var mimeType: String
         public var width: Int
@@ -88,8 +89,11 @@ public struct ClipboardImageAssembler: Sendable {
     }
 
     private var transfers: [String: Transfer] = [:]
+    private var order: [String] = []
 
     public init() {}
+
+    public var inFlightCount: Int { transfers.count }
 
     public mutating func ingest(
         _ image: ClipboardImage,
@@ -99,6 +103,9 @@ public struct ClipboardImageAssembler: Sendable {
         try image.validateChunkInvariants()
         let decoded = try image.decodedChunk()
         let key = image.transferId.description
+        if transfers[key] == nil {
+            evictOldestIfNeeded()
+        }
         var transfer = transfers[key] ?? Transfer(
             mimeType: image.mimeType,
             width: image.width,
@@ -113,23 +120,37 @@ public struct ClipboardImageAssembler: Sendable {
             sourceDeviceId: sourceDeviceId
         )
         if transfer.sha256 != image.sha256 || transfer.chunkCount != image.chunkCount {
-            transfers.removeValue(forKey: key)
+            remove(key)
             throw MacroidProtocolError.hashMismatch
         }
         transfer.chunks[image.chunkIndex] = decoded
         transfers[key] = transfer
+        if transfers[key] != nil, !order.contains(key) {
+            order.append(key)
+        }
         if transfer.isComplete {
-            transfers.removeValue(forKey: key)
+            remove(key)
         }
         return transfer
     }
 
     public mutating func cancel(_ transferId: LowercaseUUID) {
-        transfers.removeValue(forKey: transferId.description)
+        remove(transferId.description)
     }
 
     public func progress(for transferId: LowercaseUUID) -> (received: Int, total: Int)? {
         guard let transfer = transfers[transferId.description] else { return nil }
         return (transfer.receivedCount, transfer.chunkCount)
+    }
+
+    private mutating func evictOldestIfNeeded() {
+        while transfers.count >= Self.maxInFlightTransfers, let oldest = order.first {
+            remove(oldest)
+        }
+    }
+
+    private mutating func remove(_ key: String) {
+        transfers.removeValue(forKey: key)
+        order.removeAll { $0 == key }
     }
 }

@@ -8,12 +8,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.os.PersistableBundle
 import androidx.core.content.FileProvider
 import dev.macroid.protocol.MAX_CLIPBOARD_IMAGE_BYTES
 import dev.macroid.protocol.MAX_CLIPBOARD_IMAGE_DIMENSION
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Real [ClipboardAccess] backed by [ClipboardManager]. Clipboard reads guard
@@ -39,7 +44,11 @@ class AndroidClipboardAccess(
             clip.getItemAt(0).coerceToText(context)
         }
         val html = if (clip.itemCount > 0) clip.getItemAt(0).htmlText else null
-        val image = if (clip.itemCount > 0) readImage(clip.getItemAt(0).uri, clip.description) else null
+        val image = if (!sensitive && clip.itemCount > 0) {
+            readImage(clip.getItemAt(0).uri, clip.description)
+        } else {
+            null
+        }
         return LocalClipboardState(
             itemCount = clip.itemCount,
             text = text,
@@ -91,18 +100,26 @@ class AndroidClipboardAccess(
             (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }
                 .firstOrNull { it == "image/png" || it == "image/jpeg" || it.startsWith("image/") }
         } ?: context.contentResolver.getType(uri) ?: return null
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull() ?: return null
-        return downscale(bytes, if (mime == "image/jpeg") "image/jpeg" else "image/png")
+        val work = {
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { readCapped(it, MAX_SOURCE_BYTES) }
+            }.getOrNull()
+            if (bytes == null) null else downscale(bytes, if (mime == "image/jpeg") "image/jpeg" else "image/png")
+        }
+        return if (Looper.myLooper() == Looper.getMainLooper()) {
+            runCatching { imageExecutor.submit(work).get(8, TimeUnit.SECONDS) }.getOrNull()
+        } else {
+            work()
+        }
     }
 
     private fun downscale(bytes: ByteArray, mimeType: String): LocalClipboardImage? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        ByteArrayInputStream(bytes).use { BitmapFactory.decodeStream(it, null, bounds) }
         val width = bounds.outWidth
         val height = bounds.outHeight
         if (width <= 0 || height <= 0) return null
+        if (width > MAX_SOURCE_DIMENSION || height > MAX_SOURCE_DIMENSION) return null
         val detected = detectMime(bytes) ?: mimeType
         if ((detected == "image/png" || detected == "image/jpeg") &&
             bytes.size <= maxImageBytes &&
@@ -116,12 +133,13 @@ class AndroidClipboardAccess(
         while (longest / sample > maxImageDimension) {
             sample *= 2
         }
-        val decoded = BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-        ) ?: return null
+        val decoded = ByteArrayInputStream(bytes).use { stream ->
+            BitmapFactory.decodeStream(
+                stream,
+                null,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            )
+        } ?: return null
         val scaled = scaleToCap(decoded)
         val preferPng = mimeType == "image/png"
         val encoded = encode(scaled, preferPng) ?: return null
@@ -174,6 +192,23 @@ class AndroidClipboardAccess(
     companion object {
         const val CLIP_LABEL = "macroid"
         const val IMAGE_DIR = "clipboard-images"
+        const val MAX_SOURCE_BYTES = 32 * 1024 * 1024
+        const val MAX_SOURCE_DIMENSION = 16_384
+        private val imageExecutor = Executors.newSingleThreadExecutor()
+
+        internal fun readCapped(stream: InputStream, maxBytes: Int): ByteArray? {
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return null
+                output.write(buffer, 0, read)
+            }
+            return output.toByteArray()
+        }
 
         fun detectMime(bytes: ByteArray): String? {
             if (bytes.size >= 8 &&

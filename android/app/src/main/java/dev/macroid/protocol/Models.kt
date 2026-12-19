@@ -112,8 +112,39 @@ data class ClipboardUpdate(
                 rtf = rtf,
                 rtfSha256 = rtfSnap?.sha256,
                 rtfByteLength = rtfSnap?.byteLength,
-            )
+            ).trimmedToFrameBudget()
         }
+    }
+
+    /** Drop RTF, then HTML, until text + rich representations fit in one frame. */
+    fun trimmedToFrameBudget(maxFrameBytes: Int = MAX_FRAME_BYTES): ClipboardUpdate {
+        val budget = maxOf(0, maxFrameBytes - 8_192)
+        fun combined(htmlBytes: Int?, rtfBytes: Int?) =
+            byteLength + (htmlBytes ?: 0) + (rtfBytes ?: 0)
+        var nextHtml = html
+        var nextHtmlSha = htmlSha256
+        var nextHtmlLen = htmlByteLength
+        var nextRtf = rtf
+        var nextRtfSha = rtfSha256
+        var nextRtfLen = rtfByteLength
+        if (combined(nextHtmlLen, nextRtfLen) > budget) {
+            nextRtf = null
+            nextRtfSha = null
+            nextRtfLen = null
+        }
+        if (combined(nextHtmlLen, nextRtfLen) > budget) {
+            nextHtml = null
+            nextHtmlSha = null
+            nextHtmlLen = null
+        }
+        return copy(
+            html = nextHtml,
+            htmlSha256 = nextHtmlSha,
+            htmlByteLength = nextHtmlLen,
+            rtf = nextRtf,
+            rtfSha256 = nextRtfSha,
+            rtfByteLength = nextRtfLen,
+        )
     }
 }
 

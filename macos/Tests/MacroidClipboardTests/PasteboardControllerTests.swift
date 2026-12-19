@@ -387,6 +387,54 @@ final class PasteboardControllerTests: XCTestCase {
         XCTAssertEqual(result, .rejected(ClipboardRejectReason.unsupportedMime))
     }
 
+    func testSensitiveImageIsNotExportedForPushOrRequest() {
+        let (controller, pasteboard, _) = makeController()
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==")!
+        pasteboard.simulateLocalImage(png, extraTypes: ["org.nspasteboard.ConcealedType"])
+        XCTAssertNil(controller.currentAllowedImage())
+        XCTAssertEqual(controller.currentRichRepresentations().html, nil)
+        XCTAssertEqual(controller.currentRichRepresentations().rtf, nil)
+    }
+
+    func testExcludedOriginBlocksImageAndRichTextExport() {
+        let origin = MutableOriginAppProvider("com.1password.1password")
+        let (controller, pasteboard, _) = makeController(origin: origin)
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==")!
+        pasteboard.simulateLocalImage(png)
+        pasteboard.setString("<b>secret</b>", forType: PasteboardTypes.html)
+        XCTAssertNil(controller.currentAllowedImage())
+        XCTAssertNil(controller.currentRichRepresentations().html)
+    }
+
+    func testPollPrefersTextWhenPreviewImageIsAlsoPresent() {
+        let (controller, pasteboard, _) = makeController()
+        var texts: [String] = []
+        var images = 0
+        controller.onLocalChange = { texts.append($0.text) }
+        controller.onLocalImageChange = { _ in images += 1 }
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==")!
+        pasteboard.simulateLocalCopyWithPreviewImage("hello", image: png)
+        controller.poll()
+        XCTAssertEqual(texts, ["hello"])
+        XCTAssertEqual(images, 0)
+    }
+
+    func testInboundImageRejectsMagicByteMismatch() throws {
+        let (controller, pasteboard, clock) = makeController()
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==")!
+        let result = controller.applyInboundImage(
+            data: png,
+            mimeType: "image/jpeg",
+            sha256: ClipboardDigest.sha256(of: png),
+            timestamp: clock.now(),
+            sourceDeviceId: phoneId,
+            sensitive: nil
+        )
+        XCTAssertEqual(result, .rejected(ClipboardRejectReason.unsupportedMime))
+        XCTAssertNil(pasteboard.data(forType: PasteboardTypes.jpeg))
+        XCTAssertNil(pasteboard.data(forType: PasteboardTypes.png))
+    }
+
     func testSensitiveInboundIsBlockedByDefault() {
         let (controller, pasteboard, clock) = makeController()
         pasteboard.simulateLocalCopy("keep-me")

@@ -192,7 +192,10 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
                 return nil
             }
 
-            if syncMediaStorage, let prepared = currentImageLocked() {
+            // Prefer text when an app puts both a string and a preview image on
+            // the pasteboard. Image-only copies still sync as clipboard.image.
+            let text = pasteboard.string(forType: PasteboardTypes.utf8PlainText)
+            if text == nil, syncMediaStorage, let prepared = currentImageLocked() {
                 guard loopGuard.shouldEmitLocalChange(prepared.sha256) else {
                     return nil
                 }
@@ -204,7 +207,7 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
                 return .image(prepared)
             }
 
-            guard let text = pasteboard.string(forType: PasteboardTypes.utf8PlainText) else {
+            guard let text else {
                 // Non-text copies (images, files) still clear remote-apply suppression.
                 loopGuard.noteUnsyncedLocalChange()
                 return nil
@@ -373,6 +376,9 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
         guard ClipboardDigest.sha256(of: data) == sha256 else {
             return .rejected(ClipboardRejectReason.hashMismatch)
         }
+        guard ClipboardImageCodec.detectMime(data) == mimeType else {
+            return .rejected(ClipboardRejectReason.unsupportedMime)
+        }
         let maxBytes = withLock { maxImageBytesStorage }
         guard data.count <= maxBytes, data.count <= MacroidConstants.maxClipboardImageBytes else {
             return .rejected(ClipboardRejectReason.tooLarge)
@@ -449,15 +455,20 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
     }
 
     public func currentAllowedImage() -> PreparedClipboardImage? {
-        withLock { currentImageLocked() }
+        withLock {
+            guard allowsMediaExportLocked() else { return nil }
+            return currentImageLocked()
+        }
     }
 
     public func currentRichRepresentations() -> (html: String?, rtf: String?) {
-        guard withLock({ syncMediaStorage }) else { return (nil, nil) }
-        return (
-            pasteboard.string(forType: PasteboardTypes.html),
-            pasteboard.string(forType: PasteboardTypes.rtf)
-        )
+        withLock {
+            guard syncMediaStorage, allowsMediaExportLocked() else { return (nil, nil) }
+            return (
+                pasteboard.string(forType: PasteboardTypes.html),
+                pasteboard.string(forType: PasteboardTypes.rtf)
+            )
+        }
     }
 
     /// Local user copy (history restore, etc.). Does not mark a remote apply.
@@ -496,8 +507,22 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
         pasteboard.string(forType: PasteboardTypes.utf8PlainText)
     }
 
+    /// Shared gate for image push and `clipboard.request` media reads.
+    private func allowsMediaExportLocked() -> Bool {
+        if SensitiveClipboard.isSensitive(typeIdentifiers: pasteboard.typeIdentifiers),
+           !syncSensitiveContentStorage {
+            return false
+        }
+        if let origin = originAppProvider.currentOriginApp(),
+           excludedOriginAppsStorage.contains(origin) {
+            return false
+        }
+        return true
+    }
+
     private func currentImageLocked() -> PreparedClipboardImage? {
         guard syncMediaStorage else { return nil }
+        guard allowsMediaExportLocked() else { return nil }
         let candidates: [(String, String)] = [
             (PasteboardTypes.png, "image/png"),
             (PasteboardTypes.jpeg, "image/jpeg"),

@@ -58,11 +58,17 @@ object ClipboardImageChunks {
     }
 
     fun decodeChunk(image: ClipboardImage): ByteArray {
+        require(image.mimeType == "image/png" || image.mimeType == "image/jpeg") { "unsupported mime" }
+        require(image.byteLength in 1..MAX_CLIPBOARD_IMAGE_BYTES) { "image too large" }
+        require(image.chunkByteLength in 1..MAX_IMAGE_CHUNK_BYTES) { "chunk too large" }
+        require(image.chunkCount in 1..16) { "bad chunk count" }
+        require(image.chunkIndex in 0 until image.chunkCount) { "bad chunk index" }
+        require(image.width in 1..MAX_CLIPBOARD_IMAGE_DIMENSION) { "bad width" }
+        require(image.height in 1..MAX_CLIPBOARD_IMAGE_DIMENSION) { "bad height" }
         val decoded = Base64.getDecoder().decode(image.data)
         require(decoded.size == image.chunkByteLength) { "chunk length mismatch" }
+        require(decoded.size <= MAX_IMAGE_CHUNK_BYTES) { "chunk too large" }
         require(ClipboardDigest.sha256(decoded) == image.chunkSha256) { "chunk hash mismatch" }
-        require(image.mimeType == "image/png" || image.mimeType == "image/jpeg") { "unsupported mime" }
-        require(image.chunkIndex in 0 until image.chunkCount) { "bad chunk index" }
         if (image.chunkCount == 1) {
             require(image.sha256 == image.chunkSha256 && image.byteLength == image.chunkByteLength)
         }
@@ -71,6 +77,9 @@ object ClipboardImageChunks {
 }
 
 class ClipboardImageAssembler {
+    companion object {
+        const val MAX_IN_FLIGHT_TRANSFERS = 4
+    }
     data class Transfer(
         val mimeType: String,
         val width: Int,
@@ -101,12 +110,21 @@ class ClipboardImageAssembler {
         }
     }
 
-    private val transfers = mutableMapOf<String, Transfer>()
+    private val transfers = linkedMapOf<String, Transfer>()
+
+    val inFlightCount: Int
+        @Synchronized get() = transfers.size
 
     @Synchronized
     fun ingest(image: ClipboardImage, timestamp: String, sourceDeviceId: String): Transfer {
         val decoded = ClipboardImageChunks.decodeChunk(image)
         val existing = transfers[image.transferId]
+        if (existing == null) {
+            while (transfers.size >= MAX_IN_FLIGHT_TRANSFERS) {
+                val oldest = transfers.keys.first()
+                transfers.remove(oldest)
+            }
+        }
         val transfer = existing ?: Transfer(
             mimeType = image.mimeType,
             width = image.width,

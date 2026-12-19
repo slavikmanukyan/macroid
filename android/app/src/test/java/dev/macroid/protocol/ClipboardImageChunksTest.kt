@@ -42,4 +42,33 @@ class ClipboardImageChunksTest {
         assertTrue(last.isComplete)
         assertArrayEquals(png, last.assembled())
     }
+
+    @Test
+    fun assemblerEvictsOldestTransferWhenCapExceeded() {
+        val assembler = ClipboardImageAssembler()
+        val ids = (0 until 5).map { "550e8400-e29b-41d4-a716-44665544009$it" }
+        for (id in ids) {
+            val image = PreparedClipboardImage(png, "image/png", 1, 1, ClipboardDigest.sha256(png))
+            val chunks = ClipboardImageChunks.split(image, transferId = id, chunkSize = 35)
+            assertTrue(chunks.size >= 2)
+            assembler.ingest(chunks[0], "2026-12-19T13:00:00.000Z", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+            assertTrue(assembler.inFlightCount <= ClipboardImageAssembler.MAX_IN_FLIGHT_TRANSFERS)
+        }
+        assertEquals(ClipboardImageAssembler.MAX_IN_FLIGHT_TRANSFERS, assembler.inFlightCount)
+    }
+
+    @Test
+    fun decodeChunkRejectsOversizedDeclaredLengths() {
+        val image = PreparedClipboardImage(png, "image/png", 1, 1, ClipboardDigest.sha256(png))
+        val chunk = ClipboardImageChunks.split(image).single().copy(
+            byteLength = MAX_CLIPBOARD_IMAGE_BYTES + 1,
+        )
+        var threw = false
+        try {
+            ClipboardImageChunks.decodeChunk(chunk)
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+    }
 }

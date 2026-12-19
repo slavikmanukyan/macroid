@@ -135,7 +135,28 @@ public struct ClipboardUpdate: Codable, Sendable, Equatable {
         if let rtf {
             try update.attachRTF(rtf)
         }
+        update.trimRichTextToFrameBudget()
         return update
+    }
+
+    /// Drop RTF, then HTML, until `text` + rich representations fit in one frame.
+    public mutating func trimRichTextToFrameBudget(
+        maxFrameBytes: Int = MacroidConstants.maxFrameBytes
+    ) {
+        let budget = max(0, maxFrameBytes - 8_192)
+        func combined() -> Int {
+            byteLength + (htmlByteLength ?? 0) + (rtfByteLength ?? 0)
+        }
+        if combined() > budget {
+            rtf = nil
+            rtfSha256 = nil
+            rtfByteLength = nil
+        }
+        if combined() > budget {
+            html = nil
+            htmlSha256 = nil
+            htmlByteLength = nil
+        }
     }
 
     public mutating func attachHTML(_ html: String) throws {
@@ -171,6 +192,10 @@ public struct ClipboardUpdate: Codable, Sendable, Equatable {
         }
         try validateRichText(label: html, sha256: htmlSha256, byteLength: htmlByteLength)
         try validateRichText(label: rtf, sha256: rtfSha256, byteLength: rtfByteLength)
+        let combined = byteLength + (htmlByteLength ?? 0) + (rtfByteLength ?? 0)
+        guard combined <= MacroidConstants.maxFrameBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
     }
 
     private func validateRichText(label: String?, sha256: String?, byteLength: Int?) throws {
@@ -290,7 +315,10 @@ public struct ClipboardImage: Codable, Sendable, Equatable {
         guard ClipboardDigest.sha256(of: decoded) == chunkSha256 else {
             throw MacroidProtocolError.hashMismatch
         }
-        guard chunkCount >= 1, chunkIndex >= 0, chunkIndex < chunkCount else {
+        guard chunkByteLength >= 1, chunkByteLength <= MacroidConstants.maxImageChunkBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
+        guard chunkCount >= 1, chunkCount <= 16, chunkIndex >= 0, chunkIndex < chunkCount else {
             throw MacroidProtocolError.byteLengthMismatch
         }
         if chunkCount == 1 {

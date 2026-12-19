@@ -283,7 +283,7 @@ Intersection rules:
 | `rtfSha256` | no | Lowercase hex SHA-256 of the UTF-8 bytes of `rtf`. |
 | `rtfByteLength` | no | `len(utf8(rtf))`. Max `1048576`. |
 
-`mimeType` on `clipboard.update` remains `text/plain`. HTML/RTF are extra representations of the same clip. Loop prevention and LWW still use `sha256` of the UTF-8 `text`. Receivers that did not negotiate `clipboard.html` MUST ignore `html`/`rtf` and apply `text` only.
+`mimeType` on `clipboard.update` remains `text/plain`. HTML/RTF are extra representations of the same clip. Loop prevention and LWW still use `sha256` of the UTF-8 `text`. Receivers that did not negotiate `clipboard.html` MUST ignore `html`/`rtf` and apply `text` only. Senders MUST keep `text` + `html` + `rtf` UTF-8 bytes small enough that the JSON envelope stays within `maxFrameBytes` (2.5 MiB); if the combined representations would overflow, drop `rtf` first, then `html`.
 
 Reject (do not apply, send `clipboard.ack` with `rejected`) when:
 
@@ -406,7 +406,7 @@ Receivers:
 
 1. Reject the chunk (`clipboard.ack` `rejected`) on schema, MIME, size, Base64, or chunk-hash failure.
 2. Buffer chunks by `transferId` until `chunkCount` unique indexes arrive.
-3. Concatenate in index order, then verify full `sha256` and `byteLength`. Mismatch → `hash_mismatch` / `byte_length_mismatch` and drop the buffer.
+3. Concatenate in index order, then verify full `sha256` and `byteLength`. Mismatch → `hash_mismatch` / `byte_length_mismatch` and drop the buffer. The assembled bytes MUST match the declared MIME magic (`image/png` or `image/jpeg`); otherwise reject `unsupported_mime`. Receivers SHOULD cap in-flight `transferId` buffers (for example 4) and evict the oldest incomplete transfer.
 4. Apply LWW using the **first** chunk’s envelope `timestamp` and `sourceDeviceId`, with stamp identity = full image `sha256`.
 5. Write the image to the system clipboard. Loop prevention uses the image `sha256` as `lastRemoteAppliedHash`.
 6. Ack each chunk. Intermediate chunks MAY ack `applied` once buffered; the final assembled image acks `applied` or `duplicate`.
