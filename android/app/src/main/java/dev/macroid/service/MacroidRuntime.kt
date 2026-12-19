@@ -11,6 +11,12 @@ import dev.macroid.clipboard.ClipboardOutbound
 import dev.macroid.clipboard.ClipboardPushBus
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
+import android.net.Uri
+import dev.macroid.filedrop.FileDropEngine
+import dev.macroid.filedrop.FileDropMessageHandler
+import dev.macroid.filedrop.FileDropNotifier
+import dev.macroid.filedrop.FileDropStorage
+import dev.macroid.filedrop.MediaStoreDownloads
 import dev.macroid.discovery.MacroidQrParser
 import dev.macroid.discovery.TailscaleInterfaces
 import dev.macroid.protocol.ClipboardDigest
@@ -30,7 +36,10 @@ import dev.macroid.ui.PairingFormState
 import dev.macroid.shizuku.ClipboardAutoSyncPolicy
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import dev.macroid.shizuku.ShizukuClipboardController
+import dev.macroid.ui.FileDropProgressUi
+import dev.macroid.ui.IncomingFileDropUi
 import dev.macroid.ui.SyncedClipboardItem
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +67,8 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var clipboardEngine: ClipboardEngine
     private lateinit var transport: MacroidTransport
     private lateinit var localDeviceId: String
+    private lateinit var fileDropEngine: FileDropEngine
+    private lateinit var fileDropHandler: FileDropMessageHandler
     private lateinit var shizukuController: ShizukuClipboardController
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
@@ -76,6 +87,12 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     @Volatile
     private var initialized = false
+
+    var filePickLauncher: (() -> Unit)? = null
+
+    fun requestFilePick() {
+        filePickLauncher?.invoke()
+    }
 
     @Synchronized
     fun ensureInitialized(context: Context) {
@@ -116,6 +133,52 @@ object MacroidRuntime : ClipboardPushTrigger {
             }
         )
         transport.session.register(clipboardHandler)
+        val downloads = File(appContext.cacheDir, "filedrop-verified").also { it.mkdirs() }
+        val temp = File(appContext.cacheDir, "filedrop-tmp").also { it.mkdirs() }
+        fileDropEngine = FileDropEngine(FileDropStorage(downloads, temp))
+        fileDropHandler = FileDropMessageHandler(
+            engine = fileDropEngine,
+            localDeviceId = deviceId,
+            send = { envelope -> transport.socket.send(envelope) },
+            senderName = { orchestrator.session?.peerDeviceName ?: "Paired Mac" },
+            onPending = { pending ->
+                scope.launch {
+                    stateHolder.setPendingFileDrop(
+                        IncomingFileDropUi(
+                            filename = pending.sanitizedFilename,
+                            byteLength = pending.offer.byteLength,
+                            senderName = pending.senderName
+                        )
+                    )
+                    publish(feedback = "Incoming file ${pending.sanitizedFilename} needs confirmation.")
+                    FileDropNotifier.showIncoming(appContext, pending.sanitizedFilename, pending.offer.byteLength, pending.senderName)
+                }
+            },
+            onProgress = {
+                scope.launch { publishFileDropProgress() }
+            },
+            onSaved = { file, offer ->
+                scope.launch {
+                    val published = MediaStoreDownloads.publish(appContext, file, offer?.mimeType)
+                    stateHolder.setPendingFileDrop(null)
+                    stateHolder.setFileDropProgress(null)
+                    stateHolder.setLastReceivedFile(file.name)
+                    FileDropNotifier.clear(appContext)
+                    publish(feedback = if (published != null) "Saved ${file.name} to Downloads" else "Saved ${file.name}")
+                }
+            },
+            onFailed = { message ->
+                scope.launch {
+                    stateHolder.setPendingFileDrop(fileDropEngine.pendingIncoming?.let {
+                        IncomingFileDropUi(it.sanitizedFilename, it.offer.byteLength, it.senderName)
+                    })
+                    publishFileDropProgress()
+                    FileDropNotifier.clear(appContext)
+                    publish(feedback = message)
+                }
+            }
+        )
+        transport.session.register(fileDropHandler)
         orchestrator = SyncOrchestrator(
             pairingClient = MacroidClientRegistry.pairing(),
             socketClient = MacroidClientRegistry.socket(),
@@ -144,7 +207,14 @@ object MacroidRuntime : ClipboardPushTrigger {
         initialized = true
         publish()
         scope.launch {
-            orchestrator.status.collect { publish() }
+            orchestrator.status.collect { status ->
+                publish()
+                if (status == ConnectionStatus.CONNECTED) {
+                    fileDropEngine.resumeOfferIfNeeded()?.let { offer ->
+                        runCatching { fileDropHandler.sendOffer(offer) }
+                    }
+                }
+            }
         }
     }
 
@@ -375,6 +445,84 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     fun clearRecent() {
         stateHolder.clearRecent()
+        publish()
+    }
+
+    fun sendFile(uri: Uri) {
+        if (!initialized) return
+        scope.launch(Dispatchers.IO) {
+            val cached = MediaStoreDownloads.copyUriToCache(appContext, uri)
+            if (cached == null) {
+                scope.launch { publish(feedback = "That file could not be read.") }
+                return@launch
+            }
+            sendCachedFile(cached, appContext.contentResolver.getType(uri))
+        }
+    }
+
+    fun sendSharedFile(uri: Uri) {
+        sendFile(uri)
+    }
+
+    suspend fun acceptIncomingFileDrop() {
+        try {
+            val accept = fileDropEngine.acceptPending()
+            stateHolder.setPendingFileDrop(null)
+            FileDropNotifier.clear(appContext)
+            fileDropHandler.sendAccept(accept)
+            publishFileDropProgress()
+        } catch (_: Exception) {
+            publish(feedback = "Could not accept the incoming file.")
+        }
+    }
+
+    suspend fun declineIncomingFileDrop() {
+        try {
+            val decline = fileDropEngine.decline()
+            stateHolder.setPendingFileDrop(null)
+            FileDropNotifier.clear(appContext)
+            fileDropHandler.sendAccept(decline)
+            publish(feedback = "Declined the incoming file.")
+        } catch (_: Exception) {
+            publish(feedback = "Could not decline the incoming file.")
+        }
+    }
+
+    suspend fun cancelFileDrop() {
+        val cancel = fileDropEngine.cancelOutbound() ?: fileDropEngine.cancelInbound()
+        if (cancel != null) {
+            fileDropHandler.sendCancel(cancel)
+        }
+        stateHolder.setPendingFileDrop(null)
+        stateHolder.setFileDropProgress(null)
+        FileDropNotifier.clear(appContext)
+        publish(feedback = "File transfer cancelled.")
+    }
+
+    private suspend fun sendCachedFile(file: File, mimeType: String?) {
+        try {
+            if (orchestrator.session == null) {
+                scope.launch { publish(feedback = "Pair with a Mac before sending a file") }
+                return
+            }
+            val offer = fileDropEngine.beginSend(file, mimeType)
+            fileDropHandler.sendOffer(offer)
+            scope.launch {
+                publishFileDropProgress()
+                publish(feedback = "Offered ${offer.filename} to the Mac.")
+            }
+        } catch (_: Exception) {
+            scope.launch { publish(feedback = "Could not start the file transfer.") }
+        }
+    }
+
+    private fun publishFileDropProgress() {
+        val progress = fileDropEngine.inboundProgress ?: fileDropEngine.outboundProgress
+        stateHolder.setFileDropProgress(
+            progress?.let {
+                FileDropProgressUi(it.filename, it.bytesTransferred, it.byteLength, it.direction)
+            }
+        )
         publish()
     }
 

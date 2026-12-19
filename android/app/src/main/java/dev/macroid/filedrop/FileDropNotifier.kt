@@ -1,0 +1,48 @@
+package dev.macroid.filedrop
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import dev.macroid.R
+import dev.macroid.service.FileDropActionReceiver
+
+object FileDropNotifier {
+    const val CHANNEL_ID = "macroid.filedrop"
+    const val NOTIFICATION_ID = 17491
+
+    fun showIncoming(context: Context, filename: String, byteLength: Int, senderName: String) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.file_drop_channel), NotificationManager.IMPORTANCE_HIGH)
+        )
+        val accept = PendingIntent.getBroadcast(
+            context,
+            1,
+            Intent(context, FileDropActionReceiver::class.java).setAction(FileDropActionReceiver.ACTION_ACCEPT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val decline = PendingIntent.getBroadcast(
+            context,
+            2,
+            Intent(context, FileDropActionReceiver::class.java).setAction(FileDropActionReceiver.ACTION_DECLINE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle(context.getString(R.string.file_drop_incoming_title))
+            .setContentText("$filename ($byteLength bytes) from $senderName")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$filename ($byteLength bytes) from $senderName"))
+            .addAction(0, context.getString(R.string.file_drop_accept), accept)
+            .addAction(0, context.getString(R.string.file_drop_decline), decline)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(NOTIFICATION_ID, notification)
+    }
+
+    fun clear(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+    }
+}

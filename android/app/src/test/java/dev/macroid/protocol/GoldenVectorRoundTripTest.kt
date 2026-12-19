@@ -63,6 +63,11 @@ class GoldenVectorRoundTripTest {
             "pairing.request" -> roundTrip(document, PairingRequest.serializer())
             "pairing.response" -> roundTrip(document, PairingResponse.serializer())
             "health" -> roundTrip(document, HealthResponse.serializer())
+            "file.drop.offer" -> roundTrip(document, FileDropOffer.serializer())
+            "file.drop.accept" -> roundTrip(document, FileDropAccept.serializer())
+            "file.drop.chunk" -> roundTrip(document, FileDropChunk.serializer())
+            "file.drop.complete" -> roundTrip(document, FileDropComplete.serializer())
+            "file.drop.cancel" -> roundTrip(document, FileDropCancel.serializer())
             else -> error("unhandled schema $schema")
         }
     }
