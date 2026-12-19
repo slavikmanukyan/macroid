@@ -26,6 +26,9 @@ class NotificationMirrorEngineTest {
         fixture.engine.onPosted(chat(packageName = "dev.macroid", key = "own"))
         fixture.engine.onPosted(chat(ongoing = true, key = "ongoing"))
         fixture.engine.onPosted(chat(foregroundService = true, key = "fgs"))
+        fixture.engine.onPosted(chat(secret = true, key = "secret"))
+        fixture.engine.onPosted(chat(localOnly = true, key = "local"))
+        fixture.engine.onPosted(chat(groupSummary = true, key = "group"))
 
         assertEquals(1, fixture.sent.size)
         val post = MacroidJson.decodePayload<NotificationPost>(fixture.sent.single().payload)
@@ -77,6 +80,16 @@ class NotificationMirrorEngineTest {
         assertEquals(listOf(chat().key), fixture.access.cancelled)
         fixture.engine.onRemoved(chat().key)
         assertTrue(fixture.sent.isEmpty())
+    }
+
+    @Test
+    fun failedCancelDoesNotSuppressLaterLocalRemoval() = runBlocking {
+        val fixture = Fixture()
+        fixture.engine.handleDismiss(NotificationDismiss("missing"))
+        fixture.engine.onPosted(chat(key = "missing"))
+        fixture.sent.clear()
+        fixture.engine.onRemoved("missing")
+        assertEquals(MessageTypes.NOTIFICATION_DISMISS, fixture.sent.single().type)
     }
 
     @Test
@@ -133,7 +146,10 @@ class NotificationMirrorEngineTest {
         key: String = "0|com.example.chat|1|null|10001",
         packageName: String = "com.example.chat",
         ongoing: Boolean = false,
-        foregroundService: Boolean = false
+        foregroundService: Boolean = false,
+        secret: Boolean = false,
+        localOnly: Boolean = false,
+        groupSummary: Boolean = false
     ) = NotificationSnapshot(
         key = key,
         packageName = packageName,
@@ -142,6 +158,9 @@ class NotificationMirrorEngineTest {
         text = "Meet at the cafe at 3",
         ongoing = ongoing,
         foregroundService = foregroundService,
+        secret = secret,
+        localOnly = localOnly,
+        groupSummary = groupSummary,
         actions = listOf(NotificationActionSnapshot("0", "Reply", acceptsRemoteInput = true))
     )
 

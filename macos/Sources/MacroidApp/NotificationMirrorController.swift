@@ -8,11 +8,12 @@ final class NotificationMirrorController: @unchecked Sendable {
     private let lock = NSLock()
     private var knownKeys: Set<String> = []
     private var remotelyDismissed: Set<String> = []
+    private var originByKey: [String: LowercaseUUID] = [:]
 
     var showBannersEnabled = true
     var peerSupportsMirrorEnabled = false
-    var sendDismiss: (@Sendable (String) async -> Void)?
-    var sendAction: (@Sendable (String, String, String?) async -> Void)?
+    var sendDismiss: (@Sendable (String, LowercaseUUID?) async -> Void)?
+    var sendAction: (@Sendable (String, String, String?, LowercaseUUID?) async -> Void)?
 
     init(presenter: any MirroredNotificationPresenting) {
         self.presenter = presenter
@@ -24,12 +25,15 @@ final class NotificationMirrorController: @unchecked Sendable {
         }
     }
 
-    func handlePost(_ post: NotificationPost) async {
+    func handlePost(_ post: NotificationPost, from peerId: LowercaseUUID?) async {
         guard peerSupportsMirrorEnabled, showBannersEnabled else { return }
         guard !post.key.isEmpty else { return }
         lock.lock()
         knownKeys.insert(post.key)
         remotelyDismissed.remove(post.key)
+        if let peerId {
+            originByKey[post.key] = peerId
+        }
         lock.unlock()
         await presenter.present(
             MirroredNotification(
@@ -47,6 +51,7 @@ final class NotificationMirrorController: @unchecked Sendable {
         lock.lock()
         remotelyDismissed.insert(dismiss.key)
         knownKeys.remove(dismiss.key)
+        originByKey.removeValue(forKey: dismiss.key)
         lock.unlock()
         await presenter.dismiss(key: dismiss.key)
     }
@@ -54,16 +59,26 @@ final class NotificationMirrorController: @unchecked Sendable {
     func handleLocalDismiss(_ key: String) async {
         lock.lock()
         let suppressed = remotelyDismissed.remove(key) != nil
+        let origin = originByKey.removeValue(forKey: key)
         knownKeys.remove(key)
         lock.unlock()
         if suppressed { return }
         guard peerSupportsMirrorEnabled else { return }
-        await sendDismiss?(key)
+        await sendDismiss?(key, origin)
     }
 
     func handleLocalAction(key: String, actionId: String, replyText: String?) async {
         guard peerSupportsMirrorEnabled else { return }
         guard !key.isEmpty, !actionId.isEmpty else { return }
-        await sendAction?(key, actionId, replyText)
+        lock.lock()
+        let origin = originByKey[key]
+        lock.unlock()
+        await sendAction?(key, actionId, replyText, origin)
+    }
+
+    func origin(for key: String) -> LowercaseUUID? {
+        lock.lock()
+        defer { lock.unlock() }
+        return originByKey[key]
     }
 }

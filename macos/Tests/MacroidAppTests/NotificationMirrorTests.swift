@@ -5,11 +5,14 @@ import MacroidTransport
 
 @MainActor
 final class NotificationMirrorTests: XCTestCase {
+    private let phoneA = LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!
+    private let phoneB = LowercaseUUID(string: "cccccccc-cccc-4ccc-8ccc-cccccccccccc")!
+
     func testPostPresentsBannerWhenEnabledAndPeerAdvertisesMirror() async {
         let presenter = FakeMirroredNotificationPresenter()
         let model = makeModel(presenter: presenter)
         model.notePeerCapabilities(DeviceHello.v1Capabilities)
-        await model.handleInboundNotificationPost(samplePost(redacted: true))
+        await model.handleInboundNotificationPost(samplePost(redacted: true), from: phoneA)
         XCTAssertEqual(presenter.presented.count, 1)
         XCTAssertEqual(presenter.presented.first?.key, samplePost().key)
         XCTAssertEqual(presenter.presented.first?.body, MacroidConstants.redactedNotificationText)
@@ -21,7 +24,7 @@ final class NotificationMirrorTests: XCTestCase {
         let model = makeModel(presenter: presenter)
         model.notePeerCapabilities(DeviceHello.v1Capabilities)
         model.setShowMirroredNotifications(false)
-        await model.handleInboundNotificationPost(samplePost())
+        await model.handleInboundNotificationPost(samplePost(), from: phoneA)
         XCTAssertTrue(presenter.presented.isEmpty)
     }
 
@@ -29,7 +32,7 @@ final class NotificationMirrorTests: XCTestCase {
         let presenter = FakeMirroredNotificationPresenter()
         let model = makeModel(presenter: presenter)
         model.notePeerCapabilities(["clipboard.text", "clipboard.request"])
-        await model.handleInboundNotificationPost(samplePost())
+        await model.handleInboundNotificationPost(samplePost(), from: phoneA)
         XCTAssertTrue(presenter.presented.isEmpty)
     }
 
@@ -38,19 +41,20 @@ final class NotificationMirrorTests: XCTestCase {
         let sender = RecordingSender()
         let model = makeModel(presenter: presenter, sender: sender)
         model.notePeerCapabilities(DeviceHello.v1Capabilities)
-        await model.handleInboundNotificationPost(samplePost())
+        await model.handleInboundNotificationPost(samplePost(), from: phoneA)
         await model.handleInboundNotificationDismiss(NotificationDismiss(key: samplePost().key))
         XCTAssertEqual(presenter.dismissed, [samplePost().key])
         await model.handleMirroredBannerDismissed(samplePost().key)
         XCTAssertTrue(sender.envelopes.filter { $0.type == .notificationDismiss }.isEmpty)
     }
 
-    func testLocalDismissAndActionAreForwardedToAndroid() async {
+    func testLocalDismissAndActionAreForwardedToOriginatingPeer() async {
         let presenter = FakeMirroredNotificationPresenter()
         let sender = RecordingSender()
         let model = makeModel(presenter: presenter, sender: sender)
         model.notePeerCapabilities(DeviceHello.v1Capabilities)
-        await model.handleInboundNotificationPost(samplePost())
+        await model.handleInboundNotificationPost(samplePost(), from: phoneA)
+        await model.handleInboundNotificationPost(samplePost(key: "other-key"), from: phoneB)
 
         await model.handleMirroredBannerAction(
             key: samplePost().key,
@@ -62,6 +66,7 @@ final class NotificationMirrorTests: XCTestCase {
         let types = sender.envelopes.map(\.type)
         XCTAssertTrue(types.contains(.notificationAction))
         XCTAssertTrue(types.contains(.notificationDismiss))
+        XCTAssertEqual(sender.destinations, [phoneA, phoneA])
         if let actionEnvelope = sender.envelopes.first(where: { $0.type == .notificationAction }) {
             let payload = try? EnvelopePayload.decode(NotificationActionInvoke.self, from: actionEnvelope)
             XCTAssertEqual(payload?.actionId, "0")
@@ -82,11 +87,12 @@ final class NotificationMirrorTests: XCTestCase {
     func testV1CapabilitiesIncludeNotificationMirror() {
         XCTAssertTrue(DeviceHello.v1Capabilities.contains(DeviceHello.notificationMirror))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("clipboard.text"))
+        XCTAssertTrue(DeviceHello.v1Capabilities.contains("action.invoke"))
     }
 
-    private func samplePost(redacted: Bool = true) -> NotificationPost {
+    private func samplePost(redacted: Bool = true, key: String = "0|com.example.chat|1|null|10001") -> NotificationPost {
         NotificationPost(
-            key: "0|com.example.chat|1|null|10001",
+            key: key,
             packageName: "com.example.chat",
             appName: "Example Chat",
             title: "New message",
@@ -120,6 +126,7 @@ final class NotificationMirrorTests: XCTestCase {
 
 final class RecordingSender: SessionSending, @unchecked Sendable {
     var envelopes: [AnyEnvelope] = []
+    var destinations: [LowercaseUUID] = []
 
     func send(_ envelope: AnyEnvelope) async throws {
         envelopes.append(envelope)
@@ -127,5 +134,6 @@ final class RecordingSender: SessionSending, @unchecked Sendable {
 
     func send(_ envelope: AnyEnvelope, to deviceId: LowercaseUUID) async throws {
         envelopes.append(envelope)
+        destinations.append(deviceId)
     }
 }

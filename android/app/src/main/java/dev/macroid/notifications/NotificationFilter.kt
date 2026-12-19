@@ -1,8 +1,9 @@
 package dev.macroid.notifications
 
 /**
- * Drops noise that should never leave the phone: Macroid's own notifications
- * and ongoing / foreground-service posts.
+ * Drops noise that should never leave the phone: Macroid's own notifications,
+ * ongoing / foreground-service posts, lock-screen secrets, local-only alerts,
+ * and group summaries.
  */
 object NotificationFilter {
     fun shouldMirror(snapshot: NotificationSnapshot, ownPackage: String): Boolean {
@@ -10,6 +11,7 @@ object NotificationFilter {
         if (snapshot.packageName.isBlank()) return false
         if (isOwnPackage(snapshot.packageName, ownPackage)) return false
         if (snapshot.ongoing || snapshot.foregroundService) return false
+        if (snapshot.secret || snapshot.localOnly || snapshot.groupSummary) return false
         return true
     }
 

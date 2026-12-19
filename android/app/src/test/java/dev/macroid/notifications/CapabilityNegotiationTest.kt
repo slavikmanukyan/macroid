@@ -17,6 +17,7 @@ class CapabilityNegotiationTest {
     fun localHelloAdvertisesNotificationMirror() {
         assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.NOTIFICATION_MIRROR))
         assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.CLIPBOARD_TEXT))
+        assertTrue(DeviceHello.V1_CAPABILITIES.contains("action.invoke"))
     }
 
     @Test

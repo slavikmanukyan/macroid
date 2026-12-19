@@ -70,7 +70,7 @@ Clipboard data is **sensitive by default**. Controls:
 
 ## Notification privacy
 
-Notification mirroring is **off by default**. The Android listener stays disabled until the user opts in and grants Notification Access. Message bodies are redacted unless the user enables **Full notification text**. Macroid never forwards its own notifications or ongoing / foreground-service noise. Logs may include notification `key` and `packageName`, never `title`, `text`, or `replyText`.
+Notification mirroring is **off by default**. The Android listener stays disabled until the user opts in and grants Notification Access. Message bodies are redacted unless the user enables **Full notification text**. Macroid never forwards its own notifications, ongoing / foreground-service noise, lock-screen-secret alerts, local-only notifications, or group summaries. Logs may include notification `key` and `packageName`, never `title`, `text`, or `replyText`.
 
 v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
 

@@ -1,12 +1,15 @@
 package dev.macroid.notifications
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
 /**
  * JVM fake used by unit tests. Production uses [MacroidNotificationListenerService].
  */
 class InMemoryNotificationAccess : NotificationAccess {
-    val remembered = linkedMapOf<String, NotificationSnapshot>()
-    val cancelled = mutableListOf<String>()
-    val invoked = mutableListOf<Triple<String, String, String?>>()
+    val remembered = ConcurrentHashMap<String, NotificationSnapshot>()
+    val cancelled = CopyOnWriteArrayList<String>()
+    val invoked = CopyOnWriteArrayList<Triple<String, String, String?>>()
 
     override fun remember(snapshot: NotificationSnapshot) {
         remembered[snapshot.key] = snapshot

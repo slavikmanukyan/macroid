@@ -19,6 +19,9 @@ data class NotificationSnapshot(
     val text: String,
     val ongoing: Boolean = false,
     val foregroundService: Boolean = false,
+    val secret: Boolean = false,
+    val localOnly: Boolean = false,
+    val groupSummary: Boolean = false,
     val actions: List<NotificationActionSnapshot> = emptyList(),
     val postedAt: String? = null
 )

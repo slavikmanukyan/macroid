@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import dev.macroid.protocol.MAX_NOTIFICATION_TEXT_CHARS
 import dev.macroid.service.MacroidRuntime
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -30,6 +31,15 @@ class MacroidNotificationListenerService : NotificationListenerService(), Notifi
     }
 
     override fun onListenerDisconnected() {
+        detach()
+    }
+
+    override fun onDestroy() {
+        detach()
+        super.onDestroy()
+    }
+
+    private fun detach() {
         if (instance === this) {
             instance = null
         }
@@ -77,7 +87,11 @@ class MacroidNotificationListenerService : NotificationListenerService(), Notifi
         val pending = action.actionIntent ?: return false
         return try {
             if (!replyText.isNullOrEmpty() && !action.remoteInputs.isNullOrEmpty()) {
-                sendRemoteInput(pending, action.remoteInputs, replyText)
+                sendRemoteInput(
+                    pending,
+                    action.remoteInputs,
+                    replyText.take(MAX_NOTIFICATION_TEXT_CHARS)
+                )
             } else {
                 pending.send()
             }
@@ -126,6 +140,9 @@ class MacroidNotificationListenerService : NotificationListenerService(), Notifi
             text = text,
             ongoing = sbn.isOngoing || (flags and Notification.FLAG_ONGOING_EVENT) != 0,
             foregroundService = (flags and Notification.FLAG_FOREGROUND_SERVICE) != 0,
+            secret = notification.visibility == Notification.VISIBILITY_SECRET,
+            localOnly = (flags and Notification.FLAG_LOCAL_ONLY) != 0,
+            groupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0,
             actions = actions,
             postedAt = Instant.ofEpochMilli(sbn.postTime).toString()
         )

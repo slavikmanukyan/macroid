@@ -8,6 +8,7 @@ import dev.macroid.protocol.NotificationDismiss
 import dev.macroid.protocol.NotificationPost
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
@@ -28,7 +29,7 @@ class NotificationMirrorEngine(
     private val clockIso: () -> String = { Instant.now().toString() },
     private val idFactory: () -> String = { UUID.randomUUID().toString() }
 ) {
-    private val remotelyDismissed = linkedSetOf<String>()
+    private val remotelyDismissed = ConcurrentHashMap.newKeySet<String>()
 
     suspend fun onPosted(snapshot: NotificationSnapshot) {
         access.remember(snapshot)
@@ -48,8 +49,10 @@ class NotificationMirrorEngine(
 
     fun handleDismiss(payload: NotificationDismiss) {
         if (payload.key.isBlank()) return
-        remotelyDismissed.add(payload.key)
-        access.cancel(payload.key)
+        val cancelled = access.cancel(payload.key)
+        if (cancelled) {
+            remotelyDismissed.add(payload.key)
+        }
         access.forget(payload.key)
     }
 

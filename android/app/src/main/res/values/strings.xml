@@ -72,7 +72,7 @@
     <string name="notification_settings">Foreground notification settings</string>
     <string name="notification_listener_label">Macroid notification mirroring</string>
     <string name="notification_mirroring">Notification mirroring</string>
-    <string name="notification_mirroring_body">Off by default. When enabled, posted phone notifications appear on the paired Mac. Ongoing and Macroid notifications are skipped.</string>
+    <string name="notification_mirroring_body">Off by default. When enabled, posted phone notifications appear on the paired Mac. Ongoing, secret, local-only, group-summary, and Macroid notifications are skipped.</string>
     <string name="notification_full_text">Full notification text</string>
     <string name="notification_full_text_body">Off by default. When off, Macroid hides message bodies and sends only the app name and title.</string>
     <string name="notification_access_required">Grant Notification Access so Macroid can read posted notifications.</string>

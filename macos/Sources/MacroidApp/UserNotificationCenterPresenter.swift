@@ -11,6 +11,7 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
     private let center: UNUserNotificationCenter
     private let lock = NSLock()
     private var suppressedDismissals: Set<String> = []
+    private var categories = ActiveNotificationCategorySet()
 
     init(center: UNUserNotificationCenter = .current()) {
         self.center = center
@@ -37,7 +38,8 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
-        center.setNotificationCategories([category])
+        let active = lockedCategories { $0.upsert(category) }
+        center.setNotificationCategories(Set(active))
 
         let content = UNMutableNotificationContent()
         content.title = notification.title.isEmpty ? notification.appName : notification.title
@@ -59,7 +61,9 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
     func dismiss(key: String) async {
         lock.lock()
         suppressedDismissals.insert(key)
+        let active = categories.remove(identifier: Self.categoryId(for: key))
         lock.unlock()
+        center.setNotificationCategories(Set(active))
         center.removeDeliveredNotifications(withIdentifiers: [key])
         center.removePendingNotificationRequests(withIdentifiers: [key])
     }
@@ -77,6 +81,7 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
     ) async {
         let key = (response.notification.request.content.userInfo["macroidKey"] as? String)
             ?? response.notification.request.identifier
+        pruneCategory(for: key)
         if response.actionIdentifier == UNNotificationDismissActionIdentifier {
             if consumeSuppressed(key) { return }
             onDismiss?(key)
@@ -89,10 +94,23 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         onAction?(key, response.actionIdentifier, reply)
     }
 
+    private func pruneCategory(for key: String) {
+        let active = lockedCategories { $0.remove(identifier: Self.categoryId(for: key)) }
+        center.setNotificationCategories(Set(active))
+    }
+
     private func consumeSuppressed(_ key: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         return suppressedDismissals.remove(key) != nil
+    }
+
+    private func lockedCategories(
+        _ body: (inout ActiveNotificationCategorySet) -> [UNNotificationCategory]
+    ) -> [UNNotificationCategory] {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&categories)
     }
 
     static func categoryId(for key: String) -> String {

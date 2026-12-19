@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import MacroidActions
 import MacroidClipboard
 import MacroidDiscovery
@@ -20,7 +21,7 @@ struct MacroidApp: App {
         )
         let discovery: any TailscaleDiscovering = TailscaleCLIDiscovery()
         let hostTokens = MacroidTransport.KeychainTokenStore()
-        let notifications = UserNotificationCenterPresenter()
+        let notifications = Self.makeNotificationPresenter()
         _model = State(
             initialValue: AppModel(
                 discovery: discovery,
@@ -39,6 +40,16 @@ struct MacroidApp: App {
                 deviceName: deviceName
             )
         )
+    }
+
+    /// `UNUserNotificationCenter.current()` throws outside a `.app` bundle
+    /// (`swift run MacroidApp`). Fall back to a no-op presenter in that case.
+    private static func makeNotificationPresenter() -> any MirroredNotificationPresenting {
+        let bundle = Bundle.main
+        if bundle.bundleURL.pathExtension == "app", bundle.bundleIdentifier != nil {
+            return UserNotificationCenterPresenter()
+        }
+        return NoOpMirroredNotificationPresenter()
     }
 
     var body: some Scene {

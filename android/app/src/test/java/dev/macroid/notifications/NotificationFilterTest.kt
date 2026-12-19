@@ -31,6 +31,13 @@ class NotificationFilterTest {
     }
 
     @Test
+    fun skipsSecretLocalOnlyAndGroupSummary() {
+        assertFalse(NotificationFilter.shouldMirror(sample(secret = true), own))
+        assertFalse(NotificationFilter.shouldMirror(sample(localOnly = true), own))
+        assertFalse(NotificationFilter.shouldMirror(sample(groupSummary = true), own))
+    }
+
+    @Test
     fun skipsBlankKey() {
         assertFalse(NotificationFilter.shouldMirror(sample(key = " "), own))
     }
@@ -39,7 +46,10 @@ class NotificationFilterTest {
         key: String = "0|com.example.chat|1|null|10001",
         packageName: String = "com.example.chat",
         ongoing: Boolean = false,
-        foregroundService: Boolean = false
+        foregroundService: Boolean = false,
+        secret: Boolean = false,
+        localOnly: Boolean = false,
+        groupSummary: Boolean = false
     ) = NotificationSnapshot(
         key = key,
         packageName = packageName,
@@ -47,6 +57,9 @@ class NotificationFilterTest {
         title = "New message",
         text = "Meet at the cafe at 3",
         ongoing = ongoing,
-        foregroundService = foregroundService
+        foregroundService = foregroundService,
+        secret = secret,
+        localOnly = localOnly,
+        groupSummary = groupSummary
     )
 }

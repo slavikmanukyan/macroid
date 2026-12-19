@@ -103,11 +103,11 @@ final class AppModel {
         self.showMirroredNotifications = settings.showMirroredNotifications
         self.portDraft = String(settings.serverPort)
         self.notificationMirror.showBannersEnabled = settings.showMirroredNotifications
-        self.notificationMirror.sendDismiss = { [weak self] key in
-            await self?.sendNotificationDismiss(key)
+        self.notificationMirror.sendDismiss = { [weak self] key, peerId in
+            await self?.sendNotificationDismiss(key, to: peerId)
         }
-        self.notificationMirror.sendAction = { [weak self] key, actionId, reply in
-            await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply)
+        self.notificationMirror.sendAction = { [weak self] key, actionId, reply, peerId in
+            await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply, to: peerId)
         }
         self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         reloadPairedPeers()
@@ -215,8 +215,8 @@ final class AppModel {
         notificationMirror.peerSupportsMirrorEnabled = peerCapabilities.contains(DeviceHello.notificationMirror)
     }
 
-    func handleInboundNotificationPost(_ post: NotificationPost) async {
-        await notificationMirror.handlePost(post)
+    func handleInboundNotificationPost(_ post: NotificationPost, from peerId: LowercaseUUID? = nil) async {
+        await notificationMirror.handlePost(post, from: peerId)
     }
 
     func handleInboundNotificationDismiss(_ dismiss: NotificationDismiss) async {
@@ -550,7 +550,7 @@ final class AppModel {
             guard let post = try? EnvelopePayload.decode(NotificationPost.self, from: envelope) else {
                 return
             }
-            await handleInboundNotificationPost(post)
+            await handleInboundNotificationPost(post, from: envelope.sourceDeviceId)
         case .notificationDismiss:
             guard let dismiss = try? EnvelopePayload.decode(NotificationDismiss.self, from: envelope) else {
                 return
@@ -686,31 +686,37 @@ final class AppModel {
         try await sender.send(envelope)
     }
 
-    private func sendNotificationDismiss(_ key: String) async {
-        guard let sender else { return }
+    private func sendNotificationDismiss(_ key: String, to peerId: LowercaseUUID?) async {
+        guard let sender, let peerId else { return }
         do {
             let envelope = AnyEnvelope(
                 type: .notificationDismiss,
                 sourceDeviceId: deviceId,
                 payload: try EnvelopePayload.encode(NotificationDismiss(key: key))
             )
-            try await sender.send(envelope)
+            try await sender.send(envelope, to: peerId)
         } catch {
             // Best-effort: the phone may already have dismissed the notification.
         }
     }
 
-    private func sendNotificationAction(key: String, actionId: String, replyText: String?) async {
-        guard let sender else { return }
+    private func sendNotificationAction(
+        key: String,
+        actionId: String,
+        replyText: String?,
+        to peerId: LowercaseUUID?
+    ) async {
+        guard let sender, let peerId else { return }
         do {
+            let cappedReply = replyText.map { String($0.prefix(MacroidConstants.maxNotificationTextChars)) }
             let envelope = AnyEnvelope(
                 type: .notificationAction,
                 sourceDeviceId: deviceId,
                 payload: try EnvelopePayload.encode(
-                    NotificationActionInvoke(key: key, actionId: actionId, replyText: replyText)
+                    NotificationActionInvoke(key: key, actionId: actionId, replyText: cappedReply)
                 )
             )
-            try await sender.send(envelope)
+            try await sender.send(envelope, to: peerId)
         } catch {
             // Best-effort action delivery.
         }
