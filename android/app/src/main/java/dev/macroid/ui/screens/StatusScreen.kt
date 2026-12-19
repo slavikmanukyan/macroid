@@ -32,31 +32,3 @@ fun StatusScreen(onPair: () -> Unit, onSettings: () -> Unit) {
         }
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun PairingScreen(onBack: () -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text("Pair") }) }) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Scan the QR code shown in the Mac menu bar, or enter the 6-digit code and MagicDNS name (for example my-mac.tailnet.ts.net).")
-            Button(onClick = onBack) { Text("Back") }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SettingsScreen(onBack: () -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Sensitive clipboard sync, excluded apps, and Tailscale host overrides will live here.")
-            Button(onClick = onBack) { Text("Back") }
-        }
-    }
-}

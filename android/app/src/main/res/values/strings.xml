@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Macroid</string>
-    <string name="tile_label">Macroid</string>
-    <string name="sync_notification">Clipboard sync running over Tailscale</string>
+    <string name="tile_label">Push clipboard</string>
+    <string name="sync_notification">Macroid is ready — tap Push clipboard to send</string>
+    <string name="push_clipboard">Push clipboard</string>
+    <string name="share_to_macroid">Send to Macroid</string>
 </resources>
