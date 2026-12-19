@@ -104,8 +104,8 @@ final class AppModel {
         self.syncMedia = settings.syncMedia
         self.maxImageBytes = settings.maxImageBytes
         self.maxImageDimension = settings.maxImageDimension
-        applyClipboardMediaSettings()
         self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
+        applyClipboardMediaSettings()
         reloadPairedPeers()
         recomputeStatus()
     }
