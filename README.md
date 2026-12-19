@@ -63,11 +63,12 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 | Now (v1) | Next |
 | --- | --- |
 | Bidirectional UTF-8 clipboard sync | Image / rich clipboard |
-| Optional Shizuku background Android → Mac sync | — |
-| Device pairing (6-digit code + QR) | File drop / AirDrop-style send |
-| Capability negotiation (`device.hello`) | Notification mirroring |
-| SHA-256 loop prevention | Quick actions / commands |
-| Heartbeats, health, Tailscale bind policy | Multi-peer (more than one phone) |
+| Optional Shizuku background Android → Mac sync | File drop / AirDrop-style send |
+| Device pairing (6-digit code + QR) | Quick actions / commands |
+| Capability negotiation (`device.hello`) | Multi-peer (more than one phone) |
+| Notification mirroring (Android → Mac, redacted by default) | |
+| SHA-256 loop prevention | |
+| Heartbeats, health, Tailscale bind policy | |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 
@@ -77,6 +78,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 - **Tailscale CGNAT / MagicDNS only.** Example hosts: `my-mac.tailnet.ts.net`, `100.64.0.10` (generic — not real nodes). LAN and public binds are rejected in production builds.
 - **Pairing token + Bearer auth** after a short-lived 6-digit code. WebSocket upgrades use `Authorization: Bearer` only. Optional HMAC for later hardening.
 - **Clipboard privacy:** password-manager bundle/package IDs are excluded; a `sensitive` flag can skip writing secrets. Details in [`docs/SECURITY.md`](docs/SECURITY.md).
+- **Notification privacy:** mirroring is off by default. Message bodies stay hidden unless **Full notification text** is enabled.
 - **Optional Shizuku auto-sync:** off by default. Setup notes: [`docs/SHIZUKU.md`](docs/SHIZUKU.md).
 
 ## Quick start
@@ -111,6 +113,7 @@ python3 tests/protocol/validate.py
 | [`android/.../clipboard`](android/app/src/main/java/dev/macroid/clipboard) | ClipboardManager + loop guard | Android clipboard |
 | [`android/.../discovery`](android/app/src/main/java/dev/macroid/discovery) | Peer / QR / manual host | Android discovery |
 | [`android/.../service`](android/app/src/main/java/dev/macroid/service) | Foreground sync + QS tile | Android service |
+| [`android/.../notifications`](android/app/src/main/java/dev/macroid/notifications) | Opt-in notification listener and mirroring | Android notifications |
 | [`android/.../ui`](android/app/src/main/java/dev/macroid/ui) | Compose + Material 3 | Android UI |
 | [`docs/`](docs/) | Architecture, security, Tailscale, roadmap | docs |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Schema CI, commit lint, hygiene, Swift tests, Android unit tests | CI |

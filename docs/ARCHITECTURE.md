@@ -195,7 +195,13 @@ Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, 
 
 ## Capability negotiation
 
-First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. Unknown future types (`file.drop.offer`, `notification.post`) are ignored by v1 peers.
+First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. Notification mirroring requires `notification.mirror`. Unknown future types (`file.drop.offer`) are ignored by peers that do not implement them.
+
+## Notification mirroring (Android → Mac)
+
+Android notification mirroring is opt-in and off by default. After the user enables **Notification mirroring** and grants Notification Access, `MacroidNotificationListenerService` forwards posted notifications as `notification.post` and removals as `notification.dismiss`. Ongoing / foreground-service posts and Macroid’s own notifications are skipped. Bodies are replaced with `Notification content hidden` unless **Full notification text** is on.
+
+The Mac shows inbound posts as `UNUserNotificationCenter` banners behind `MirroredNotificationPresenting` so unit tests do not need notification entitlements. Dismissing a banner sends `notification.dismiss` back to the phone; activating an action sends `notification.action`. Echo dismissals are suppressed on both sides.
 
 ## Heartbeats and reconnect
 
