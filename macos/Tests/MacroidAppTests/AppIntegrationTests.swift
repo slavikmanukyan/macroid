@@ -158,7 +158,7 @@ final class AppIntegrationTests: XCTestCase {
         client.cancel()
     }
 
-    func testExpiredPairingCodeIsClearedAndInvalidated() async throws {
+    func testExpiredPairingCodeIsKeptForRegenerateAndInvalidated() async throws {
         let hostId = LowercaseUUID(string: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")!
         let identity = HostIdentity(deviceId: hostId, deviceName: "My Mac")
         var configuration = TransportConfiguration.loopbackForTesting(identity: identity)
@@ -189,7 +189,9 @@ final class AppIntegrationTests: XCTestCase {
         let code = try XCTUnwrap(model.pairingSession?.code)
 
         try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertNil(model.pairingSession)
+        let expired = try XCTUnwrap(model.pairingSession)
+        XCTAssertTrue(expired.isExpired())
+        XCTAssertEqual(expired.code, code)
         XCTAssertEqual(model.lastActionMessage, "Pairing code expired. Generate a new one.")
 
         let pairBody = try MacroidJSON.encode(
