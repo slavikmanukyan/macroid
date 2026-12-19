@@ -108,7 +108,8 @@ object MacroidRuntime : ClipboardPushTrigger {
     val stateHolder: MacroidStateHolder by lazy {
         MacroidStateHolder(
             initial = _uiState.value,
-            onState = { _uiState.value = it }
+            onState = { _uiState.value = it },
+            completionScope = scope
         )
     }
 

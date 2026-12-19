@@ -42,4 +42,12 @@ final class SyncStatusTests: XCTestCase {
             .waiting
         )
     }
+
+    func testPendingFileDropOverridesMenuBarSymbol() {
+        XCTAssertEqual(SyncStatus.connected.menuBarSymbol(pendingFileDrop: false), "rectangle.on.rectangle.fill")
+        XCTAssertEqual(SyncStatus.connected.menuBarSymbol(pendingFileDrop: true), SyncStatus.pendingFileDropMenuBarSymbol)
+        XCTAssertEqual(SyncStatus.waiting.menuBarSymbol(pendingFileDrop: true), "arrow.down.circle.fill")
+        XCTAssertEqual(SyncStatus.paused.menuBarSymbol(pendingFileDrop: true), "arrow.down.circle.fill")
+        XCTAssertEqual(SyncStatus.tailscaleOffline.menuBarSymbol(pendingFileDrop: true), "arrow.down.circle.fill")
+    }
 }
