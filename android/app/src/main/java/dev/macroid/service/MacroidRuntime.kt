@@ -1,0 +1,409 @@
+package dev.macroid.service
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import dev.macroid.clipboard.ClipboardPushBus
+import dev.macroid.clipboard.ClipboardPushReason
+import dev.macroid.clipboard.ClipboardPushTrigger
+import dev.macroid.protocol.ClipboardDigest
+import dev.macroid.protocol.ClipboardSnapshot
+import dev.macroid.protocol.ClipboardUpdate
+import dev.macroid.protocol.DEFAULT_PORT
+import dev.macroid.protocol.Envelope
+import dev.macroid.protocol.MacroidJson
+import dev.macroid.protocol.MessageTypes
+import dev.macroid.transport.DeviceToken
+import dev.macroid.transport.PeerEndpoint
+import dev.macroid.ui.MacroidStateHolder
+import dev.macroid.ui.MacroidUiState
+import dev.macroid.ui.PairingError
+import dev.macroid.ui.PairingFormState
+import dev.macroid.ui.SyncedClipboardItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/**
+ * Process-wide wiring for the foreground service, push activities, and Compose UI.
+ * Transport and clipboard implementations are reached through the public
+ * interfaces stubbed on main.
+ */
+object MacroidRuntime : ClipboardPushTrigger {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val coordinator = ClipboardPushCoordinator()
+    private val qrParser = PairingQrParser()
+
+    private lateinit var appContext: Context
+    private lateinit var prefs: SharedPreferences
+    private lateinit var orchestrator: SyncOrchestrator
+
+    private val _uiState = MutableStateFlow(MacroidUiState())
+    val uiState: StateFlow<MacroidUiState> = _uiState.asStateFlow()
+
+    val stateHolder: MacroidStateHolder by lazy {
+        MacroidStateHolder(
+            initial = _uiState.value,
+            onState = { _uiState.value = it }
+        )
+    }
+
+    @Volatile
+    private var initialized = false
+
+    @Synchronized
+    fun ensureInitialized(context: Context) {
+        if (initialized) return
+        appContext = context.applicationContext
+        prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val deviceId = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().also {
+            prefs.edit().putString(KEY_DEVICE_ID, it).apply()
+        }
+        orchestrator = SyncOrchestrator(
+            pairingClient = MacroidClientRegistry.pairing(),
+            socketClient = MacroidClientRegistry.socket(),
+            clipboardWriter = AndroidClipboardWriter(appContext),
+            coordinator = coordinator,
+            localDeviceId = deviceId
+        )
+        ClipboardPushBus.listener = { snapshot, reason ->
+            scope.launch { handleSnapshot(snapshot, reason) }
+        }
+        restoreSession()
+        initialized = true
+        publish()
+        scope.launch {
+            orchestrator.status.collect { publish() }
+        }
+    }
+
+    fun orchestrator(): SyncOrchestrator {
+        check(initialized) { "MacroidRuntime is not initialized" }
+        return orchestrator
+    }
+
+    override fun requestPush(reason: ClipboardPushReason) {
+        ensureInitialized(appContext)
+        val intent = Intent(appContext, ClipboardPushActivity::class.java).apply {
+            putExtra(ClipboardPushActivity.EXTRA_REASON, reason.name)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        appContext.startActivity(intent)
+    }
+
+    fun startSyncService() {
+        ensureInitialized(appContext)
+        if (!stateHolder.state.value.syncEnabled) return
+        val intent = Intent(appContext, ClipboardSyncService::class.java)
+        appContext.startForegroundService(intent)
+    }
+
+    fun onAppFocused(text: String?) {
+        if (!initialized) return
+        scope.launch {
+            val auto = stateHolder.state.value.autoSyncOnFocus
+            when (val decision = coordinator.evaluateFocus(text, auto)) {
+                is PushDecision.Send -> send(decision)
+                is PushDecision.Skip -> Unit
+            }
+        }
+    }
+
+    fun onExplicitText(text: String?, reason: ClipboardPushReason) {
+        if (!initialized) return
+        scope.launch {
+            when (val decision = coordinator.evaluateExplicit(text, reason)) {
+                is PushDecision.Send -> send(decision)
+                is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
+            }
+        }
+    }
+
+    suspend fun handleSnapshot(snapshot: ClipboardSnapshot, reason: ClipboardPushReason) {
+        val decision = if (reason == ClipboardPushReason.APP_FOCUS) {
+            coordinator.evaluateFocus(snapshot.text, stateHolder.state.value.autoSyncOnFocus)
+        } else {
+            coordinator.evaluateExplicit(snapshot.text, reason)
+        }
+        when (decision) {
+            is PushDecision.Send -> send(decision)
+            is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
+        }
+    }
+
+    suspend fun pairFromForm() {
+        val form = stateHolder.state.value.pairing
+        val validation = stateHolder.validatePairing(form)
+        if (validation != null) {
+            stateHolder.setPairingError(validation)
+            publish()
+            return
+        }
+        stateHolder.setPairingInProgress(true)
+        publish()
+        val endpoint = PeerEndpoint(form.host.trim(), form.port.toInt())
+        try {
+            val response = orchestrator.pair(endpoint, form.pairingCode.trim(), form.useTls)
+            persistSession(endpoint, form.useTls, response.deviceToken, response.peerDeviceId, response.peerDeviceName)
+            stateHolder.markPaired(
+                host = endpoint.host,
+                peerName = response.peerDeviceName,
+                status = orchestrator.status.value
+            )
+            startSyncService()
+        } catch (error: Exception) {
+            stateHolder.setPairingError(mapPairingFailure(error))
+            orchestrator.disconnect()
+        } finally {
+            stateHolder.setPairingInProgress(false)
+            publish()
+        }
+    }
+
+    fun applyQrPayload(raw: String) {
+        try {
+            val qr = qrParser.parse(raw)
+            stateHolder.applyQr(
+                PairingFormState(
+                    host = qr.host,
+                    port = qr.port.toString(),
+                    pairingCode = qr.pairingCode,
+                    qrPayload = raw,
+                    useTls = stateHolder.state.value.pairing.useTls
+                )
+            )
+        } catch (_: Exception) {
+            stateHolder.setPairingError(PairingError.INVALID_QR)
+        }
+        publish()
+    }
+
+    fun applyDeepLink(uri: String) {
+        applyQrPayload(uri)
+    }
+
+    suspend fun setSyncEnabled(enabled: Boolean) {
+        stateHolder.setSyncEnabled(enabled)
+        prefs.edit().putBoolean(KEY_SYNC_ENABLED, enabled).apply()
+        orchestrator.setSyncEnabled(enabled)
+        if (enabled) startSyncService() else {
+            appContext.stopService(Intent(appContext, ClipboardSyncService::class.java))
+        }
+        publish()
+    }
+
+    suspend fun setPaused(paused: Boolean) {
+        orchestrator.setPaused(paused)
+        stateHolder.setPaused(paused)
+        publish()
+    }
+
+    suspend fun unpair() {
+        orchestrator.unpair()
+        prefs.edit()
+            .remove(KEY_HOST)
+            .remove(KEY_PORT)
+            .remove(KEY_TLS)
+            .remove(KEY_TOKEN)
+            .remove(KEY_PEER_ID)
+            .remove(KEY_PEER_NAME)
+            .apply()
+        stateHolder.markUnpaired()
+        appContext.stopService(Intent(appContext, ClipboardSyncService::class.java))
+        publish()
+    }
+
+    fun setAutoSyncOnFocus(enabled: Boolean) {
+        stateHolder.setAutoSyncOnFocus(enabled)
+        prefs.edit().putBoolean(KEY_AUTO_SYNC, enabled).apply()
+        publish()
+    }
+
+    fun copyRecent(item: SyncedClipboardItem) {
+        AndroidClipboardWriter(appContext).write(
+            ClipboardSnapshot(item.text, item.sha256, item.text.toByteArray().size)
+        )
+        coordinator.noteRemoteApply(ClipboardSnapshot(item.text, item.sha256, item.text.toByteArray().size))
+    }
+
+    fun clearRecent() {
+        stateHolder.clearRecent()
+        publish()
+    }
+
+    suspend fun onEnvelope(envelope: Envelope) {
+        orchestrator.onEnvelope(envelope)
+        if (envelope.type == MessageTypes.CLIPBOARD_UPDATE) {
+            val update = MacroidJson.decodePayload<ClipboardUpdate>(envelope.payload)
+            if (ClipboardDigest.matches(update)) {
+                stateHolder.addRecent(
+                    SyncedClipboardItem(
+                        text = update.text,
+                        sha256 = update.sha256,
+                        direction = "in"
+                    )
+                )
+            }
+        }
+        publish()
+    }
+
+    fun onServiceTimeout() {
+        scope.launch {
+            orchestrator.disconnect()
+            publish(feedback = "Sync service timed out")
+        }
+    }
+
+    fun notificationStatusText(): String {
+        val state = stateHolder.state.value
+        return when {
+            !state.syncEnabled -> "Sync off"
+            state.paused -> "Paused"
+            state.connection == ConnectionStatus.CONNECTED ->
+                "Connected to ${state.peerName ?: state.pairedHost ?: "Mac"}"
+            state.connection == ConnectionStatus.CONNECTING -> "Connecting…"
+            state.connection == ConnectionStatus.UNREACHABLE -> "Tailnet unreachable"
+            state.pairedHost != null -> "Waiting for ${state.pairedHost}"
+            else -> "Not paired"
+        }
+    }
+
+    private suspend fun send(decision: PushDecision.Send) {
+        if (orchestrator.session == null) {
+            publish(feedback = "Pair with a Mac before pushing")
+            return
+        }
+        if (!stateHolder.state.value.syncEnabled) {
+            publish(feedback = "Sync is off")
+            return
+        }
+        if (stateHolder.state.value.paused) {
+            publish(feedback = "Sync is paused")
+            return
+        }
+        val sent = orchestrator.push(decision.snapshot, decision.reason)
+        if (sent) {
+            stateHolder.addRecent(
+                SyncedClipboardItem(
+                    text = decision.snapshot.text,
+                    sha256 = decision.snapshot.sha256,
+                    direction = "out"
+                )
+            )
+            publish(feedback = "Clipboard pushed")
+        } else {
+            publish(feedback = "Could not reach the paired Mac")
+        }
+    }
+
+    private fun restoreSession() {
+        val host = prefs.getString(KEY_HOST, null) ?: return
+        val token = prefs.getString(KEY_TOKEN, null) ?: return
+        val port = prefs.getInt(KEY_PORT, DEFAULT_PORT)
+        val tls = prefs.getBoolean(KEY_TLS, false)
+        val peerId = prefs.getString(KEY_PEER_ID, "") ?: ""
+        val peerName = prefs.getString(KEY_PEER_NAME, host) ?: host
+        orchestrator.restore(
+            PairedSession(
+                endpoint = PeerEndpoint(host, port),
+                token = DeviceToken(token),
+                peerDeviceId = peerId,
+                peerDeviceName = peerName,
+                useTls = tls
+            )
+        )
+        val syncEnabled = prefs.getBoolean(KEY_SYNC_ENABLED, true)
+        val autoSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
+        stateHolder.restore(
+            host = host,
+            peerName = peerName,
+            syncEnabled = syncEnabled,
+            autoSyncOnFocus = autoSync,
+            connection = orchestrator.status.value
+        )
+        scope.launch { orchestrator.setSyncEnabled(syncEnabled) }
+    }
+
+    private fun persistSession(
+        endpoint: PeerEndpoint,
+        useTls: Boolean,
+        token: String,
+        peerId: String,
+        peerName: String
+    ) {
+        prefs.edit()
+            .putString(KEY_HOST, endpoint.host)
+            .putInt(KEY_PORT, endpoint.port)
+            .putBoolean(KEY_TLS, useTls)
+            .putString(KEY_TOKEN, token)
+            .putString(KEY_PEER_ID, peerId)
+            .putString(KEY_PEER_NAME, peerName)
+            .apply()
+    }
+
+    private fun publish(feedback: String? = stateHolder.state.value.feedback) {
+        val current = stateHolder.state.value
+        val paired = orchestrator.session
+        stateHolder.replace(
+            current.copy(
+                connection = orchestrator.status.value,
+                pairedHost = paired?.endpoint?.host ?: current.pairedHost,
+                peerName = paired?.peerDeviceName ?: current.peerName,
+                paused = orchestrator.paused,
+                syncEnabled = current.syncEnabled,
+                tailscaleHint = tailscaleHint(orchestrator.status.value, paired?.endpoint?.host),
+                feedback = feedback
+            )
+        )
+        _uiState.value = stateHolder.state.value
+    }
+
+    private fun tailscaleHint(status: ConnectionStatus, host: String?): String {
+        return when (status) {
+            ConnectionStatus.UNREACHABLE ->
+                "Tailscale looks disconnected or MagicDNS did not resolve. Confirm both devices are on the same tailnet."
+            ConnectionStatus.UNPAIRED ->
+                "Keep Tailscale connected. Android cleartext ws:// needs a MagicDNS host such as my-mac.tailnet.ts.net."
+            else ->
+                host?.let { "Dialing $it over the tailnet." }
+                    ?: "Keep Tailscale connected while Macroid syncs."
+        }
+    }
+
+    private fun skipMessage(reason: SkipReason): String? = when (reason) {
+        SkipReason.UNCHANGED -> null
+        SkipReason.EMPTY -> "Clipboard is empty"
+        SkipReason.TOO_LARGE -> "Clipboard is larger than 1 MiB"
+        SkipReason.REMOTE_ECHO -> null
+        SkipReason.DUPLICATE_TRIGGER -> null
+        SkipReason.AUTO_SYNC_OFF -> null
+        else -> null
+    }
+
+    private fun mapPairingFailure(error: Exception): PairingError {
+        val message = (error.message ?: "").lowercase()
+        return when {
+            "429" in message || "rate" in message -> PairingError.RATE_LIMITED
+            "401" in message || "expired" in message || "invalid_pairing_code" in message ->
+                PairingError.EXPIRED_CODE
+            else -> PairingError.UNREACHABLE
+        }
+    }
+
+    private const val PREFS = "macroid.session"
+    private const val KEY_DEVICE_ID = "device_id"
+    private const val KEY_HOST = "host"
+    private const val KEY_PORT = "port"
+    private const val KEY_TLS = "tls"
+    private const val KEY_TOKEN = "token"
+    private const val KEY_PEER_ID = "peer_id"
+    private const val KEY_PEER_NAME = "peer_name"
+    private const val KEY_SYNC_ENABLED = "sync_enabled"
+    private const val KEY_AUTO_SYNC = "auto_sync_on_focus"
+}

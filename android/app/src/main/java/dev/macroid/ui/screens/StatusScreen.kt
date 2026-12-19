@@ -1,34 +1,192 @@
 package dev.macroid.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.macroid.R
+import dev.macroid.service.ConnectionStatus
+import dev.macroid.ui.MacroidUiState
+import dev.macroid.ui.SyncedClipboardItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatusScreen(onPair: () -> Unit, onSettings: () -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text("Macroid") }) }) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Not paired", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Connect this phone to a Mac on the same Tailscale tailnet.",
-                style = MaterialTheme.typography.bodyMedium
+fun StatusScreen(
+    state: MacroidUiState,
+    onPair: () -> Unit,
+    onSettings: () -> Unit,
+    onPushClipboard: () -> Unit,
+    onSyncEnabledChange: (Boolean) -> Unit,
+    onCopyRecent: (SyncedClipboardItem) -> Unit,
+    onClearRecent: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                actions = {
+                    TextButton(onClick = onSettings) { Text(stringResource(R.string.settings)) }
+                }
             )
-            Button(onClick = onPair) { Text("Pair with Mac") }
-            Button(onClick = onSettings) { Text("Settings") }
         }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            ConnectionCard(state)
+            Button(
+                onClick = onPushClipboard,
+                enabled = state.isPaired && state.syncEnabled && !state.paused,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.push_clipboard))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(stringResource(R.string.sync_toggle), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = state.syncEnabled, onCheckedChange = onSyncEnabledChange)
+            }
+            Text(
+                text = state.tailscaleHint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            state.feedback?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!state.isPaired) {
+                Button(onClick = onPair, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.pair_with_mac))
+                }
+            } else {
+                OutlinedButton(onClick = onPair, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.pair_another))
+                }
+            }
+            RecentList(
+                items = state.recentItems,
+                onCopy = onCopyRecent,
+                onClear = onClearRecent
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectionCard(state: MacroidUiState) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.connection_status), style = MaterialTheme.typography.titleMedium)
+            Text(connectionLabel(state), style = MaterialTheme.typography.headlineSmall)
+            if (state.isPaired) {
+                AssistChip(
+                    onClick = {},
+                    label = {
+                        Text(state.pairedHost ?: stringResource(R.string.unknown_host))
+                    }
+                )
+                Text(
+                    text = state.peerName ?: stringResource(R.string.paired_mac),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                Text(
+                    stringResource(R.string.not_paired_body),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentList(
+    items: List<SyncedClipboardItem>,
+    onCopy: (SyncedClipboardItem) -> Unit,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(stringResource(R.string.recent_items), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = onClear, enabled = items.isNotEmpty()) {
+            Text(stringResource(R.string.clear_recent))
+        }
+    }
+    if (items.isEmpty()) {
+        Text(
+            stringResource(R.string.recent_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        items.forEach { item ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onCopy(item) }
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(item.preview.ifBlank { stringResource(R.string.empty_clipboard) })
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (item.direction == "in") {
+                            stringResource(R.string.direction_in)
+                        } else {
+                            stringResource(R.string.direction_out)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun connectionLabel(state: MacroidUiState): String {
+    if (!state.syncEnabled) return stringResource(R.string.status_sync_off)
+    if (state.paused) return stringResource(R.string.status_paused)
+    return when (state.connection) {
+        ConnectionStatus.CONNECTED -> stringResource(R.string.status_connected)
+        ConnectionStatus.CONNECTING -> stringResource(R.string.status_connecting)
+        ConnectionStatus.UNREACHABLE -> stringResource(R.string.status_unreachable)
+        ConnectionStatus.PAUSED -> stringResource(R.string.status_paused)
+        ConnectionStatus.DISCONNECTED -> stringResource(R.string.status_disconnected)
+        ConnectionStatus.UNPAIRED -> stringResource(R.string.status_unpaired)
     }
 }

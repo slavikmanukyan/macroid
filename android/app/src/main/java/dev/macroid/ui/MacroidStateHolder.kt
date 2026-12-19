@@ -1,0 +1,128 @@
+package dev.macroid.ui
+
+import dev.macroid.service.ConnectionStatus
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * StateFlow-driven holder for Compose screens. Kept free of Android framework
+ * types so unit tests can drive pairing and status transitions on the JVM.
+ */
+class MacroidStateHolder(
+    initial: MacroidUiState = MacroidUiState(),
+    private val onState: (MacroidUiState) -> Unit = {}
+) {
+    private val _state = MutableStateFlow(initial)
+    val state: StateFlow<MacroidUiState> = _state.asStateFlow()
+
+    fun replace(next: MacroidUiState) {
+        _state.value = next
+        onState(next)
+    }
+
+    fun updatePairing(transform: (PairingFormState) -> PairingFormState) {
+        replace(_state.value.copy(pairing = transform(_state.value.pairing), pairingError = null))
+    }
+
+    fun applyQr(form: PairingFormState) {
+        replace(_state.value.copy(pairing = form, pairingError = null))
+    }
+
+    fun validatePairing(form: PairingFormState = _state.value.pairing): PairingError? {
+        val error = PairingValidator.validate(form)
+        if (error != null) {
+            replace(_state.value.copy(pairingError = error))
+        }
+        return error
+    }
+
+    fun setPairingError(error: PairingError?) {
+        replace(_state.value.copy(pairingError = error, pairingInProgress = false))
+    }
+
+    fun setPairingInProgress(inProgress: Boolean) {
+        replace(_state.value.copy(pairingInProgress = inProgress))
+    }
+
+    fun markPaired(host: String, peerName: String, status: ConnectionStatus) {
+        replace(
+            _state.value.copy(
+                pairedHost = host,
+                peerName = peerName,
+                connection = status,
+                pairingError = null,
+                pairingInProgress = false
+            )
+        )
+    }
+
+    fun markUnpaired() {
+        replace(
+            _state.value.copy(
+                pairedHost = null,
+                peerName = null,
+                connection = ConnectionStatus.UNPAIRED,
+                paused = false,
+                pairingError = null
+            )
+        )
+    }
+
+    fun restore(
+        host: String,
+        peerName: String,
+        syncEnabled: Boolean,
+        autoSyncOnFocus: Boolean,
+        connection: ConnectionStatus
+    ) {
+        replace(
+            _state.value.copy(
+                pairedHost = host,
+                peerName = peerName,
+                syncEnabled = syncEnabled,
+                autoSyncOnFocus = autoSyncOnFocus,
+                connection = connection
+            )
+        )
+    }
+
+    fun setSyncEnabled(enabled: Boolean) {
+        replace(_state.value.copy(syncEnabled = enabled))
+    }
+
+    fun setPaused(paused: Boolean) {
+        replace(
+            _state.value.copy(
+                paused = paused,
+                connection = if (paused) ConnectionStatus.PAUSED else _state.value.connection
+            )
+        )
+    }
+
+    fun setAutoSyncOnFocus(enabled: Boolean) {
+        replace(_state.value.copy(autoSyncOnFocus = enabled))
+    }
+
+    fun setConnection(status: ConnectionStatus) {
+        replace(_state.value.copy(connection = status))
+    }
+
+    fun addRecent(item: SyncedClipboardItem) {
+        val next = (listOf(item) + _state.value.recentItems.filterNot { it.sha256 == item.sha256 })
+            .take(MAX_RECENT)
+        replace(_state.value.copy(recentItems = next))
+    }
+
+    fun clearRecent() {
+        replace(_state.value.copy(recentItems = emptyList()))
+    }
+
+    fun setFeedback(message: String?) {
+        replace(_state.value.copy(feedback = message))
+    }
+
+    companion object {
+        const val MAX_RECENT = 20
+    }
+}

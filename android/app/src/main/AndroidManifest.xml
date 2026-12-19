@@ -34,6 +34,11 @@
         </activity>
 
         <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Macroid" />
+
+        <activity
             android:name=".clipboard.ClipboardPushActivity"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -42,7 +47,21 @@
             android:taskAffinity="" />
 
         <activity
+            android:name=".service.ClipboardPushActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@style/Theme.Macroid.Transparent"
+            android:taskAffinity="" />
+
+        <activity
             android:name=".clipboard.ShareClipboardActivity"
+            android:exported="false"
+            android:label="@string/share_to_macroid"
+            android:theme="@style/Theme.Macroid.Transparent" />
+
+        <activity
+            android:name=".service.ShareClipboardActivity"
             android:exported="true"
             android:label="@string/share_to_macroid"
             android:theme="@style/Theme.Macroid.Transparent">
@@ -64,6 +83,13 @@
 
         <service
             android:name=".service.MacroidTileService"
+            android:exported="false"
+            android:icon="@drawable/ic_launcher"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" />
+
+        <service
+            android:name=".service.ClipboardPushTileService"
             android:exported="true"
             android:icon="@drawable/ic_launcher"
             android:label="@string/tile_label"
