@@ -1,0 +1,109 @@
+import AppKit
+import Foundation
+import MacroidProtocol
+import ServiceManagement
+
+protocol SettingsStoring: Sendable {
+    func load() -> AppSettings
+    func save(_ settings: AppSettings)
+    func loadDeviceId() -> LowercaseUUID
+    func saveDeviceId(_ id: LowercaseUUID)
+}
+
+protocol PeerMetadataStoring: Sendable {
+    func load() -> [PairedPeer]
+    func save(_ peers: [PairedPeer])
+}
+
+protocol LaunchAtLoginControlling: Sendable {
+    var isEnabled: Bool { get }
+    func setEnabled(_ enabled: Bool) throws
+}
+
+protocol PasteboardReading: Sendable {
+    func currentText() -> String?
+}
+
+final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
+    private let defaults: UserDefaults
+    private let autoSyncKey = "dev.macroid.settings.autoSync"
+    private let portKey = "dev.macroid.settings.serverPort"
+    private let launchKey = "dev.macroid.settings.launchAtLogin"
+    private let deviceIdKey = "dev.macroid.settings.deviceId"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func load() -> AppSettings {
+        let autoSync = defaults.object(forKey: autoSyncKey) as? Bool ?? AppSettings.default.autoSync
+        let storedPort = defaults.object(forKey: portKey) as? Int ?? AppSettings.default.serverPort
+        let launch = defaults.object(forKey: launchKey) as? Bool ?? AppSettings.default.launchAtLogin
+        return AppSettings(
+            autoSync: autoSync,
+            serverPort: AppSettings.sanitizedPort(storedPort),
+            launchAtLogin: launch
+        )
+    }
+
+    func save(_ settings: AppSettings) {
+        defaults.set(settings.autoSync, forKey: autoSyncKey)
+        defaults.set(AppSettings.sanitizedPort(settings.serverPort), forKey: portKey)
+        defaults.set(settings.launchAtLogin, forKey: launchKey)
+    }
+
+    func loadDeviceId() -> LowercaseUUID {
+        if let raw = defaults.string(forKey: deviceIdKey), let parsed = LowercaseUUID(string: raw) {
+            return parsed
+        }
+        let generated = LowercaseUUID()
+        saveDeviceId(generated)
+        return generated
+    }
+
+    func saveDeviceId(_ id: LowercaseUUID) {
+        defaults.set(id.description, forKey: deviceIdKey)
+    }
+}
+
+final class UserDefaultsPeerMetadataStore: PeerMetadataStoring, @unchecked Sendable {
+    private let defaults: UserDefaults
+    private let key = "dev.macroid.peers.metadata"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func load() -> [PairedPeer] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        return (try? MacroidJSON.decode([PairedPeer].self, from: data)) ?? []
+    }
+
+    func save(_ peers: [PairedPeer]) {
+        guard let data = try? MacroidJSON.encode(peers) else { return }
+        defaults.set(data, forKey: key)
+    }
+}
+
+/// Launch-at-login hook. Registration can fail for unsigned SPM builds; the preference still persists.
+struct SMAppLaunchAtLoginController: LaunchAtLoginControlling {
+    var isEnabled: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    func setEnabled(_ enabled: Bool) throws {
+        if enabled {
+            if SMAppService.mainApp.status != .enabled {
+                try SMAppService.mainApp.register()
+            }
+        } else if SMAppService.mainApp.status == .enabled {
+            try SMAppService.mainApp.unregister()
+        }
+    }
+}
+
+struct SystemPasteboardReader: PasteboardReading {
+    func currentText() -> String? {
+        NSPasteboard.general.string(forType: .string)
+    }
+}
