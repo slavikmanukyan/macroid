@@ -121,7 +121,7 @@ Revokes the token presented in `Authorization`. **204** on success. **401** if u
 2. After upgrade, **both** peers MUST send `device.hello` as their first envelope within **10 seconds**.
 3. If capability negotiation fails (see [§5](#5-capability-negotiation)), the socket is closed with code `4403`.
 4. Subsequent messages are JSON text frames, one envelope per frame.
-5. Binary frames are **reserved** for a future `file.drop.chunk` transport (see [§9](#9-extensibility)). v1 peers MUST close with `4400` if they receive a binary frame. Do not send binary in v1.
+5. Binary frames are **reserved** for a future `file.drop.chunk` transport (see [§10](#10-extensibility)). v1 peers MUST close with `4400` if they receive a binary frame. Do not send binary in v1.
 6. Maximum frame size: **2,621,440** bytes (2.5 MiB). A 1 MiB UTF-8 clipboard payload can expand under JSON escaping (`\"`, `\\`, `\u00XX`) plus envelope overhead; the frame cap MUST stay above that expanded size so the host returns a `too_large` ack instead of closing `4420`. Larger frames → close `4420`.
 
 Close codes (v1):
@@ -180,6 +180,9 @@ v1 registered types:
 | `clipboard.update` | both | [`clipboard.update.json`](schemas/clipboard.update.json) |
 | `clipboard.ack` | both | [`clipboard.ack.json`](schemas/clipboard.ack.json) |
 | `clipboard.request` | both | [`clipboard.request.json`](schemas/clipboard.request.json) |
+| `notification.post` | Android → Mac | [`notification.post.json`](schemas/notification.post.json) |
+| `notification.dismiss` | both | [`notification.dismiss.json`](schemas/notification.dismiss.json) |
+| `notification.action` | Mac → Android | [`notification.action.json`](schemas/notification.action.json) |
 | `ping` | both | [`ping.json`](schemas/ping.json) |
 | `pong` | both | [`pong.json`](schemas/pong.json) |
 
@@ -228,6 +231,7 @@ v1 capability tokens:
 | `clipboard.text` | Send/receive `clipboard.update` with `text/plain`. |
 | `clipboard.request` | Honor `clipboard.request`. |
 | `clipboard.sensitive` | Understand optional `sensitive` on updates (v1 senders MAY omit). |
+| `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
 
 Intersection rules:
 
@@ -235,6 +239,7 @@ Intersection rules:
 2. Effective `maxClipboardBytes` is `min(self, peer, 1048576)`.
 3. If the intersection does not include `clipboard.text`, either peer MAY close `4403` (clipboard-only apps SHOULD).
 4. `deviceId` in hello MUST match the paired device; mismatch → close `4401`.
+5. Notification mirroring is enabled only when **both** hellos include `notification.mirror`. Peers that omit the token MUST ignore `notification.*` types (unknown-type rule still applies).
 
 ---
 
@@ -464,7 +469,84 @@ Recommended interval: **15s**. If no `pong` (or any other valid envelope) arrive
 
 ---
 
-## 9. Extensibility
+## 9. Notification mirroring
+
+v1.3 ships **Android → macOS** mirroring first. macOS → Android notification capture is out of scope.
+
+Mirroring is **opt-in**. Android MUST NOT start a `NotificationListenerService` session until the user enables Notification Mirroring **and** grants Notification Access. Message bodies are **redacted by default**.
+
+### 9.1 `notification.post`
+
+Android sends this when a posted notification should appear on the Mac.
+
+```json
+{
+  "key": "0|com.example.chat|1|null|10001",
+  "packageName": "com.example.chat",
+  "appName": "Example Chat",
+  "title": "New message",
+  "text": "Notification content hidden",
+  "redacted": true,
+  "actions": [
+    { "id": "0", "title": "Reply" }
+  ],
+  "postedAt": "2026-12-19T13:00:00.000Z"
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `key` | yes | Stable OS identity. Android MUST use `StatusBarNotification.key`. 1–512 characters. |
+| `packageName` | yes | Source application id. |
+| `appName` | yes | User-visible app label. |
+| `title` | yes | May be empty. Max 512 characters. |
+| `text` | yes | Body. Max 4096 characters. When `redacted` is `true`, senders MUST use `Notification content hidden` (`constants.json` → `redactedNotificationText`). |
+| `redacted` | yes | `true` unless the user enabled full notification text. |
+| `actions` | no | Up to 8 `{ id, title }` entries. `id` is stable for that `key` while the notification is posted. |
+| `postedAt` | no | RFC 3339 timestamp of the original post. |
+
+Receivers MUST ignore posts whose `key` is empty. Ongoing / foreground-service notifications and Macroid’s own notifications MUST NOT be forwarded.
+
+Logging: NEVER log `title`, `text`, or `replyText`. Log `type`, envelope `id`, `key`, and `packageName` only.
+
+### 9.2 `notification.dismiss`
+
+Either peer MAY send this when a mirrored notification is removed.
+
+```json
+{
+  "key": "0|com.example.chat|1|null|10001"
+}
+```
+
+- Android → Mac: the phone notification was dismissed or cancelled.
+- Mac → Android: the user dismissed the Mac banner. Android MUST cancel the matching notification if it is still posted.
+
+Implementations MUST suppress the echo: a dismiss applied because of an inbound `notification.dismiss` MUST NOT be re-sent.
+
+### 9.3 `notification.action`
+
+The Mac sends this when the user activates a mirrored action.
+
+```json
+{
+  "key": "0|com.example.chat|1|null|10001",
+  "actionId": "0",
+  "replyText": "On my way"
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `key` | yes | Same key as the original `notification.post`. |
+| `actionId` | yes | Matches an `actions[].id` from that post. |
+| `replyText` | no | Remote-input text when the action accepts a reply. Max 4096 characters. |
+
+Android MUST invoke the matching `PendingIntent` only if that notification and action are still present. Missing keys or actions are ignored. Remote input MUST be filled only when the action declared `RemoteInput`s.
+
+---
+
+## 10. Extensibility
 
 New features MUST:
 
@@ -476,7 +558,7 @@ New features MUST:
 
 v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields.
 
-### 9.1 Reserved binary / chunk framing
+### 10.1 Reserved binary / chunk framing
 
 v1 uses JSON **text** frames only. Binary WebSocket frames are reserved for `file.drop.chunk` (and similar bulk transfers). When that feature lands it MUST:
 
@@ -488,18 +570,18 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 
 ---
 
-## 10. Implementation notes
+## 11. Implementation notes
 
 - JSON: UTF-8, no BOM, `application/json` for HTTP.
 - UUID: lowercase, RFC 4122 variant; version 4 recommended.
 - Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log `text`, `deviceToken`, or `pairingCode`. Log `sha256`, `byteLength`, `id`, and `type` only.
+- Logging: NEVER log clipboard `text`, notification `title` / `text` / `replyText`, `deviceToken`, or `pairingCode`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, and `packageName` only.
 
 ---
 
-## 11. Schema index
+## 12. Schema index
 
 | File | Validates |
 | --- | --- |
@@ -508,6 +590,9 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 | [`clipboard.update.json`](schemas/clipboard.update.json) | Clipboard payload |
 | [`clipboard.ack.json`](schemas/clipboard.ack.json) | Ack payload |
 | [`clipboard.request.json`](schemas/clipboard.request.json) | Request payload |
+| [`notification.post.json`](schemas/notification.post.json) | Notification post payload |
+| [`notification.dismiss.json`](schemas/notification.dismiss.json) | Notification dismiss payload |
+| [`notification.action.json`](schemas/notification.action.json) | Notification action payload |
 | [`ping.json`](schemas/ping.json) | Ping payload |
 | [`pong.json`](schemas/pong.json) | Pong payload |
 | [`pairing.qr.json`](schemas/pairing.qr.json) | QR / bootstrap payload |

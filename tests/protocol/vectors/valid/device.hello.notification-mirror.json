@@ -1,0 +1,22 @@
+{
+  "id": "device-hello-notification-mirror",
+  "description": "Hello advertising clipboard sync plus notification.mirror.",
+  "schema": "device.hello",
+  "expect": "valid",
+  "document": {
+    "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "deviceName": "My Mac",
+    "platform": "macos",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": [
+      "clipboard.request",
+      "clipboard.sensitive",
+      "clipboard.text",
+      "notification.mirror"
+    ],
+    "limits": {
+      "maxClipboardBytes": 1048576
+    }
+  }
+}

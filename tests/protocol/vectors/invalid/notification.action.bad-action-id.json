@@ -1,0 +1,10 @@
+{
+  "id": "notification-action-bad-action-id",
+  "description": "actionId must match the notificationActionId pattern.",
+  "schema": "notification.action",
+  "expect": "schema_invalid",
+  "document": {
+    "key": "0|com.example.chat|1|null|10001",
+    "actionId": "reply now"
+  }
+}
