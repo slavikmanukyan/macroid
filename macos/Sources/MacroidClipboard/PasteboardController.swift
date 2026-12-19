@@ -80,6 +80,10 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
     private var currentStampStorage: ClipboardStamp?
     private var lastChangeCount: Int = -1
     private var pollTask: Task<Void, Never>?
+    /// Serializes watcher `poll()` with `stop()` so a cancelled loop cannot
+    /// observe a pasteboard change that arrived after `stop()` returned.
+    private let watchLock = NSRecursiveLock()
+    private var watchingStorage = false
     /// Fallback LWW identity for `write(_:)` when the caller has no envelope stamp.
     private var remoteDeviceIdStorage: String
 
@@ -129,18 +133,23 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
     }
 
     public func start() {
-        lock.lock()
-        guard pollTask == nil else {
-            lock.unlock()
-            return
-        }
-        lastChangeCount = pasteboard.changeCount
-        lock.unlock()
+        watchLock.lock()
+        defer { watchLock.unlock() }
+        guard pollTask == nil else { return }
+        withLock { lastChangeCount = pasteboard.changeCount }
+        watchingStorage = true
 
         let interval = pollInterval
         let task = Task { [weak self] in
             while !Task.isCancelled {
-                self?.poll()
+                guard let self else { break }
+                self.watchLock.lock()
+                let watching = self.watchingStorage
+                if watching {
+                    self.poll()
+                }
+                self.watchLock.unlock()
+                if !watching { break }
                 do {
                     try await Task.sleep(for: interval)
                 } catch {
@@ -148,23 +157,15 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
                 }
             }
         }
-
-        lock.lock()
-        if pollTask == nil {
-            pollTask = task
-            lock.unlock()
-        } else {
-            lock.unlock()
-            task.cancel()
-        }
+        pollTask = task
     }
 
     public func stop() {
-        let task: Task<Void, Never>? = withLock {
-            let current = pollTask
-            pollTask = nil
-            return current
-        }
+        watchLock.lock()
+        watchingStorage = false
+        let task = pollTask
+        pollTask = nil
+        watchLock.unlock()
         task?.cancel()
     }
 
