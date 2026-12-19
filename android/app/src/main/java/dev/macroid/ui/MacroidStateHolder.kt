@@ -114,11 +114,11 @@ class MacroidStateHolder(
     }
 
     fun setMaxImageBytes(value: Int) {
-        replace(_state.value.copy(maxImageBytes = value.coerceIn(65_536, 8_388_608)))
+        replace(_state.value.copy(maxImageBytes = value.coerceIn(ImageCapLimits.MIN_BYTES, ImageCapLimits.MAX_BYTES)))
     }
 
     fun setMaxImageDimension(value: Int) {
-        replace(_state.value.copy(maxImageDimension = value.coerceIn(64, 4096)))
+        replace(_state.value.copy(maxImageDimension = value.coerceIn(ImageCapLimits.MIN_DIMENSION, ImageCapLimits.MAX_DIMENSION)))
     }
 
     fun setMediaProgress(progress: Float?, label: String?) {

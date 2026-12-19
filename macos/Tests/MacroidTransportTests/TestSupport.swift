@@ -32,7 +32,8 @@ enum TestSupport {
         heartbeatInterval: TimeInterval = MacroidConstants.heartbeatIntervalSeconds,
         heartbeatTimeout: TimeInterval = MacroidConstants.heartbeatTimeoutSeconds,
         helloTimeout: TimeInterval = 10,
-        httpReadTimeout: TimeInterval = 10
+        httpReadTimeout: TimeInterval = 10,
+        maxConcurrentConnections: Int = MacroidConstants.maxConcurrentConnections
     ) throws -> MacroidServer {
         var configuration = TransportConfiguration.loopbackForTesting(identity: identity())
         configuration.pairingCodeTTL = pairingCodeTTL
@@ -40,6 +41,7 @@ enum TestSupport {
         configuration.heartbeatTimeout = heartbeatTimeout
         configuration.helloTimeout = helloTimeout
         configuration.httpReadTimeout = httpReadTimeout
+        configuration.maxConcurrentConnections = maxConcurrentConnections
         return try MacroidServer(
             configuration: configuration,
             tokenStore: InMemoryTokenStore(),

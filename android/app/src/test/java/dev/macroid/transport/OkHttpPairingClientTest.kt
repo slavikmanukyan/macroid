@@ -183,6 +183,23 @@ class OkHttpPairingClientTest {
     }
 
     @Test
+    fun oversizedHttpResponseIsRejected() = runBlocking {
+        LocalHttpFixture { exchange ->
+            exchange.respond(200, "x".repeat(OkHttpPairingClient.MAX_HTTP_RESPONSE_BYTES + 8))
+        }.use { fixture ->
+            val client = OkHttpPairingClient(InMemoryTokenStore(), fixture.httpClient)
+            try {
+                client.health(fixture.endpoint)
+                fail("expected oversized body to fail")
+            } catch (error: TransportException.ProtocolError) {
+                assertTrue(error.message!!.contains("too large") || error.message!!.contains("invalid"))
+            } catch (error: TransportException) {
+                assertTrue(error.message!!.isNotBlank())
+            }
+        }
+    }
+
+    @Test
     fun unpairSendsBearerAndClearsStore() = runBlocking {
         LocalHttpFixture { exchange ->
             exchange.respond(204)

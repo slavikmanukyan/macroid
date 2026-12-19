@@ -44,6 +44,7 @@ interface MacroidSocketClient {
     suspend fun connect(endpoint: PeerEndpoint, token: DeviceToken)
     suspend fun send(envelope: Envelope)
     suspend fun disconnect()
+    fun bindExpectedPeer(deviceId: String?) {}
 }
 
 /**

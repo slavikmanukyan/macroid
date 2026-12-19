@@ -50,6 +50,9 @@ object MediaStoreDownloads {
     }
 
     fun copyUriToCache(context: Context, uri: Uri): File? {
+        if (!SharedUriPolicy.isAllowed(uri.scheme, uri.path)) {
+            return null
+        }
         val resolver = context.contentResolver
         val display = queryDisplayName(context, uri) ?: "shared.bin"
         val sanitized = FileNameSanitizer.sanitize(display) ?: return null

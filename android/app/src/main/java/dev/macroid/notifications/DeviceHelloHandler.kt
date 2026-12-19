@@ -19,6 +19,7 @@ class DeviceHelloHandler(
         val hello = runCatching {
             MacroidJson.decodePayload<DeviceHello>(envelope.payload)
         }.getOrNull() ?: return
+        if (hello.deviceId != envelope.sourceDeviceId) return
         onHello(hello)
     }
 }

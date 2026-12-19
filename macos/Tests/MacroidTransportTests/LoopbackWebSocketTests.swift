@@ -167,6 +167,25 @@ final class LoopbackWebSocketTests: XCTestCase {
         client.cancel()
     }
 
+    func testSpoofedSourceDeviceIdCloses4401() async throws {
+        server = try TestSupport.makeServer()
+        try await server.start()
+        let token = try await pairPhone()
+        let client = try await connectAndHello(token: token)
+
+        let ping = AnyEnvelope(
+            type: .ping,
+            sourceDeviceId: TestSupport.hostId,
+            payload: try encodePayload(Heartbeat())
+        )
+        try await client.sendText(String(decoding: try MacroidJSON.encode(ping), as: UTF8.self))
+        let code = try await withTimeout(seconds: 5) {
+            try await client.readCloseCode()
+        }
+        XCTAssertEqual(code, 4401)
+        client.cancel()
+    }
+
     func testOversizedFrameCloses4420() async throws {
         server = try TestSupport.makeServer()
         try await server.start()

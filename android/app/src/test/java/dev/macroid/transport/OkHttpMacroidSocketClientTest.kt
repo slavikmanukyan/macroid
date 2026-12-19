@@ -121,6 +121,7 @@ class OkHttpMacroidSocketClientTest {
         val session = MacroidSession(client, router)
         session.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
 
+        connector.deliver(helloJson())
         connector.deliver(clipboardUpdateJson())
         connector.deliver(clipboardAckJson())
         connector.deliver(unknownTypeJson())
@@ -138,6 +139,7 @@ class OkHttpMacroidSocketClientTest {
         val client = newClient(connector)
         client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
         val socket = connector.sockets.single()
+        connector.deliver(helloJson())
         connector.deliver(pingJson())
         waitUntil { socket.sent.any { it.contains("\"type\":\"pong\"") } }
         val pong = socket.sent.first { it.contains("\"type\":\"pong\"") }
@@ -159,6 +161,7 @@ class OkHttpMacroidSocketClientTest {
         val connector = FakeWebSocketConnector()
         val client = newClient(connector, router = router)
         client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        connector.deliver(helloJson())
         connector.deliver(clipboardUpdateJson())
         waitUntil { client.lastError is TransportException.HandlerFailed }
         assertEquals(SocketSessionState.CONNECTED, client.sessionState)
@@ -246,6 +249,7 @@ class OkHttpMacroidSocketClientTest {
         val connector = FakeWebSocketConnector()
         val client = newClient(connector, router = router)
         client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        connector.deliver(helloJson())
         connector.deliver(clipboardUpdateJson())
         kotlinx.coroutines.delay(50)
         assertEquals(SocketSessionState.CONNECTED, client.sessionState)
@@ -305,10 +309,66 @@ class OkHttpMacroidSocketClientTest {
         return client
     }
 
+    @Test
+    fun clipboardBeforeHelloCloses4400() = runBlocking {
+        val connector = FakeWebSocketConnector()
+        val client = newClient(connector)
+        client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val socket = connector.sockets.single()
+        connector.deliver(clipboardUpdateJson())
+        waitUntil { socket.closeCode == MacroidCloseCodes.PROTOCOL_ERROR }
+        assertEquals(MacroidCloseCodes.PROTOCOL_ERROR, socket.closeCode)
+    }
+
+    @Test
+    fun mismatchedHelloDeviceIdCloses4401() = runBlocking {
+        val connector = FakeWebSocketConnector()
+        val client = newClient(connector)
+        client.bindExpectedPeer(PEER_DEVICE_ID)
+        client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val socket = connector.sockets.single()
+        connector.deliver(helloJson(deviceId = LOCAL_DEVICE_ID))
+        waitUntil { socket.closeCode == MacroidCloseCodes.UNAUTHORIZED }
+        assertEquals(MacroidCloseCodes.UNAUTHORIZED, socket.closeCode)
+    }
+
+    @Test
+    fun spoofedSourceDeviceIdAfterHelloCloses4401() = runBlocking {
+        val connector = FakeWebSocketConnector()
+        val client = newClient(connector)
+        client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val socket = connector.sockets.single()
+        connector.deliver(helloJson())
+        connector.deliver(pingJson(sourceDeviceId = LOCAL_DEVICE_ID))
+        waitUntil { socket.closeCode == MacroidCloseCodes.UNAUTHORIZED }
+        assertEquals(MacroidCloseCodes.UNAUTHORIZED, socket.closeCode)
+    }
+
+    @Test
+    fun deeplyNestedJsonCloses4400() = runBlocking {
+        val connector = FakeWebSocketConnector()
+        val client = newClient(connector)
+        client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val socket = connector.sockets.single()
+        val nested = "{\"a\":".repeat(40) + "1" + "}".repeat(40)
+        connector.deliver(nested)
+        waitUntil { socket.closeCode == MacroidCloseCodes.PROTOCOL_ERROR }
+        assertEquals(MacroidCloseCodes.PROTOCOL_ERROR, socket.closeCode)
+    }
+
+    private fun helloJson(deviceId: String = PEER_DEVICE_ID): String = """
+        {"version":1,"id":"550e8400-e29b-41d4-a716-446655440010","type":"device.hello",
+         "timestamp":"2026-12-19T13:00:00.000Z",
+         "sourceDeviceId":"$deviceId",
+         "payload":{"deviceId":"$deviceId","deviceName":"My Mac","platform":"macos",
+           "appVersion":"0.1.0","protocolVersion":1,
+           "capabilities":["clipboard.text"]}}
+    """.trimIndent().replace("\n", "")
+
     private fun clipboardUpdateJson(): String = """
         {"version":1,"id":"550e8400-e29b-41d4-a716-446655440020","type":"clipboard.update",
          "timestamp":"2026-12-19T13:00:01.000Z",
-         "sourceDeviceId":"$LOCAL_DEVICE_ID",
+         "sourceDeviceId":"$PEER_DEVICE_ID",
          "payload":{"mimeType":"text/plain","text":"hello",
            "sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
            "byteLength":5}}
@@ -332,10 +392,10 @@ class OkHttpMacroidSocketClientTest {
         return MacroidJson.format.encodeToString(Envelope.serializer(), envelope)
     }
 
-    private fun pingJson(): String = """
+    private fun pingJson(sourceDeviceId: String = PEER_DEVICE_ID): String = """
         {"version":1,"id":"550e8400-e29b-41d4-a716-446655440000","type":"ping",
          "timestamp":"2026-12-19T13:00:00.000Z",
-         "sourceDeviceId":"$PEER_DEVICE_ID",
+         "sourceDeviceId":"$sourceDeviceId",
          "payload":{"nonce":"33333333-3333-4333-8333-333333333333",
            "sentAt":"2026-12-19T13:00:00.000Z"}}
     """.trimIndent().replace("\n", "")

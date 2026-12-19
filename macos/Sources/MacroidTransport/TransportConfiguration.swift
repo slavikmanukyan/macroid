@@ -63,6 +63,7 @@ public struct TransportConfiguration: Sendable {
     public var maxHTTPHeaderBytes: Int
     public var maxHTTPBodyBytes: Int
     public var httpReadTimeout: TimeInterval
+    public var maxConcurrentConnections: Int
 
     public init(
         bindAddress: String,
@@ -79,7 +80,8 @@ public struct TransportConfiguration: Sendable {
         maxFrameBytes: Int = MacroidConstants.maxFrameBytes,
         maxHTTPHeaderBytes: Int = 16_384,
         maxHTTPBodyBytes: Int = 16_384,
-        httpReadTimeout: TimeInterval = 10
+        httpReadTimeout: TimeInterval = 10,
+        maxConcurrentConnections: Int = MacroidConstants.maxConcurrentConnections
     ) {
         self.bindAddress = bindAddress
         self.port = port
@@ -96,6 +98,7 @@ public struct TransportConfiguration: Sendable {
         self.maxHTTPHeaderBytes = maxHTTPHeaderBytes
         self.maxHTTPBodyBytes = maxHTTPBodyBytes
         self.httpReadTimeout = httpReadTimeout
+        self.maxConcurrentConnections = max(1, maxConcurrentConnections)
     }
 
     /// Production bind: Tailscale CGNAT or ULA only. Never `0.0.0.0`.

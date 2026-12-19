@@ -46,6 +46,11 @@ class FileDropEngineTest {
         assertNull(FileNameSanitizer.sanitize("..\\secret.txt"))
         assertNull(FileNameSanitizer.sanitize("foo/../../etc/passwd"))
         assertNull(FileNameSanitizer.sanitize("hello\u0007.txt"))
+        assertNull(FileNameSanitizer.sanitize("hello\u0000.txt"))
+        assertNull(FileNameSanitizer.sanitize("CON"))
+        assertNull(FileNameSanitizer.sanitize("nul.txt"))
+        assertNull(FileNameSanitizer.sanitize("COM1.log"))
+        assertNull(FileNameSanitizer.sanitize("LPT9"))
         assertNull(FileNameSanitizer.sanitize("."))
         assertNull(FileNameSanitizer.sanitize(".."))
         assertNull(FileNameSanitizer.sanitize(""))
@@ -279,6 +284,52 @@ class FileDropEngineTest {
         assertNull(receiver.inboundProgress)
         assertTrue(downloads.list().isNullOrEmpty())
         assertTrue(temp.list()?.none { it.endsWith(".part") } != false)
+    }
+
+    @Test
+    fun oversizedChunkIsRejected() {
+        val source = writeSource("hello.txt", "hello".toByteArray())
+        val offer = sender.beginSend(source)
+        receiver.handleOffer(offer, "My Mac")
+        sender.handleAccept(receiver.acceptPending())
+        val huge = ByteArray(dev.macroid.protocol.MAX_FILE_DROP_CHUNK_BYTES + 1) { 0x61 }
+        val chunk = dev.macroid.protocol.FileDropChunk.make(offer.transferId, 0, 0, huge)
+        try {
+            receiver.handleChunk(chunk)
+            throw AssertionError("expected invalid chunk")
+        } catch (error: FileDropException) {
+            assertEquals(FileDropError.INVALID_CHUNK, error.error)
+        }
+    }
+
+    @Test
+    fun symlinkPartFileIsRejected() {
+        val offer = FileDropOffer(
+            transferId = "11111111-1111-4111-8111-111111111101",
+            filename = "hello.txt",
+            byteLength = 5,
+            sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        )
+        receiver.handleOffer(offer, "My Mac")
+        val outside = File(root, "outside.txt").also { it.writeText("secret") }
+        val part = File(temp, "${offer.transferId}.part")
+        Files.createSymbolicLink(part.toPath(), outside.toPath())
+        try {
+            receiver.acceptPending()
+            throw AssertionError("expected symlink rejection")
+        } catch (error: FileDropException) {
+            assertEquals(FileDropError.IO_FAILURE, error.error)
+        }
+        assertEquals("secret", outside.readText())
+    }
+
+    @Test
+    fun staleTempFilesAreRemoved() {
+        val stale = File(temp, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.part")
+        stale.writeText("old")
+        stale.setLastModified(System.currentTimeMillis() - 90_000)
+        receiver.cleanupStaleTemps(maxAgeMs = 60_000)
+        assertFalse(stale.exists())
     }
 
     @Test

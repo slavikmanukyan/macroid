@@ -29,7 +29,8 @@ public enum MacroidJSON {
     }
 
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
-        try decoder().decode(type, from: data)
+        try JSONLimits.assertSafe(data)
+        return try decoder().decode(type, from: data)
     }
 
     public static func parseISO8601(_ string: String) -> Date? {
