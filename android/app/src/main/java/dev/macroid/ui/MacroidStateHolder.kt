@@ -104,6 +104,10 @@ class MacroidStateHolder(
         replace(_state.value.copy(autoSyncOnFocus = enabled))
     }
 
+    fun setSyncSensitive(enabled: Boolean) {
+        replace(_state.value.copy(syncSensitive = enabled))
+    }
+
     fun setConnection(status: ConnectionStatus) {
         replace(_state.value.copy(connection = status))
     }

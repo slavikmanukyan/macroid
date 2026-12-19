@@ -26,7 +26,11 @@ class ClipboardPushActivity : Activity() {
         if (!hasFocus || pushed) return
         pushed = true
         val clipboard = getSystemService(ClipboardManager::class.java)
-        val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+        val text = FocusedClipboardCapture.readFocusedText(
+            context = this,
+            clipboard = clipboard,
+            syncSensitive = MacroidRuntime.syncSensitive(),
+        )
         MacroidRuntime.onExplicitText(text, reasonFromIntent())
         val message = if (text.isNullOrEmpty()) {
             getString(R.string.push_clipboard_empty)

@@ -52,6 +52,8 @@
     <string name="pairing_error_unreachable">The Mac is unreachable. Check Tailscale, MagicDNS, and that Macroid is running on the Mac.</string>
     <string name="auto_sync_on_focus">Auto-sync on focus</string>
     <string name="auto_sync_on_focus_body">When Macroid is focused, send the clipboard if it changed. Unchanged content is not re-stamped.</string>
+    <string name="sync_sensitive">Sync sensitive clips</string>
+    <string name="sync_sensitive_body">Off by default. When off, Android 13+ clips marked sensitive are not read or pushed.</string>
     <string name="notification_settings">Foreground notification settings</string>
     <string name="paired_devices">Paired devices</string>
     <string name="unpair_device">Unpair and revoke</string>

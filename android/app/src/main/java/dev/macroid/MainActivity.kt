@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import dev.macroid.service.FocusedClipboardCapture
 import dev.macroid.service.MacroidRuntime
 import dev.macroid.ui.navigation.MacroidNavHost
 import dev.macroid.ui.theme.MacroidTheme
@@ -60,7 +61,11 @@ open class MainActivity : ComponentActivity() {
 
     private fun checkFocusedClipboard() {
         val clipboard = getSystemService(ClipboardManager::class.java)
-        val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+        val text = FocusedClipboardCapture.readFocusedText(
+            context = this,
+            clipboard = clipboard,
+            syncSensitive = MacroidRuntime.syncSensitive(),
+        )
         MacroidRuntime.onAppFocused(text)
     }
 

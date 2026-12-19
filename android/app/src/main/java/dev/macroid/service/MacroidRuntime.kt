@@ -44,6 +44,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
     private lateinit var orchestrator: SyncOrchestrator
+    private var tokenStore: TokenStore = InMemoryTokenStore()
 
     private val _uiState = MutableStateFlow(MacroidUiState())
     val uiState: StateFlow<MacroidUiState> = _uiState.asStateFlow()
@@ -63,6 +64,10 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (initialized) return
         appContext = context.applicationContext
         prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Drop any leftover plaintext token from earlier builds. Tokens live in TokenStore.
+        if (prefs.contains(KEY_TOKEN)) {
+            prefs.edit().remove(KEY_TOKEN).apply()
+        }
         val deviceId = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().also {
             prefs.edit().putString(KEY_DEVICE_ID, it).apply()
         }
@@ -207,6 +212,7 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     suspend fun unpair() {
         orchestrator.unpair()
+        tokenStore.clear()
         prefs.edit()
             .remove(KEY_HOST)
             .remove(KEY_PORT)
@@ -223,6 +229,14 @@ object MacroidRuntime : ClipboardPushTrigger {
     fun setAutoSyncOnFocus(enabled: Boolean) {
         stateHolder.setAutoSyncOnFocus(enabled)
         prefs.edit().putBoolean(KEY_AUTO_SYNC, enabled).apply()
+        publish()
+    }
+
+    fun syncSensitive(): Boolean = stateHolder.state.value.syncSensitive
+
+    fun setSyncSensitive(enabled: Boolean) {
+        stateHolder.setSyncSensitive(enabled)
+        prefs.edit().putBoolean(KEY_SYNC_SENSITIVE, enabled).apply()
         publish()
     }
 
@@ -305,8 +319,15 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     private fun restoreSession() {
+        val syncEnabled = prefs.getBoolean(KEY_SYNC_ENABLED, true)
+        val autoSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
+        val syncSensitive = prefs.getBoolean(KEY_SYNC_SENSITIVE, false)
+        stateHolder.setSyncEnabled(syncEnabled)
+        stateHolder.setAutoSyncOnFocus(autoSync)
+        stateHolder.setSyncSensitive(syncSensitive)
+
         val host = prefs.getString(KEY_HOST, null) ?: return
-        val token = prefs.getString(KEY_TOKEN, null) ?: return
+        val token = tokenStore.read() ?: return
         val port = prefs.getInt(KEY_PORT, DEFAULT_PORT)
         val tls = prefs.getBoolean(KEY_TLS, false)
         val peerId = prefs.getString(KEY_PEER_ID, "") ?: ""
@@ -320,8 +341,6 @@ object MacroidRuntime : ClipboardPushTrigger {
                 useTls = tls
             )
         )
-        val syncEnabled = prefs.getBoolean(KEY_SYNC_ENABLED, true)
-        val autoSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
         stateHolder.restore(
             host = host,
             peerName = peerName,
@@ -339,11 +358,12 @@ object MacroidRuntime : ClipboardPushTrigger {
         peerId: String,
         peerName: String
     ) {
+        tokenStore.write(token)
         prefs.edit()
             .putString(KEY_HOST, endpoint.host)
             .putInt(KEY_PORT, endpoint.port)
             .putBoolean(KEY_TLS, useTls)
-            .putString(KEY_TOKEN, token)
+            .remove(KEY_TOKEN)
             .putString(KEY_PEER_ID, peerId)
             .putString(KEY_PEER_NAME, peerName)
             .apply()
@@ -412,4 +432,5 @@ object MacroidRuntime : ClipboardPushTrigger {
     private const val KEY_PEER_NAME = "peer_name"
     private const val KEY_SYNC_ENABLED = "sync_enabled"
     private const val KEY_AUTO_SYNC = "auto_sync_on_focus"
+    private const val KEY_SYNC_SENSITIVE = "sync_sensitive"
 }

@@ -72,6 +72,7 @@ fun MacroidNavHost() {
                 state = state,
                 onBack = { navController.popBackStack() },
                 onAutoSyncChange = { MacroidRuntime.setAutoSyncOnFocus(it) },
+                onSyncSensitiveChange = { MacroidRuntime.setSyncSensitive(it) },
                 onUnpair = {
                     scope.launch { MacroidRuntime.unpair() }
                 }

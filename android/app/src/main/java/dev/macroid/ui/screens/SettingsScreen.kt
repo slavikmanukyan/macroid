@@ -35,6 +35,7 @@ fun SettingsScreen(
     state: MacroidUiState,
     onBack: () -> Unit,
     onAutoSyncChange: (Boolean) -> Unit,
+    onSyncSensitiveChange: (Boolean) -> Unit,
     onUnpair: () -> Unit
 ) {
     val context = LocalContext.current
@@ -70,6 +71,21 @@ fun SettingsScreen(
                     )
                 }
                 Switch(checked = state.autoSyncOnFocus, onCheckedChange = onAutoSyncChange)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.sync_sensitive), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.sync_sensitive_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.syncSensitive, onCheckedChange = onSyncSensitiveChange)
             }
             OutlinedButton(
                 onClick = {

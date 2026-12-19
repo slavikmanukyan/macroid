@@ -56,6 +56,14 @@ class MacroidStateHolderTest {
     }
 
     @Test
+    fun syncSensitiveDefaultsOffAndCanBeEnabled() {
+        val holder = MacroidStateHolder()
+        assertFalse(holder.state.value.syncSensitive)
+        holder.setSyncSensitive(true)
+        assertTrue(holder.state.value.syncSensitive)
+    }
+
+    @Test
     fun pairingFailureStatesAreDistinct() {
         val holder = MacroidStateHolder()
         holder.setPairingError(PairingError.EXPIRED_CODE)

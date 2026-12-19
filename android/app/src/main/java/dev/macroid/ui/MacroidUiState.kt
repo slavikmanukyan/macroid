@@ -37,6 +37,7 @@ data class MacroidUiState(
     val syncEnabled: Boolean = true,
     val paused: Boolean = false,
     val autoSyncOnFocus: Boolean = true,
+    val syncSensitive: Boolean = false,
     val tailscaleHint: String = "Keep Tailscale connected. Android cleartext ws:// needs a MagicDNS host such as my-mac.tailnet.ts.net.",
     val recentItems: List<SyncedClipboardItem> = emptyList(),
     val pairing: PairingFormState = PairingFormState(),
