@@ -102,6 +102,7 @@ final class AppModel {
         self.launchAtLogin = settings.launchAtLogin
         self.showMirroredNotifications = settings.showMirroredNotifications
         self.portDraft = String(settings.serverPort)
+        self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         self.notificationMirror.showBannersEnabled = settings.showMirroredNotifications
         self.notificationMirror.sendDismiss = { [weak self] key, peerId in
             await self?.sendNotificationDismiss(key, to: peerId)
@@ -109,7 +110,6 @@ final class AppModel {
         self.notificationMirror.sendAction = { [weak self] key, actionId, reply, peerId in
             await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply, to: peerId)
         }
-        self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         reloadPairedPeers()
         recomputeStatus()
     }

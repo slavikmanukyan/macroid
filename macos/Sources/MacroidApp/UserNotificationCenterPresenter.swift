@@ -38,7 +38,7 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
             intentIdentifiers: [],
             options: [.customDismissAction]
         )
-        let active = lockedCategories { $0.upsert(category) }
+        let active = withLock { categories.upsert(category) }
         center.setNotificationCategories(Set(active))
 
         let content = UNMutableNotificationContent()
@@ -59,10 +59,10 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
     }
 
     func dismiss(key: String) async {
-        lock.lock()
-        suppressedDismissals.insert(key)
-        let active = categories.remove(identifier: Self.categoryId(for: key))
-        lock.unlock()
+        let active = withLock { () -> [UNNotificationCategory] in
+            suppressedDismissals.insert(key)
+            return categories.remove(identifier: Self.categoryId(for: key))
+        }
         center.setNotificationCategories(Set(active))
         center.removeDeliveredNotifications(withIdentifiers: [key])
         center.removePendingNotificationRequests(withIdentifiers: [key])
@@ -95,22 +95,18 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
     }
 
     private func pruneCategory(for key: String) {
-        let active = lockedCategories { $0.remove(identifier: Self.categoryId(for: key)) }
+        let active = withLock { categories.remove(identifier: Self.categoryId(for: key)) }
         center.setNotificationCategories(Set(active))
     }
 
     private func consumeSuppressed(_ key: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return suppressedDismissals.remove(key) != nil
+        withLock { suppressedDismissals.remove(key) != nil }
     }
 
-    private func lockedCategories(
-        _ body: (inout ActiveNotificationCategorySet) -> [UNNotificationCategory]
-    ) -> [UNNotificationCategory] {
+    private func withLock<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        return body(&categories)
+        return body()
     }
 
     static func categoryId(for key: String) -> String {
