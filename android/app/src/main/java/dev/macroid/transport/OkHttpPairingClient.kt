@@ -120,7 +120,7 @@ class OkHttpPairingClient(
     }
 
     private fun handleResponse(response: Response, path: String, expectNoContent: Boolean): String {
-        val raw = response.body?.string().orEmpty()
+        val raw = readCappedBody(response)
         when (response.code) {
             200 -> return raw
             204 -> if (expectNoContent) return ""
@@ -150,10 +150,20 @@ class OkHttpPairingClient(
 
     private fun <T> decode(raw: String, serializer: kotlinx.serialization.KSerializer<T>): T {
         return try {
-            MacroidJson.format.decodeFromString(serializer, raw)
+            MacroidJson.decodeJson(raw, serializer)
         } catch (error: Exception) {
             throw TransportException.ProtocolError("response JSON was invalid")
         }
+    }
+
+    private fun readCappedBody(response: Response, maxBytes: Int = MAX_HTTP_RESPONSE_BYTES): String {
+        val body = response.body ?: return ""
+        val source = body.source()
+        source.request(maxBytes + 1L)
+        if (source.buffer.size > maxBytes) {
+            throw TransportException.ProtocolError("response body too large")
+        }
+        return source.readUtf8()
     }
 
     private fun mapIoFailure(error: Exception): TransportException {
@@ -173,5 +183,6 @@ class OkHttpPairingClient(
     companion object {
         private val JSON = "application/json; charset=utf-8".toMediaType()
         const val AUTHORIZATION = "Authorization"
+        const val MAX_HTTP_RESPONSE_BYTES = 65_536
     }
 }

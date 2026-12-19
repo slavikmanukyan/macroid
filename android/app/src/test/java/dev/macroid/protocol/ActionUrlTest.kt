@@ -18,6 +18,10 @@ class ActionUrlTest {
         assertFalse(ActionUrl.isAllowed("ssh://example.com"))
         assertFalse(ActionUrl.isAllowed("macroid://pair"))
         assertFalse(ActionUrl.isAllowed("ftp://example.com"))
+        assertFalse(ActionUrl.isAllowed("smb://example.com/share"))
+        assertFalse(ActionUrl.isAllowed("tel:+15555550100"))
+        assertFalse(ActionUrl.isAllowed("data:text/html,hi"))
+        assertFalse(ActionUrl.isAllowed("about:blank"))
     }
 
     @Test

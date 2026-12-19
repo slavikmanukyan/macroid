@@ -103,6 +103,14 @@ class OkHttpMacroidSocketClient(
     private var helloJob: Job? = null
     private var sessionWaiter: CompletableDeferred<Unit>? = null
     private val peerHelloReceived = AtomicBoolean(false)
+    private val authenticatedPeerId = AtomicReference<String?>(null)
+
+    @Volatile
+    var expectedPeerDeviceId: String? = null
+
+    override fun bindExpectedPeer(deviceId: String?) {
+        expectedPeerDeviceId = deviceId
+    }
 
     val sessionState: SocketSessionState get() = stateRef.get()
     val lastError: TransportException? get() = lastErrorRef.get()
@@ -192,6 +200,7 @@ class OkHttpMacroidSocketClient(
         val gen = generation.incrementAndGet()
         connected.set(false)
         peerHelloReceived.set(false)
+        authenticatedPeerId.set(null)
         socketRef.set(null)
         val request = buildUpgradeRequest(url, deviceToken)
         val listener = SessionListener(gen)
@@ -248,6 +257,9 @@ class OkHttpMacroidSocketClient(
             webSocket.close(MacroidCloseCodes.PROTOCOL_ERROR, "unsupported version")
             return
         }
+        if (!acceptAuthenticatedEnvelope(envelope, webSocket)) {
+            return
+        }
         lastHeardAtMs.set(nowMs())
         scope.launch {
             try {
@@ -259,6 +271,44 @@ class OkHttpMacroidSocketClient(
                 stateListener?.onState(stateRef.get(), handlerError)
             }
         }
+    }
+
+    /**
+     * PROTOCOL.md §3.3 / §5: first envelope MUST be `device.hello`, hello
+     * `deviceId` MUST match `sourceDeviceId` and the paired Mac, and later
+     * frames MUST keep that same `sourceDeviceId`.
+     */
+    private fun acceptAuthenticatedEnvelope(envelope: Envelope, webSocket: WebSocket): Boolean {
+        if (!peerHelloReceived.get()) {
+            if (envelope.type != MessageTypes.DEVICE_HELLO) {
+                webSocket.close(MacroidCloseCodes.PROTOCOL_ERROR, "hello required")
+                return false
+            }
+            val hello = try {
+                MacroidJson.decodePayload<DeviceHello>(envelope.payload)
+            } catch (_: Exception) {
+                webSocket.close(MacroidCloseCodes.PROTOCOL_ERROR, "invalid hello")
+                return false
+            }
+            if (hello.deviceId != envelope.sourceDeviceId) {
+                webSocket.close(MacroidCloseCodes.UNAUTHORIZED, "hello device mismatch")
+                return false
+            }
+            val expected = expectedPeerDeviceId
+            if (expected != null && hello.deviceId != expected) {
+                webSocket.close(MacroidCloseCodes.UNAUTHORIZED, "unpaired peer")
+                return false
+            }
+            authenticatedPeerId.set(hello.deviceId)
+            peerHelloReceived.set(true)
+            return true
+        }
+        val peerId = authenticatedPeerId.get()
+        if (peerId == null || envelope.sourceDeviceId != peerId) {
+            webSocket.close(MacroidCloseCodes.UNAUTHORIZED, "source device mismatch")
+            return false
+        }
+        return true
     }
 
     private fun onSocketBinary(gen: Int, webSocket: WebSocket) {
@@ -343,7 +393,6 @@ class OkHttpMacroidSocketClient(
             }
             MessageTypes.PONG -> router.dispatch(envelope)
             MessageTypes.DEVICE_HELLO -> {
-                peerHelloReceived.set(true)
                 router.dispatch(envelope)
             }
             else -> router.dispatch(envelope)

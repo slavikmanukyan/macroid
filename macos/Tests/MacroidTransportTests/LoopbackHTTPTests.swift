@@ -162,4 +162,23 @@ final class LoopbackHTTPTests: XCTestCase {
         XCTAssertTrue(closed)
         client.cancel()
     }
+
+    func testConcurrentConnectionLimitReturns503() async throws {
+        server = try TestSupport.makeServer(httpReadTimeout: 5, maxConcurrentConnections: 1)
+        try await server.start()
+
+        let holder = RawLoopbackClient(port: server.boundPort)
+        try await holder.start()
+        try await holder.sendHTTP("GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let (status, body) = try await TestSupport.http(
+            port: server.boundPort,
+            method: "GET",
+            path: MacroidConstants.healthPath
+        )
+        XCTAssertEqual(status, 503)
+        XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("too_many_connections"))
+        holder.cancel()
+    }
 }

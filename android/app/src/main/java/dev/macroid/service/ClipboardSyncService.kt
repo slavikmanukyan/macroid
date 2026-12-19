@@ -137,7 +137,7 @@ class ClipboardSyncService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(MacroidRuntime.notificationStatusText())
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_macroid)
             .setOngoing(true)
             .setContentIntent(openApp)
             .setOnlyAlertOnce(true)
