@@ -1,8 +1,6 @@
 package dev.macroid.service
 
 import dev.macroid.clipboard.ClipboardPushReason
-import dev.macroid.clipboard.ClipboardWriting
-import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardSnapshot
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.Envelope
@@ -14,6 +12,7 @@ import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.MacroidSocketClient
 import dev.macroid.transport.PairingClient
 import dev.macroid.transport.PeerEndpoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,15 +40,13 @@ data class PairedSession(
 )
 
 /**
- * Pairs, holds the WebSocket, writes inbound clipboard snapshots, and sends
- * outbound pushes. Talks to transport only through [PairingClient] and
- * [MacroidSocketClient].
+ * Pairs, holds the WebSocket, and sends outbound clipboard pushes.
+ * Inbound writes are owned by [dev.macroid.clipboard.ClipboardEngine.applyInbound].
+ * Talks to transport only through [PairingClient] and [MacroidSocketClient].
  */
 class SyncOrchestrator(
     private val pairingClient: PairingClient,
     private val socketClient: MacroidSocketClient,
-    private val clipboardWriter: ClipboardWriting,
-    private val coordinator: ClipboardPushCoordinator,
     private val localDeviceId: String,
     private val localDeviceName: String = "Android",
     private val appVersion: String = "0.1.0",
@@ -74,7 +71,8 @@ class SyncOrchestrator(
     ): PairingResponse {
         val reachable = try {
             pairingClient.health(endpoint)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             false
         }
         if (!reachable) {
@@ -124,7 +122,8 @@ class SyncOrchestrator(
         try {
             socketClient.connect(current.endpoint, current.token)
             _status.value = ConnectionStatus.CONNECTED
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             _status.value = ConnectionStatus.UNREACHABLE
         }
     }
@@ -132,7 +131,8 @@ class SyncOrchestrator(
     suspend fun disconnect() {
         try {
             socketClient.disconnect()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Best-effort close.
         }
         if (session == null) {
@@ -168,7 +168,8 @@ class SyncOrchestrator(
         if (current != null) {
             try {
                 pairingClient.unpair(current.endpoint, current.token)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 // Local unpair still proceeds if the host is unreachable.
             }
         }
@@ -178,7 +179,13 @@ class SyncOrchestrator(
         _status.value = ConnectionStatus.UNPAIRED
     }
 
-    suspend fun push(snapshot: ClipboardSnapshot, reason: ClipboardPushReason): Boolean {
+    suspend fun push(
+        snapshot: ClipboardSnapshot,
+        reason: ClipboardPushReason,
+        timestamp: String? = null,
+        sensitive: Boolean? = null,
+        originApp: String? = null,
+    ): Boolean {
         if (session == null) return false
         if (!syncEnabled || paused) return false
         if (_status.value != ConnectionStatus.CONNECTED) {
@@ -189,35 +196,24 @@ class SyncOrchestrator(
             mimeType = "text/plain",
             text = snapshot.text,
             sha256 = snapshot.sha256,
-            byteLength = snapshot.byteLength
+            byteLength = snapshot.byteLength,
+            originApp = originApp,
+            sensitive = sensitive,
         )
         val envelope = Envelope(
             id = UUID.randomUUID().toString(),
             type = MessageTypes.CLIPBOARD_UPDATE,
-            timestamp = clockIso(),
+            timestamp = timestamp ?: clockIso(),
             sourceDeviceId = localDeviceId,
             payload = MacroidJson.format.encodeToJsonElement(ClipboardUpdate.serializer(), payload).jsonObject
         )
         return try {
             socketClient.send(envelope)
             true
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             _status.value = ConnectionStatus.UNREACHABLE
             false
-        }
-    }
-
-    fun applyInbound(snapshot: ClipboardSnapshot) {
-        coordinator.noteRemoteApply(snapshot)
-        clipboardWriter.write(snapshot)
-    }
-
-    suspend fun onEnvelope(envelope: Envelope) {
-        // Clipboard writes are owned by ClipboardEngine.applyInbound. This
-        // method must not call clipboardWriter.write, or rejected updates
-        // would land on the system clipboard.
-        if (envelope.type != MessageTypes.CLIPBOARD_UPDATE) {
-            return
         }
     }
 }

@@ -365,6 +365,25 @@ class ClipboardEngineTest {
             update = update,
         )
         assertEquals(ClipboardEngine.STATUS_APPLIED, applied.status)
+        assertTrue(clipboard.sensitive)
+    }
+
+    @Test
+    fun sensitiveLocalPushIsEmittedWhenOptedInAndKeepsLwwStamp() {
+        engine.syncSensitive = true
+        clipboard.itemCount = 1
+        clipboard.text = "secret"
+        clipboard.sensitive = true
+        engine.requestPush(ClipboardPushReason.APP_FOCUS)
+        assertEquals(1, outbound.size)
+        assertEquals(true, outbound.single().update.sensitive)
+        assertEquals(engine.currentStamp, outbound.single().stamp)
+        assertEquals(engine.currentStamp, engine.lastOutbound!!.stamp)
+        assertEquals(engine.currentStamp!!.timestamp, engine.lastOutbound!!.stamp.timestamp)
+
+        val reply = engine.snapshotForRequest()
+        assertEquals(true, reply!!.update.sensitive)
+        assertEquals(engine.currentStamp!!.timestamp, reply.stamp.timestamp)
     }
 
     @Test

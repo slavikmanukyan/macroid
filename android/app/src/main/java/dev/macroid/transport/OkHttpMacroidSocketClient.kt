@@ -8,6 +8,7 @@ import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.MessageRouter
 import dev.macroid.protocol.MessageTypes
 import dev.macroid.protocol.PROTOCOL_VERSION
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -247,10 +248,11 @@ class OkHttpMacroidSocketClient(
         scope.launch {
             try {
                 handleEnvelope(envelope)
-            } catch (_: Exception) {
-                val error = TransportException.HandlerFailed()
-                lastErrorRef.set(error)
-                stateListener?.onState(stateRef.get(), error)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                val handlerError = TransportException.HandlerFailed()
+                lastErrorRef.set(handlerError)
+                stateListener?.onState(stateRef.get(), handlerError)
             }
         }
     }

@@ -1,10 +1,10 @@
 package dev.macroid.service
 
 import dev.macroid.clipboard.ClipboardPushReason
-import dev.macroid.clipboard.ClipboardWriting
 import dev.macroid.protocol.ClipboardDigest
-import dev.macroid.protocol.ClipboardSnapshot
+import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.Envelope
+import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.PairingRequest
 import dev.macroid.protocol.PairingResponse
 import dev.macroid.transport.DeviceToken
@@ -23,24 +23,47 @@ class SyncOrchestratorTest {
     fun pairConnectsAndPushSendsClipboardUpdate() = runBlocking {
         val pairing = FakePairingClient(healthy = true)
         val socket = FakeSocketClient()
-        val writer = RecordingWriter()
-        val orchestrator = orchestrator(pairing, socket, writer)
+        val orchestrator = orchestrator(pairing, socket)
 
         orchestrator.pair(PeerEndpoint("my-mac.tailnet.ts.net"), "482917", useTls = false)
         assertEquals(ConnectionStatus.CONNECTED, orchestrator.status.value)
 
         val snapshot = ClipboardDigest.snapshot("hello")
-        assertTrue(orchestrator.push(snapshot, ClipboardPushReason.QUICK_SETTINGS_TILE))
+        assertTrue(
+            orchestrator.push(
+                snapshot,
+                ClipboardPushReason.QUICK_SETTINGS_TILE,
+                timestamp = "2026-12-19T13:00:00.000Z",
+            )
+        )
         assertEquals(1, socket.sent.size)
         assertEquals("clipboard.update", socket.sent.single().type)
+        assertEquals("2026-12-19T13:00:00.000Z", socket.sent.single().timestamp)
+    }
+
+    @Test
+    fun pushPreservesSensitiveFlagWhenProvided() = runBlocking {
+        val socket = FakeSocketClient()
+        val orchestrator = orchestrator(FakePairingClient(healthy = true), socket)
+        orchestrator.pair(PeerEndpoint("my-mac.tailnet.ts.net"), "482917", useTls = false)
+        val snapshot = ClipboardDigest.snapshot("secret")
+        assertTrue(
+            orchestrator.push(
+                snapshot,
+                ClipboardPushReason.APP_FOCUS,
+                timestamp = "2026-12-19T13:00:00.000Z",
+                sensitive = true,
+            )
+        )
+        val update = MacroidJson.decodePayload<ClipboardUpdate>(socket.sent.single().payload)
+        assertEquals(true, update.sensitive)
     }
 
     @Test
     fun unreachableHealthMarksUnreachable() = runBlocking {
         val orchestrator = orchestrator(
             FakePairingClient(healthy = false),
-            FakeSocketClient(),
-            RecordingWriter()
+            FakeSocketClient()
         )
         val error = runCatching {
             orchestrator.pair(PeerEndpoint("my-mac.tailnet.ts.net"), "482917", useTls = false)
@@ -52,7 +75,7 @@ class SyncOrchestratorTest {
     @Test
     fun pauseDisconnectsAndResumeReconnects() = runBlocking {
         val socket = FakeSocketClient()
-        val orchestrator = orchestrator(FakePairingClient(healthy = true), socket, RecordingWriter())
+        val orchestrator = orchestrator(FakePairingClient(healthy = true), socket)
         orchestrator.pair(PeerEndpoint("my-mac.tailnet.ts.net"), "482917", useTls = false)
         orchestrator.setPaused(true)
         assertEquals(ConnectionStatus.PAUSED, orchestrator.status.value)
@@ -62,32 +85,12 @@ class SyncOrchestratorTest {
         assertEquals(ConnectionStatus.CONNECTED, orchestrator.status.value)
     }
 
-    @Test
-    fun inboundSnapshotWritesClipboard() {
-        val writer = RecordingWriter()
-        val coordinator = ClipboardPushCoordinator()
-        val orchestrator = SyncOrchestrator(
-            pairingClient = FakePairingClient(healthy = true),
-            socketClient = FakeSocketClient(),
-            clipboardWriter = writer,
-            coordinator = coordinator,
-            localDeviceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-        )
-        val snapshot = ClipboardDigest.snapshot("from-mac")
-        orchestrator.applyInbound(snapshot)
-        assertEquals("from-mac", writer.last?.text)
-        assertEquals(snapshot.sha256, coordinator.remoteAppliedHash)
-    }
-
     private fun orchestrator(
         pairing: PairingClient,
-        socket: MacroidSocketClient,
-        writer: ClipboardWriting
+        socket: MacroidSocketClient
     ) = SyncOrchestrator(
         pairingClient = pairing,
         socketClient = socket,
-        clipboardWriter = writer,
-        coordinator = ClipboardPushCoordinator(),
         localDeviceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     )
 }
@@ -123,12 +126,5 @@ private class FakeSocketClient : MacroidSocketClient {
 
     override suspend fun disconnect() {
         disconnected = true
-    }
-}
-
-private class RecordingWriter : ClipboardWriting {
-    var last: ClipboardSnapshot? = null
-    override fun write(snapshot: ClipboardSnapshot) {
-        last = snapshot
     }
 }

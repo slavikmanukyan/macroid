@@ -118,7 +118,7 @@ class ClipboardEngine(
         val live = runCatching { clipboard.read() }.getOrNull()
         if (reason != ClipboardPushReason.SHARE_SHEET) {
             if (live != null && live.itemCount <= 0) return false
-            if (live != null && live.sensitive) return false
+            if (live != null && live.sensitive && !syncSensitive) return false
         }
         emitLocalText(
             text = text,
@@ -188,7 +188,11 @@ class ClipboardEngine(
                 ClipboardAck(messageId = messageId, status = STATUS_DUPLICATE)
             ClipboardLwwDecision.STALE -> rejected(REASON_STALE)
             ClipboardLwwDecision.APPLY -> {
-                if (!writeVerified(ClipboardSnapshot(update.text, update.sha256, update.byteLength))) {
+                if (!writeVerified(
+                        ClipboardSnapshot(update.text, update.sha256, update.byteLength),
+                        sensitive = update.sensitive == true,
+                    )
+                ) {
                     rejected(REASON_HASH_MISMATCH)
                 } else {
                     currentStamp = incoming
@@ -205,7 +209,8 @@ class ClipboardEngine(
     @Synchronized
     fun snapshotForRequest(): ClipboardOutbound? {
         val state = clipboard.read()
-        if (!state.hasPrimaryItem || state.sensitive) return null
+        if (!state.hasPrimaryItem) return null
+        if (state.sensitive && !syncSensitive) return null
         val text = state.text ?: return null
         val snapshot = ClipboardDigest.snapshot(text)
         if (snapshot.byteLength > maxClipboardBytes) return null
@@ -220,6 +225,7 @@ class ClipboardEngine(
             sha256 = snapshot.sha256,
             byteLength = snapshot.byteLength,
             originApp = state.originPackage,
+            sensitive = if (state.sensitive) true else null,
         )
         return ClipboardOutbound(update, stamp, ClipboardPushReason.APP_FOCUS)
     }
@@ -227,12 +233,12 @@ class ClipboardEngine(
     private fun evaluateLocalPush(reason: ClipboardPushReason) {
         val state = clipboard.read()
         if (state.itemCount <= 0) return
-        if (state.sensitive) return
+        if (state.sensitive && !syncSensitive) return
         val text = state.text ?: return
         emitLocalText(
             text = text,
             reason = reason,
-            sensitive = false,
+            sensitive = state.sensitive,
             originPackage = state.originPackage,
         )
     }
@@ -281,14 +287,14 @@ class ClipboardEngine(
         onOutbound?.invoke(outbound)
     }
 
-    private fun writeVerified(snapshot: ClipboardSnapshot): Boolean {
+    private fun writeVerified(snapshot: ClipboardSnapshot, sensitive: Boolean = false): Boolean {
         val expected = ClipboardDigest.snapshot(snapshot.text)
         if (expected.sha256 != snapshot.sha256) return false
         if (expected.byteLength != snapshot.byteLength) return false
         if (snapshot.byteLength > maxClipboardBytes) return false
         loopGuard.noteRemoteApply(snapshot)
         lastObservedHash = snapshot.sha256
-        clipboard.writeText(snapshot.text)
+        clipboard.writeText(snapshot.text, sensitive = sensitive)
         return true
     }
 

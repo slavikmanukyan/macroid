@@ -70,16 +70,50 @@ class SharedPreferencesStringStore(
 class PersistentPeerStore(
     private val store: StringStore
 ) : PeerStore {
+    private val lock = Any()
+
     override fun save(peer: PairedPeer) {
-        val normalized = normalize(peer)
-        val peers = all().filterNot { it.id == normalized.id } + normalized
-        writePeers(peers)
-        if (selected() == null) {
-            store.put(KEY_SELECTED, normalized.id)
+        synchronized(lock) {
+            val normalized = normalize(peer)
+            val peers = allUnlocked().filterNot { it.id == normalized.id } + normalized
+            writePeers(peers)
+            if (selectedUnlocked() == null) {
+                store.put(KEY_SELECTED, normalized.id)
+            }
         }
     }
 
-    override fun all(): List<PairedPeer> {
+    override fun all(): List<PairedPeer> = synchronized(lock) { allUnlocked() }
+
+    override fun get(id: String): PairedPeer? = synchronized(lock) {
+        allUnlocked().firstOrNull { it.id == id }
+    }
+
+    override fun select(id: String): Boolean = synchronized(lock) {
+        if (allUnlocked().none { it.id == id }) return false
+        store.put(KEY_SELECTED, id)
+        true
+    }
+
+    override fun selected(): PairedPeer? = synchronized(lock) { selectedUnlocked() }
+
+    override fun remove(id: String) {
+        synchronized(lock) {
+            writePeers(allUnlocked().filterNot { it.id == id })
+            if (store.get(KEY_SELECTED) == id) {
+                val next = allUnlocked().firstOrNull()?.id
+                store.put(KEY_SELECTED, next)
+            }
+        }
+    }
+
+    override fun clearSelection() {
+        synchronized(lock) {
+            store.put(KEY_SELECTED, null)
+        }
+    }
+
+    private fun allUnlocked(): List<PairedPeer> {
         val raw = store.get(KEY_PEERS) ?: return emptyList()
         return try {
             MacroidJson.format.decodeFromString(ListSerializer(PairedPeer.serializer()), raw)
@@ -89,29 +123,10 @@ class PersistentPeerStore(
         }
     }
 
-    override fun get(id: String): PairedPeer? = all().firstOrNull { it.id == id }
-
-    override fun select(id: String): Boolean {
-        if (get(id) == null) return false
-        store.put(KEY_SELECTED, id)
-        return true
-    }
-
-    override fun selected(): PairedPeer? {
-        val id = store.get(KEY_SELECTED) ?: return all().firstOrNull()
-        return get(id) ?: all().firstOrNull()
-    }
-
-    override fun remove(id: String) {
-        writePeers(all().filterNot { it.id == id })
-        if (store.get(KEY_SELECTED) == id) {
-            val next = all().firstOrNull()?.id
-            store.put(KEY_SELECTED, next)
-        }
-    }
-
-    override fun clearSelection() {
-        store.put(KEY_SELECTED, null)
+    private fun selectedUnlocked(): PairedPeer? {
+        val peers = allUnlocked()
+        val id = store.get(KEY_SELECTED) ?: return peers.firstOrNull()
+        return peers.firstOrNull { it.id == id } ?: peers.firstOrNull()
     }
 
     private fun writePeers(peers: List<PairedPeer>) {

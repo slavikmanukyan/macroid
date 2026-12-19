@@ -3,22 +3,23 @@ package dev.macroid.service
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import dev.macroid.BuildConfig
 import dev.macroid.clipboard.AndroidClipboardAccess
 import dev.macroid.clipboard.ClipboardEngine
 import dev.macroid.clipboard.ClipboardMessageHandler
+import dev.macroid.clipboard.ClipboardOutbound
 import dev.macroid.clipboard.ClipboardPushBus
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
 import dev.macroid.discovery.MacroidQrParser
 import dev.macroid.discovery.TailscaleInterfaces
+import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardSnapshot
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
-import dev.macroid.protocol.Envelope
-import dev.macroid.protocol.MessageHandling
-import dev.macroid.protocol.MessageTypes
+import dev.macroid.protocol.DeviceHello
 import dev.macroid.transport.DeviceToken
-import dev.macroid.transport.InMemoryTokenStore
+import dev.macroid.transport.EncryptedTokenStore
 import dev.macroid.transport.MacroidTransport
 import dev.macroid.transport.PeerEndpoint
 import dev.macroid.transport.TokenStore
@@ -27,6 +28,7 @@ import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
 import dev.macroid.ui.PairingFormState
 import dev.macroid.ui.SyncedClipboardItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +54,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var tokenStore: TokenStore
     private lateinit var clipboardEngine: ClipboardEngine
     private lateinit var transport: MacroidTransport
+    private lateinit var localDeviceId: String
 
     private val _uiState = MutableStateFlow(MacroidUiState())
     val uiState: StateFlow<MacroidUiState> = _uiState.asStateFlow()
@@ -78,10 +81,12 @@ object MacroidRuntime : ClipboardPushTrigger {
         val deviceId = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().also {
             prefs.edit().putString(KEY_DEVICE_ID, it).apply()
         }
-        tokenStore = InMemoryTokenStore()
+        localDeviceId = deviceId
+        tokenStore = EncryptedTokenStore.create(appContext)
         transport = MacroidTransport.create(
             tokenStore = tokenStore,
-            localDeviceId = deviceId
+            localDeviceId = deviceId,
+            helloFactory = { localHello() }
         )
         clipboardEngine = ClipboardEngine(
             clipboard = AndroidClipboardAccess(appContext),
@@ -96,31 +101,18 @@ object MacroidRuntime : ClipboardPushTrigger {
         val clipboardHandler = ClipboardMessageHandler(
             engine = clipboardEngine,
             localDeviceId = deviceId,
-            send = { envelope -> transport.socket.send(envelope) }
-        )
-        val inboundSync = InboundClipboardSync(
-            engine = clipboardEngine,
-            coordinator = coordinator,
-            localDeviceId = deviceId,
             send = { envelope -> transport.socket.send(envelope) },
-            onApplied = { update -> recordInboundRecent(update) }
-        )
-        transport.session.register(object : MessageHandling {
-            override val namespace: String = ClipboardMessageHandler.NAMESPACE
-            override suspend fun handle(envelope: Envelope) {
-                if (envelope.type == MessageTypes.CLIPBOARD_UPDATE) {
-                    inboundSync.handle(envelope)
-                } else {
-                    clipboardHandler.handle(envelope)
-                }
+            onApplied = { update ->
+                coordinator.noteRemoteApply(ClipboardDigest.snapshot(update.text))
+                recordInboundRecent(update)
             }
-        })
+        )
+        transport.session.register(clipboardHandler)
         orchestrator = SyncOrchestrator(
             pairingClient = MacroidClientRegistry.pairing(),
             socketClient = MacroidClientRegistry.socket(),
-            clipboardWriter = clipboardEngine,
-            coordinator = coordinator,
-            localDeviceId = deviceId
+            localDeviceId = deviceId,
+            appVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug")
         )
         ClipboardPushBus.listener = { snapshot, reason ->
             scope.launch { handleSnapshot(snapshot, reason) }
@@ -154,22 +146,22 @@ object MacroidRuntime : ClipboardPushTrigger {
         appContext.startForegroundService(intent)
     }
 
-    fun onAppFocused(text: String?) {
+    fun onAppFocused(text: String?, sensitive: Boolean = false) {
         if (!initialized) return
         scope.launch {
             val auto = stateHolder.state.value.autoSyncOnFocus
             when (val decision = coordinator.evaluateFocus(text, auto)) {
-                is PushDecision.Send -> send(decision)
+                is PushDecision.Send -> send(decision, sensitive)
                 is PushDecision.Skip -> Unit
             }
         }
     }
 
-    fun onExplicitText(text: String?, reason: ClipboardPushReason) {
+    fun onExplicitText(text: String?, reason: ClipboardPushReason, sensitive: Boolean = false) {
         if (!initialized) return
         scope.launch {
             when (val decision = coordinator.evaluateExplicit(text, reason)) {
-                is PushDecision.Send -> send(decision)
+                is PushDecision.Send -> send(decision, sensitive)
                 is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
             }
         }
@@ -182,7 +174,7 @@ object MacroidRuntime : ClipboardPushTrigger {
             coordinator.evaluateExplicit(snapshot.text, reason)
         }
         when (decision) {
-            is PushDecision.Send -> send(decision)
+            is PushDecision.Send -> send(decision, sensitive = clipboardEngine.lastOutbound?.update?.sensitive == true)
             is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
         }
     }
@@ -207,6 +199,8 @@ object MacroidRuntime : ClipboardPushTrigger {
                 status = orchestrator.status.value
             )
             startSyncService()
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             stateHolder.setPairingError(mapPairingFailure(error))
             orchestrator.disconnect()
@@ -299,12 +293,6 @@ object MacroidRuntime : ClipboardPushTrigger {
         publish()
     }
 
-    suspend fun onEnvelope(envelope: Envelope) {
-        // Inbound clipboard writes go through ClipboardEngine.applyInbound only.
-        if (envelope.type != MessageTypes.CLIPBOARD_UPDATE) return
-        publish()
-    }
-
     private fun recordInboundRecent(update: ClipboardUpdate) {
         stateHolder.addRecent(
             SyncedClipboardItem(
@@ -337,7 +325,15 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
     }
 
-    private suspend fun send(decision: PushDecision.Send) {
+    private fun localHello(): DeviceHello = DeviceHello(
+        deviceId = localDeviceId,
+        deviceName = "Android",
+        platform = "android",
+        appVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug"),
+        capabilities = DeviceHello.V1_CAPABILITIES
+    )
+
+    private suspend fun send(decision: PushDecision.Send, sensitive: Boolean) {
         if (orchestrator.session == null) {
             publish(feedback = "Pair with a Mac before pushing")
             return
@@ -350,7 +346,14 @@ object MacroidRuntime : ClipboardPushTrigger {
             publish(feedback = "Sync is paused")
             return
         }
-        val sent = orchestrator.push(decision.snapshot, decision.reason)
+        val outbound = stampOutbound(decision, sensitive)
+        val sent = orchestrator.push(
+            snapshot = decision.snapshot,
+            reason = decision.reason,
+            timestamp = outbound?.stamp?.timestamp,
+            sensitive = outbound?.update?.sensitive,
+            originApp = outbound?.update?.originApp,
+        )
         if (sent) {
             stateHolder.addRecent(
                 SyncedClipboardItem(
@@ -363,6 +366,26 @@ object MacroidRuntime : ClipboardPushTrigger {
         } else {
             publish(feedback = "Could not reach the paired Mac")
         }
+    }
+
+    /**
+     * Mint or reuse the engine LWW stamp so the wire timestamp matches
+     * [ClipboardEngine.lastOutbound] / [ClipboardEngine.currentStamp].
+     */
+    private fun stampOutbound(decision: PushDecision.Send, sensitive: Boolean): ClipboardOutbound? {
+        val existing = clipboardEngine.lastOutbound
+        if (existing != null &&
+            existing.update.sha256 == decision.snapshot.sha256 &&
+            clipboardEngine.currentStamp?.timestamp == existing.stamp.timestamp
+        ) {
+            return existing
+        }
+        clipboardEngine.tryAcceptCapturedText(
+            text = decision.snapshot.text,
+            reason = decision.reason,
+            sensitive = sensitive,
+        )
+        return clipboardEngine.lastOutbound?.takeIf { it.update.sha256 == decision.snapshot.sha256 }
     }
 
     private fun restoreSession() {

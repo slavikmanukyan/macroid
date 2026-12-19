@@ -39,7 +39,7 @@ class MacroidTransport(
                 connector = OkHttpWebSocketConnector(OkHttpClients.harden(webSocketClient)),
                 cleartext = cleartext
             )
-            val session = MacroidSession(client = socket, router = router)
+            val session = MacroidSession(client = socket, router = router, helloFactory = helloFactory)
             return MacroidTransport(
                 pairing = pairing,
                 socket = socket,

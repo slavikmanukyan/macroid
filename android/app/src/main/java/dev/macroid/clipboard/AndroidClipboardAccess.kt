@@ -5,6 +5,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.os.PersistableBundle
 
 /**
  * Real [ClipboardAccess] backed by [ClipboardManager]. Clipboard reads guard
@@ -33,8 +34,15 @@ class AndroidClipboardAccess(
         )
     }
 
-    override fun writeText(text: String) {
-        clipboard.setPrimaryClip(ClipData.newPlainText(CLIP_LABEL, text))
+    override fun writeText(text: String, sensitive: Boolean) {
+        val clip = ClipData.newPlainText(CLIP_LABEL, text)
+        if (sensitive && sdkInt >= SensitiveClipDetector.MIN_API) {
+            val extras = PersistableBundle()
+            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            extras.putBoolean(SensitiveClipDetector.EXTRA_IS_SENSITIVE, true)
+            clip.description.extras = extras
+        }
+        clipboard.setPrimaryClip(clip)
     }
 
     override fun addChangeListener(listener: () -> Unit) {
