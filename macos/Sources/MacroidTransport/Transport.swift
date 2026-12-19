@@ -60,6 +60,13 @@ public protocol PairingService: Sendable {
     func beginPairing() async throws -> PairingQR
     func completePairing(_ request: PairingRequest) async throws -> PairingResponse
     func revoke(token: DeviceToken) async throws
+    func invalidateActivePairing() async
+    func pairedDevices() async -> [PairedDevice]
+}
+
+extension PairingService {
+    public func invalidateActivePairing() async {}
+    public func pairedDevices() async -> [PairedDevice] { [] }
 }
 
 /// Host HTTP + WebSocket server bound to the Tailscale interface.

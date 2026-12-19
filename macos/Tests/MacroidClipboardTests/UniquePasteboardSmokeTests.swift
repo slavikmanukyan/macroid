@@ -49,5 +49,42 @@ final class UniquePasteboardSmokeTests: XCTestCase {
         // Unique pasteboards are distinct objects from `.general`.
         XCTAssertNotEqual(pasteboard.name, NSPasteboard.general.name)
     }
+
+    func testApplyInboundDoesNotEchoOnRealPasteboardPoll() {
+        let controller = PasteboardController(
+            pasteboard: pasteboard,
+            localDeviceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            remoteDeviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        )
+        let emitted = TextBox()
+        controller.onLocalChange = { emitted.append($0.text) }
+
+        let inbound = InboundClipboard(
+            update: try! ClipboardUpdate.utf8Text("from-phone"),
+            timestamp: Date(),
+            sourceDeviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        )
+        XCTAssertEqual(controller.applyInbound(inbound), .applied)
+        controller.poll()
+        XCTAssertTrue(emitted.values.isEmpty, "NSPasteboard echo of applyInbound must be suppressed")
+        XCTAssertEqual(pasteboard.string(forType: .string), "from-phone")
+    }
+}
+
+private final class TextBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+
+    var values: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func append(_ text: String) {
+        lock.lock()
+        storage.append(text)
+        lock.unlock()
+    }
 }
 #endif

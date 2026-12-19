@@ -7,7 +7,6 @@ import MacroidTransport
 import Observation
 
 /// Coordinates discovery, clipboard watching, pairing UI, and persisted peers.
-/// Transport and discovery stay behind the public protocols stubbed on `main`.
 @MainActor
 @Observable
 final class AppModel {
@@ -32,18 +31,25 @@ final class AppModel {
 
     private let discovery: any TailscaleDiscovering
     private let clipboard: (any ClipboardSyncing)?
-    private let pairing: (any PairingService)?
-    private let server: (any TailscaleBoundServer)?
+    private var pairing: (any PairingService)?
+    private var server: (any TailscaleBoundServer)?
+    private var sender: (any SessionSending)?
     private let tokenStore: any TokenStoring
+    private let hostTokenStore: (any TokenStore)?
     private let metadataStore: any PeerMetadataStoring
     private let settingsStore: any SettingsStoring
     private let launchAtLoginController: any LaunchAtLoginControlling
     private let pasteboardReader: any PasteboardReading
+    private let hostBuilder: (any HostBuilding)?
 
     private var historyStore = ClipboardHistory()
     private var started = false
     private var refreshTask: Task<Void, Never>?
     private var pairingExpiryTask: Task<Void, Never>?
+    private var sessionEventTask: Task<Void, Never>?
+    private var liveHost: MacroidServer?
+    private var boundHostAddress: String?
+    private var advertisedHostName: String?
 
     init(
         discovery: any TailscaleDiscovering,
@@ -55,19 +61,26 @@ final class AppModel {
         settingsStore: any SettingsStoring,
         launchAtLogin: any LaunchAtLoginControlling,
         pasteboardReader: any PasteboardReading,
+        sender: (any SessionSending)? = nil,
+        hostBuilder: (any HostBuilding)? = nil,
+        hostTokenStore: (any TokenStore)? = nil,
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
         self.clipboard = clipboard
         self.pairing = pairing
         self.server = server
+        self.sender = sender ?? (server as? any SessionSending)
         self.tokenStore = tokenStore
         self.metadataStore = metadataStore
         self.settingsStore = settingsStore
         self.launchAtLoginController = launchAtLogin
         self.pasteboardReader = pasteboardReader
+        self.hostBuilder = hostBuilder
+        self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
+        self.liveHost = server as? MacroidServer
 
         let settings = settingsStore.load()
         self.autoSync = settings.autoSync
@@ -81,20 +94,24 @@ final class AppModel {
     var activePeer: PairedPeer? { pairedPeers.first }
 
     var localMagicDNS: String? {
-        guard let dns = tailscaleSelf?.dnsName, TailscaleHost.isMagicDNS(dns) else {
-            return nil
-        }
-        return dns
+        guard let dns = tailscaleSelf?.dnsName else { return nil }
+        let normalized = TailscaleAddresses.normalizedDNSName(dns)
+        guard TailscaleHost.isMagicDNS(normalized) else { return nil }
+        return normalized
     }
 
-    var pairingHost: String {
+    /// Pairing host from live Tailscale status. `nil` when status is unavailable.
+    var pairingHost: String? {
         if let magic = localMagicDNS {
             return magic
         }
         if let ip = tailscaleSelf?.tailscaleIPs.first(where: { TailscaleHost.isCgnatIPv4($0) }) {
             return ip
         }
-        return "my-mac.tailnet.ts.net"
+        if let ula = tailscaleSelf?.ipv6ULA {
+            return ula
+        }
+        return nil
     }
 
     var tailscaleStatusLine: String {
@@ -104,8 +121,9 @@ final class AppModel {
         if !selfStatus.online {
             return "Tailscale Offline"
         }
-        if TailscaleHost.isMagicDNS(selfStatus.dnsName) {
-            return selfStatus.dnsName
+        let dns = TailscaleAddresses.normalizedDNSName(selfStatus.dnsName)
+        if TailscaleHost.isMagicDNS(dns) {
+            return dns
         }
         return selfStatus.hostname
     }
@@ -113,15 +131,18 @@ final class AppModel {
     func start() async {
         guard !started else {
             await refreshTailscale()
+            await ensureHostRunning()
             return
         }
         started = true
         attachClipboardWatcher()
-        await registerInboundHandlers()
         await refreshTailscale()
-        await startServerIfPossible()
+        await ensureHostRunning()
+        await registerInboundHandlers()
+        startSessionEvents()
         startPeriodicRefresh()
         applyLaunchAtLoginPreference()
+        await reloadPairedPeersFromHost()
     }
 
     func refreshTailscale() async {
@@ -137,6 +158,10 @@ final class AppModel {
         }
         reconcilePeerHosts()
         recomputeStatus()
+        if started {
+            await ensureHostRunning()
+            await reloadPairedPeersFromHost()
+        }
     }
 
     func setAutoSync(_ enabled: Bool) {
@@ -176,25 +201,24 @@ final class AppModel {
             lastActionMessage = "Connect Tailscale before pushing the clipboard."
             return
         }
-        guard let text = pasteboardReader.currentText(), !text.isEmpty else {
-            lastActionMessage = "The clipboard is empty."
-            return
-        }
-        let snapshot = ClipboardDigest.snapshot(of: text)
-        guard snapshot.byteLength <= MacroidConstants.maxClipboardBytes else {
-            lastActionMessage = "Clipboard text is larger than 1 MiB."
+        guard let snapshot = allowedClipboardSnapshot() else {
+            lastActionMessage = "The clipboard is empty or not allowed to sync."
             return
         }
         historyStore.record(snapshot: snapshot, direction: .manualPush)
         publishHistory()
-        lastActionMessage = "Clipboard captured for sync."
-        lastError = nil
+        do {
+            try await sendClipboardUpdate(snapshot)
+            lastActionMessage = "Clipboard pushed to the paired phone."
+            lastError = nil
+        } catch {
+            lastActionMessage = "Clipboard captured, but the phone is not connected."
+        }
     }
 
     func copyHistoryItem(_ entry: ClipboardHistoryEntry) {
-        let snapshot = ClipboardDigest.snapshot(of: entry.text)
         do {
-            try clipboard?.write(snapshot)
+            try clipboard?.writeLocalCopy(entry.text)
             lastActionMessage = "Copied to the clipboard."
         } catch {
             lastError = "Could not write that history item to the clipboard."
@@ -211,18 +235,23 @@ final class AppModel {
         isBusy = true
         defer { isBusy = false }
         await refreshTailscale()
+        guard let host = pairingHost else {
+            pairingSession = nil
+            lastError = lastError ?? "Tailscale status unavailable"
+            return
+        }
         do {
             if let pairing {
                 let qr = try await pairing.beginPairing()
                 pairingSession = PairingSupport.session(
                     from: qr,
                     deviceName: deviceName,
-                    fallbackHost: pairingHost,
+                    fallbackHost: host,
                     fallbackPort: serverPort
                 )
             } else {
                 pairingSession = PairingSupport.session(
-                    host: pairingHost,
+                    host: host,
                     port: serverPort,
                     deviceId: deviceId,
                     deviceName: deviceName
@@ -243,6 +272,7 @@ final class AppModel {
         pairingExpiryTask?.cancel()
         pairingExpiryTask = nil
         pairingSession = nil
+        Task { await pairing?.invalidateActivePairing() }
     }
 
     /// Records a completed pairing. Transport calls this after `POST /v1/pair`.
@@ -278,10 +308,12 @@ final class AppModel {
     func unpair(_ peer: PairedPeer) async {
         isBusy = true
         defer { isBusy = false }
-        if let token = try? tokenStore.token(for: peer.id) {
-            try? await pairing?.revoke(token: token)
+        do {
+            try await revokePairing(for: peer)
+        } catch {
+            lastError = "Could not revoke pairing for \(peer.deviceName)."
+            return
         }
-        try? tokenStore.delete(deviceId: peer.id)
         let remaining = metadataStore.load().filter { $0.id != peer.id }
         metadataStore.save(remaining)
         reloadPairedPeers()
@@ -289,6 +321,7 @@ final class AppModel {
             peerSessionActive = false
         }
         recomputeStatus()
+        lastError = nil
         lastActionMessage = "Unpaired \(peer.deviceName)."
     }
 
@@ -300,23 +333,46 @@ final class AppModel {
     func handleLocalClipboardChange(_ snapshot: ClipboardSnapshot) {
         historyStore.record(snapshot: snapshot, direction: .local)
         publishHistory()
+        guard autoSync else { return }
+        Task { try? await sendClipboardUpdate(snapshot) }
     }
 
-    func handleInboundClipboard(_ update: ClipboardUpdate) {
-        let sensitive = update.sensitive == true
-        if sensitive {
-            return
-        }
-        let snapshot = ClipboardSnapshot(
-            text: update.text,
-            sha256: update.sha256,
-            byteLength: update.byteLength
+    func handleInboundClipboard(
+        _ update: ClipboardUpdate,
+        envelopeId: LowercaseUUID,
+        timestamp: Date,
+        sourceDeviceId: String
+    ) {
+        let inbound = InboundClipboard(
+            update: update,
+            timestamp: timestamp,
+            sourceDeviceId: sourceDeviceId
         )
-        do {
-            try update.validateInvariants()
-            try clipboard?.write(snapshot)
+        let result: ClipboardApplyResult
+        if let applying = clipboard as? any ClipboardInboundApplying {
+            result = applying.applyInbound(inbound)
+        } else {
+            do {
+                try update.validateInvariants()
+                let snapshot = ClipboardSnapshot(
+                    text: update.text,
+                    sha256: update.sha256,
+                    byteLength: update.byteLength
+                )
+                try clipboard?.write(snapshot)
+                result = .applied
+            } catch {
+                result = .rejected(ClipboardRejectReason.hashMismatch)
+            }
+        }
+
+        if result.status == .applied {
             historyStore.record(
-                snapshot: snapshot,
+                snapshot: ClipboardSnapshot(
+                    text: update.text,
+                    sha256: update.sha256,
+                    byteLength: update.byteLength
+                ),
                 originApp: update.originApp,
                 sensitive: false,
                 direction: .remote
@@ -324,9 +380,63 @@ final class AppModel {
             publishHistory()
             peerSessionActive = true
             recomputeStatus()
-        } catch {
+        } else if result.status == .rejected {
             lastError = "Inbound clipboard update was rejected."
         }
+
+        Task {
+            await sendClipboardAck(result, messageId: envelopeId, to: sourceDeviceId)
+        }
+    }
+
+    /// Revokes the peer token. When the host is running this also closes the
+    /// live WebSocket with `4401`. When the host is down, the Keychain entry
+    /// is deleted directly so a later server start cannot resurrect the pairing.
+    private func revokePairing(for peer: PairedPeer) async throws {
+        if liveHost != nil {
+            guard let deviceUUID = LowercaseUUID(string: peer.id) else {
+                throw TransportError.unauthorized
+            }
+            let store = hostTokenStore ?? liveHost?.tokenStore
+            if let device = try await store?.device(id: deviceUUID) {
+                guard let pairing else {
+                    throw TransportError.unauthorized
+                }
+                try await pairing.revoke(token: DeviceToken(device.token))
+            } else if let store {
+                try await store.revoke(deviceId: deviceUUID)
+            } else {
+                throw TransportError.unauthorized
+            }
+            return
+        }
+
+        if let hostTokenStore {
+            guard let deviceUUID = LowercaseUUID(string: peer.id) else {
+                throw TransportError.unauthorized
+            }
+            try await hostTokenStore.revoke(deviceId: deviceUUID)
+            return
+        }
+
+        if let token = try tokenStore.token(for: peer.id) {
+            try await pairing?.revoke(token: token)
+        }
+        try tokenStore.delete(deviceId: peer.id)
+    }
+
+    private func allowedClipboardSnapshot() -> ClipboardSnapshot? {
+        if let applying = clipboard as? any ClipboardInboundApplying {
+            return applying.currentAllowedSnapshot()
+        }
+        guard let text = pasteboardReader.currentText(), !text.isEmpty else {
+            return nil
+        }
+        let snapshot = ClipboardDigest.snapshot(of: text)
+        guard snapshot.byteLength <= MacroidConstants.maxClipboardBytes else {
+            return nil
+        }
+        return snapshot
     }
 
     private func attachClipboardWatcher() {
@@ -355,11 +465,29 @@ final class AppModel {
     }
 
     private func dispatchClipboard(_ envelope: AnyEnvelope) async {
-        guard envelope.type == .clipboardUpdate else { return }
-        guard let update = try? EnvelopePayload.decode(ClipboardUpdate.self, from: envelope) else {
+        switch envelope.type {
+        case .clipboardUpdate:
+            guard let update = try? EnvelopePayload.decode(ClipboardUpdate.self, from: envelope) else {
+                await sendClipboardAck(
+                    .rejected(ClipboardRejectReason.hashMismatch),
+                    messageId: envelope.id,
+                    to: envelope.sourceDeviceId.description
+                )
+                return
+            }
+            handleInboundClipboard(
+                update,
+                envelopeId: envelope.id,
+                timestamp: envelope.timestamp,
+                sourceDeviceId: envelope.sourceDeviceId.description
+            )
+        case .clipboardRequest:
+            if let snapshot = allowedClipboardSnapshot() {
+                try? await sendClipboardUpdate(snapshot)
+            }
+        default:
             return
         }
-        handleInboundClipboard(update)
     }
 
     private func dispatchDevice(_ envelope: AnyEnvelope) async {
@@ -368,13 +496,116 @@ final class AppModel {
             return
         }
         peerSessionActive = true
+        pairingSession = nil
         if let index = pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) {
             var peers = pairedPeers
             peers[index].deviceName = hello.deviceName
             metadataStore.save(peers)
             pairedPeers = peers
+        } else {
+            await reloadPairedPeersFromHost()
+            if pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) == nil {
+                var peers = metadataStore.load().filter { $0.id != hello.deviceId.description }
+                peers.insert(
+                    PairedPeer(
+                        id: hello.deviceId.description,
+                        deviceName: hello.deviceName,
+                        magicDNS: nil,
+                        pairedAt: Date()
+                    ),
+                    at: 0
+                )
+                metadataStore.save(peers)
+                pairedPeers = peers
+            }
         }
         recomputeStatus()
+    }
+
+    private func sendClipboardUpdate(_ snapshot: ClipboardSnapshot) async throws {
+        guard let sender else {
+            throw TransportError.unauthorized
+        }
+        let update = try ClipboardUpdate.utf8Text(snapshot.text)
+        let envelope = AnyEnvelope(
+            type: .clipboardUpdate,
+            sourceDeviceId: deviceId,
+            payload: try EnvelopePayload.encode(update)
+        )
+        try await sender.send(envelope)
+    }
+
+    private func sendClipboardAck(
+        _ result: ClipboardApplyResult,
+        messageId: LowercaseUUID,
+        to sourceDeviceId: String
+    ) async {
+        guard let sender else { return }
+        do {
+            let ack = result.ack(messageId: messageId)
+            let envelope = AnyEnvelope(
+                type: .clipboardAck,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(ack)
+            )
+            if let peer = LowercaseUUID(string: sourceDeviceId) {
+                try await sender.send(envelope, to: peer)
+            } else {
+                try await sender.send(envelope)
+            }
+        } catch {
+            // Missing acks are not retried in v1.
+        }
+    }
+
+    private func ensureHostRunning() async {
+        if hostBuilder == nil {
+            await startServerIfPossible()
+            return
+        }
+        guard let selfStatus = tailscaleSelf, selfStatus.online,
+              let bindAddress = selfStatus.bindAddress ?? (hostBuilder is LoopbackHostBuilder ? "127.0.0.1" : nil),
+              let advertised = pairingHost ?? (hostBuilder is LoopbackHostBuilder ? "my-mac.tailnet.ts.net" : nil)
+        else {
+            return
+        }
+
+        if liveHost != nil,
+           boundHostAddress == bindAddress,
+           advertisedHostName == advertised,
+           server != nil {
+            await startServerIfPossible()
+            return
+        }
+
+        if let liveHost {
+            try? await liveHost.stop()
+        }
+
+        do {
+            let identity = HostIdentity(
+                deviceId: deviceId,
+                deviceName: deviceName,
+                appVersion: "0.1.0"
+            )
+            let host = try hostBuilder?.makeHost(
+                bindAddress: bindAddress,
+                advertisedHost: advertised,
+                port: serverPort,
+                identity: identity
+            )
+            liveHost = host
+            server = host
+            pairing = host
+            sender = host
+            boundHostAddress = bindAddress
+            advertisedHostName = advertised
+            await registerInboundHandlers()
+            startSessionEvents()
+            await startServerIfPossible()
+        } catch {
+            lastError = "The Tailscale host server could not start."
+        }
     }
 
     private func startServerIfPossible() async {
@@ -387,9 +618,41 @@ final class AppModel {
     }
 
     private func restartServer() async {
-        guard let server else { return }
-        try? await server.stop()
-        await startServerIfPossible()
+        if let host = liveHost {
+            try? await host.stop()
+            liveHost = nil
+            server = nil
+            pairing = hostBuilder == nil ? pairing : nil
+            sender = hostBuilder == nil ? sender : nil
+            boundHostAddress = nil
+            advertisedHostName = nil
+        } else if let server {
+            try? await server.stop()
+        }
+        await ensureHostRunning()
+    }
+
+    private func startSessionEvents() {
+        sessionEventTask?.cancel()
+        guard let liveHost else { return }
+        sessionEventTask = Task { [weak self] in
+            let stream = await liveHost.sessionEvents()
+            for await event in stream {
+                await self?.handleSessionEvent(event)
+            }
+        }
+    }
+
+    private func handleSessionEvent(_ event: SessionEvent) async {
+        switch event {
+        case .connected, .reconnected:
+            peerSessionActive = true
+            pairingSession = nil
+            await reloadPairedPeersFromHost()
+        case .disconnected:
+            peerSessionActive = false
+        }
+        recomputeStatus()
     }
 
     private func startPeriodicRefresh() {
@@ -409,10 +672,14 @@ final class AppModel {
         pairingExpiryTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            await MainActor.run {
-                self?.lastActionMessage = "Pairing code expired. Generate a new one."
-            }
+            await self?.expirePairingSession()
         }
+    }
+
+    private func expirePairingSession() async {
+        pairingSession = nil
+        lastActionMessage = "Pairing code expired. Generate a new one."
+        await pairing?.invalidateActivePairing()
     }
 
     private func reloadPairedPeers() {
@@ -427,9 +694,42 @@ final class AppModel {
             }
             pairedPeers = known + missing
         }
-        if !pairedPeers.isEmpty && tailscaleSelf?.online == true && autoSync {
+        if sender == nil, !pairedPeers.isEmpty, tailscaleSelf?.online == true, autoSync {
             peerSessionActive = true
         }
+    }
+
+    private func reloadPairedPeersFromHost() async {
+        guard let pairing else {
+            reloadPairedPeers()
+            return
+        }
+        let devices = await pairing.pairedDevices()
+        guard !devices.isEmpty else {
+            reloadPairedPeers()
+            return
+        }
+        var metadata = metadataStore.load()
+        var peers: [PairedPeer] = []
+        for device in devices {
+            if let existing = metadata.first(where: { $0.id == device.deviceId.description }) {
+                var peer = existing
+                peer.deviceName = device.deviceName
+                peers.append(peer)
+            } else {
+                let peer = PairedPeer(
+                    id: device.deviceId.description,
+                    deviceName: device.deviceName,
+                    magicDNS: nil,
+                    pairedAt: device.pairedAt
+                )
+                peers.append(peer)
+                metadata.insert(peer, at: 0)
+            }
+        }
+        metadataStore.save(metadata)
+        pairedPeers = peers
+        recomputeStatus()
     }
 
     private func reconcilePeerHosts() {

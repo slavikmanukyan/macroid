@@ -64,6 +64,13 @@ public actor SessionManager {
         }
         session.helloTask = startHelloWatch(deviceId: device.deviceId, sessionId: session.id)
         session.heartbeatTask = startHeartbeat(deviceId: device.deviceId, sessionId: session.id)
+        // A reconnect may have replaced this session while `sendHello` was in flight.
+        guard sessions[device.deviceId]?.id == session.id else {
+            session.helloTask?.cancel()
+            session.heartbeatTask?.cancel()
+            session.io.cancel()
+            return
+        }
         sessions[device.deviceId] = session
         await readLoop(deviceId: device.deviceId, sessionId: session.id)
     }

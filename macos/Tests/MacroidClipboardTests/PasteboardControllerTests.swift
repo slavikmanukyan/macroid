@@ -136,6 +136,39 @@ final class PasteboardControllerTests: XCTestCase {
         XCTAssertEqual(emitted, ["hello"])
     }
 
+    func testNonTextLocalCopyClearsRemoteSuppression() {
+        let (controller, pasteboard, clock) = makeController()
+        var emitted: [String] = []
+        controller.onLocalChange = { emitted.append($0.text) }
+
+        clock.advance(by: 1)
+        XCTAssertEqual(
+            controller.applyInbound(inbound("hello", timestamp: clock.now(), sourceDeviceId: phoneId)),
+            .applied
+        )
+
+        pasteboard.simulateMarkerOnly(types: ["public.png"])
+        controller.poll()
+        XCTAssertTrue(emitted.isEmpty)
+        XCTAssertNil(controller.lastRemoteAppliedHash)
+
+        pasteboard.simulateLocalCopy("hello")
+        controller.poll()
+        XCTAssertEqual(emitted, ["hello"], "re-copy after a non-text item must emit")
+    }
+
+    func testWriteLocalCopyDoesNotUseRemoteApplyPath() throws {
+        let (controller, pasteboard, clock) = makeController()
+        clock.advance(by: 1)
+        XCTAssertEqual(
+            controller.applyInbound(inbound("from-phone", timestamp: clock.now(), sourceDeviceId: phoneId)),
+            .applied
+        )
+        try controller.writeLocalCopy("history-item")
+        XCTAssertEqual(pasteboard.string(forType: PasteboardTypes.utf8PlainText), "history-item")
+        XCTAssertNil(controller.lastRemoteAppliedHash)
+    }
+
     func testSkipsPasswordManagerPasteboardMarkers() {
         let (controller, pasteboard, _) = makeController()
         var emitted: [ClipboardSnapshot] = []

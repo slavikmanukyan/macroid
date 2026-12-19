@@ -17,6 +17,15 @@ public protocol ClipboardWriting: Sendable {
 public protocol ClipboardSyncing: ClipboardWatching, ClipboardWriting {
     /// Apps whose bundle IDs should never be synced (password managers, etc.).
     var excludedOriginApps: Set<String> { get set }
+
+    /// Writes `text` as a user copy so the watcher can emit it. Does not use the remote-apply path.
+    func writeLocalCopy(_ text: String) throws
+}
+
+extension ClipboardSyncing {
+    public func writeLocalCopy(_ text: String) throws {
+        try write(ClipboardDigest.snapshot(of: text))
+    }
 }
 
 /// Applies inbound `clipboard.update` payloads with digest checks, the 1 MiB cap, and LWW.

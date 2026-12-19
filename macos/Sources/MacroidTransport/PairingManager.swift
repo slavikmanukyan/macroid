@@ -60,6 +60,10 @@ public actor PairingManager {
         return activeCode
     }
 
+    public func invalidateActivePairing() {
+        invalidateActiveCode()
+    }
+
     public func isRateLimited() -> Bool {
         pruneFailures()
         return failureTimestamps.count >= maxAttempts

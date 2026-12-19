@@ -142,49 +142,48 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
     /// Inspect the pasteboard once. Exposed so tests can drive the watcher
     /// without waiting on the poll interval.
     public func poll() {
-        let changeCount = pasteboard.changeCount
-        let shouldInspect: Bool = withLock {
-            guard changeCount != lastChangeCount else { return false }
+        let snapshot: ClipboardSnapshot? = withLock {
+            let changeCount = pasteboard.changeCount
+            guard changeCount != lastChangeCount else { return nil }
             lastChangeCount = changeCount
-            return true
-        }
-        guard shouldInspect else { return }
 
-        // Type markers first — never read or cache concealed/transient bodies.
-        if SensitiveClipboard.isSensitive(typeIdentifiers: pasteboard.typeIdentifiers) {
-            withLock { loopGuard.noteUnsyncedLocalChange() }
-            return
-        }
+            // Type markers first — never read or cache concealed/transient bodies.
+            if SensitiveClipboard.isSensitive(typeIdentifiers: pasteboard.typeIdentifiers) {
+                loopGuard.noteUnsyncedLocalChange()
+                return nil
+            }
 
-        if let origin = originAppProvider.currentOriginApp(),
-           excludedOriginApps.contains(origin) {
-            withLock { loopGuard.noteUnsyncedLocalChange() }
-            return
-        }
+            if let origin = originAppProvider.currentOriginApp(),
+               excludedOriginAppsStorage.contains(origin) {
+                loopGuard.noteUnsyncedLocalChange()
+                return nil
+            }
 
-        guard let text = pasteboard.string(forType: PasteboardTypes.utf8PlainText) else {
-            return
-        }
+            guard let text = pasteboard.string(forType: PasteboardTypes.utf8PlainText) else {
+                // Non-text copies (images, files) still clear remote-apply suppression.
+                loopGuard.noteUnsyncedLocalChange()
+                return nil
+            }
 
-        let snapshot = ClipboardDigest.snapshot(of: text)
-        guard snapshot.byteLength <= MacroidConstants.maxClipboardBytes else {
-            withLock { loopGuard.noteUnsyncedLocalChange() }
-            return
-        }
+            let snapshot = ClipboardDigest.snapshot(of: text)
+            guard snapshot.byteLength <= MacroidConstants.maxClipboardBytes else {
+                loopGuard.noteUnsyncedLocalChange()
+                return nil
+            }
 
-        let emit: Bool = withLock {
             guard loopGuard.shouldEmitLocalChange(snapshot.sha256) else {
-                return false
+                return nil
             }
             currentStampStorage = ClipboardStamp(
                 timestamp: clock(),
                 sourceDeviceId: localDeviceId,
                 sha256: snapshot.sha256
             )
-            return true
+            return snapshot
         }
-        guard emit else { return }
-        onLocalChange?(snapshot)
+        if let snapshot {
+            onLocalChange?(snapshot)
+        }
     }
 
     public func write(_ snapshot: ClipboardSnapshot) throws {
@@ -267,18 +266,30 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
         }
 
         // Record the hash *before* the OS watcher can observe the write.
+        // Hold the same lock as `poll()` so a concurrent watcher cannot observe
+        // the write before `lastChangeCount` is captured.
         withLock {
             loopGuard.noteRemoteApply(snapshot: computed)
             currentStampStorage = inbound.stamp
-        }
-
-        pasteboard.clearContents()
-        pasteboard.setString(update.text, forType: PasteboardTypes.utf8PlainText)
-
-        withLock {
+            pasteboard.clearContents()
+            pasteboard.setString(update.text, forType: PasteboardTypes.utf8PlainText)
             lastChangeCount = pasteboard.changeCount
         }
         return .applied
+    }
+
+    /// Local user copy (history restore, etc.). Does not mark a remote apply.
+    public func writeLocalCopy(_ text: String) throws {
+        let snapshot = ClipboardDigest.snapshot(of: text)
+        guard snapshot.byteLength <= MacroidConstants.maxClipboardBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
+        withLock {
+            loopGuard.noteUnsyncedLocalChange()
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: PasteboardTypes.utf8PlainText)
+            // Leave lastChangeCount stale so the watcher treats this as a local copy.
+        }
     }
 
     public func currentAllowedSnapshot() -> ClipboardSnapshot? {

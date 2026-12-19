@@ -17,6 +17,18 @@ struct PairingView: View {
 
             if let session = model.pairingSession {
                 pairingBody(session)
+            } else if let error = model.lastError {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 40)
+            } else if let message = model.lastActionMessage {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 40)
             } else {
                 ProgressView("Preparing pairing code…")
                     .padding(.vertical, 40)
