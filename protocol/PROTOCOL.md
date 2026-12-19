@@ -121,7 +121,7 @@ Revokes the token presented in `Authorization`. **204** on success. **401** if u
 2. After upgrade, **both** peers MUST send `device.hello` as their first envelope within **10 seconds**.
 3. If capability negotiation fails (see [§5](#5-capability-negotiation)), the socket is closed with code `4403`.
 4. Subsequent messages are JSON text frames, one envelope per frame.
-5. Binary frames are **reserved** for a future `file.drop.chunk` transport (see [§9](#9-extensibility)). v1 peers MUST close with `4400` if they receive a binary frame. Do not send binary in v1.
+5. Binary frames are **reserved**. v1 peers MUST close with `4400` if they receive a binary frame. File drop (v1.2) stays on JSON **text** frames; chunk bytes travel as Base64 inside `file.drop.chunk` (see [§12](#12-file-drop)).
 6. Maximum frame size: **2,621,440** bytes (2.5 MiB). A 1 MiB UTF-8 clipboard payload can expand under JSON escaping (`\"`, `\\`, `\u00XX`) plus envelope overhead; the frame cap MUST stay above that expanded size so the host returns a `too_large` ack instead of closing `4420`. Larger frames → close `4420`.
 
 Close codes (v1):
@@ -182,6 +182,11 @@ v1 registered types:
 | `clipboard.request` | both | [`clipboard.request.json`](schemas/clipboard.request.json) |
 | `ping` | both | [`ping.json`](schemas/ping.json) |
 | `pong` | both | [`pong.json`](schemas/pong.json) |
+| `file.drop.offer` | both | [`file.drop.offer.json`](schemas/file.drop.offer.json) |
+| `file.drop.accept` | both | [`file.drop.accept.json`](schemas/file.drop.accept.json) |
+| `file.drop.chunk` | both | [`file.drop.chunk.json`](schemas/file.drop.chunk.json) |
+| `file.drop.complete` | both | [`file.drop.complete.json`](schemas/file.drop.complete.json) |
+| `file.drop.cancel` | both | [`file.drop.cancel.json`](schemas/file.drop.cancel.json) |
 
 Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dispatch is by **namespace** (`clipboard`, `device`, `file`, …) so feature modules can register independently. This is how v1 peers stay compatible when a v1.1 peer sends `clipboard.image` or `file.drop.offer`.
 
@@ -204,9 +209,10 @@ Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dis
   "platform": "macos",
   "appVersion": "0.1.0",
   "protocolVersion": 1,
-  "capabilities": ["clipboard.text", "clipboard.request"],
+  "capabilities": ["clipboard.text", "clipboard.request", "file.drop"],
   "limits": {
-    "maxClipboardBytes": 1048576
+    "maxClipboardBytes": 1048576,
+    "maxFileDropBytes": 268435456
   }
 }
 ```
@@ -220,6 +226,7 @@ Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dis
 | `protocolVersion` | `1`. |
 | `capabilities` | Unique, sorted recommended. v1 values listed below. |
 | `limits.maxClipboardBytes` | Receiver’s max accept size. Default `1048576`. |
+| `limits.maxFileDropBytes` | Receiver’s max file-drop size. Default `268435456` (256 MiB). Optional on the wire; missing means the default. |
 
 v1 capability tokens:
 
@@ -228,13 +235,16 @@ v1 capability tokens:
 | `clipboard.text` | Send/receive `clipboard.update` with `text/plain`. |
 | `clipboard.request` | Honor `clipboard.request`. |
 | `clipboard.sensitive` | Understand optional `sensitive` on updates (v1 senders MAY omit). |
+| `file.drop` | Send/receive `file.drop.*` on the same WebSocket. |
 
 Intersection rules:
 
 1. A feature is **enabled** only if **both** hellos advertise the capability.
 2. Effective `maxClipboardBytes` is `min(self, peer, 1048576)`.
-3. If the intersection does not include `clipboard.text`, either peer MAY close `4403` (clipboard-only apps SHOULD).
-4. `deviceId` in hello MUST match the paired device; mismatch → close `4401`.
+3. Effective `maxFileDropBytes` is `min(self, peer, 268435456)` when both advertise `file.drop`.
+4. If the intersection does not include `clipboard.text`, either peer MAY close `4403` (clipboard-only apps SHOULD).
+5. `file.drop` is enabled only when **both** hellos advertise it. Missing `file.drop` MUST NOT close the socket.
+6. `deviceId` in hello MUST match the paired device; mismatch → close `4401`.
 
 ---
 
@@ -476,15 +486,11 @@ New features MUST:
 
 v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields.
 
-### 9.1 Reserved binary / chunk framing
+### 9.1 Reserved binary frames
 
-v1 uses JSON **text** frames only. Binary WebSocket frames are reserved for `file.drop.chunk` (and similar bulk transfers). When that feature lands it MUST:
+v1 uses JSON **text** frames only. Binary WebSocket frames remain reserved. Receiving a binary frame is a protocol error (`4400`).
 
-- Keep control messages (`file.drop.offer`, `file.drop.accept`, `file.drop.complete`) as JSON envelopes on text frames.
-- Put chunk bytes on binary frames whose metadata (`transferId`, `index`, `sha256`, `byteLength`) is defined in a new schema — do not overload `clipboard.update`.
-- Negotiate capability `file.drop` before sending binary.
-
-Until then, receiving a binary frame is a protocol error (`4400`).
+v1.2 file drop does **not** use binary frames. Control messages and chunk payloads are JSON envelopes on the existing WebSocket (see [§12](#12-file-drop)). Do not introduce a cloud bucket or Tailscale Funnel.
 
 ---
 
@@ -495,7 +501,125 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 - Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log `text`, `deviceToken`, or `pairingCode`. Log `sha256`, `byteLength`, `id`, and `type` only.
+- Logging: NEVER log `text`, `deviceToken`, `pairingCode`, or file chunk `data`. Log `sha256`, `byteLength`, `id`, `type`, and `transferId` only.
+
+---
+
+## 12. File drop
+
+AirDrop-like send of one file to the paired peer over the existing WebSocket. Both peers MUST advertise capability `file.drop`. Transfers stay on the tailnet. There is no cloud bucket and no Tailscale Funnel.
+
+The receiver MUST obtain explicit user confirmation (filename, size, sender) before writing any bytes. Decline with `file.drop.accept` `{ accepted: false }`.
+
+### 12.1 Flow
+
+```
+sender                         receiver
+  |  file.drop.offer             |
+  |----------------------------->|
+  |  file.drop.accept            |
+  |<-----------------------------|
+  |  file.drop.chunk  (repeat)   |
+  |----------------------------->|
+  |  file.drop.complete          |
+  |----------------------------->|
+```
+
+Either peer MAY send `file.drop.cancel` at any time. On cancel or checksum failure the receiver MUST delete the temporary file.
+
+### 12.2 `file.drop.offer`
+
+```json
+{
+  "transferId": "11111111-1111-4111-8111-111111111101",
+  "filename": "hello.txt",
+  "byteLength": 5,
+  "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+  "mimeType": "text/plain",
+  "chunkSize": 262144
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `transferId` | UUID minted by the sender. Resume reuses the same id. |
+| `filename` | Single path segment, 1–255 characters. No `/`, `\`, or control characters. |
+| `byteLength` | Full file size. `0` is allowed. Max `268435456`. |
+| `sha256` | Lowercase hex SHA-256 of the **entire file**. |
+| `mimeType` | Optional IANA media type. |
+| `chunkSize` | Sender’s preferred raw chunk size. Default `262144`. Max `524288`. |
+
+Receivers MUST sanitize `filename` again before saving: strip path components, reject `.`, `..`, traversal, and hidden control characters. Save under a collision-safe name in the platform Downloads location.
+
+### 12.3 `file.drop.accept`
+
+```json
+{
+  "transferId": "11111111-1111-4111-8111-111111111101",
+  "accepted": true,
+  "resumeOffset": 0
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `accepted` | `true` to receive; `false` to decline. |
+| `resumeOffset` | Byte offset the sender MUST start from. `0` starts a new file. MUST be `<=` offer `byteLength`. Decline MUST send `0`. |
+| `reason` | Optional snake_case token (`user_declined`, `too_large`, `invalid_filename`, `busy`). |
+
+If a partial file for the same `transferId`, `sha256`, and `byteLength` already exists, the receiver SHOULD set `resumeOffset` to the bytes already stored.
+
+### 12.4 `file.drop.chunk`
+
+```json
+{
+  "transferId": "11111111-1111-4111-8111-111111111101",
+  "index": 0,
+  "offset": 0,
+  "byteLength": 5,
+  "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+  "data": "aGVsbG8="
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `index` | Zero-based chunk index from the start of the file (`offset / chunkSize` when aligned). |
+| `offset` | Absolute byte offset. MUST equal the receiver’s current length. |
+| `byteLength` | Raw (decoded) size. MUST equal `len(base64decode(data))`. Max `524288`. |
+| `sha256` | SHA-256 of the **raw chunk bytes**. |
+| `data` | Standard Base64 (RFC 4648) of the raw bytes. |
+
+Chunks MUST be sent in order. A hash or offset mismatch MUST abort the transfer, send `file.drop.cancel`, and delete the temp file. Empty files send no chunks.
+
+The encoded JSON frame MUST stay within `maxFrameBytes` (2.5 MiB).
+
+### 12.5 `file.drop.complete`
+
+```json
+{
+  "transferId": "11111111-1111-4111-8111-111111111101",
+  "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+  "byteLength": 5
+}
+```
+
+The receiver MUST verify `byteLength` and SHA-256 against the assembled file **and** the original offer. On mismatch, reject, delete the temp file, and do not publish to Downloads.
+
+### 12.6 `file.drop.cancel`
+
+```json
+{
+  "transferId": "11111111-1111-4111-8111-111111111101",
+  "reason": "user_cancelled"
+}
+```
+
+Unknown `transferId` is ignored. After cancel, neither peer sends further chunks for that id.
+
+### 12.7 Resume
+
+On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-send `file.drop.offer` with the same `transferId`. The receiver, after user confirmation (or if the user already accepted this transfer), replies with `resumeOffset`. The sender continues from that offset.
 
 ---
 
@@ -514,6 +638,11 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 | [`pairing.request.json`](schemas/pairing.request.json) | `POST /v1/pair` body |
 | [`pairing.response.json`](schemas/pairing.response.json) | Pairing success body |
 | [`health.json`](schemas/health.json) | `GET /v1/health` body |
+| [`file.drop.offer.json`](schemas/file.drop.offer.json) | File drop offer |
+| [`file.drop.accept.json`](schemas/file.drop.accept.json) | Accept, decline, or resume |
+| [`file.drop.chunk.json`](schemas/file.drop.chunk.json) | Base64 chunk |
+| [`file.drop.complete.json`](schemas/file.drop.complete.json) | Full-file checksum |
+| [`file.drop.cancel.json`](schemas/file.drop.cancel.json) | Cancel in-flight drop |
 
 Validate with:
 

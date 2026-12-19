@@ -1,0 +1,9 @@
+{
+  "id": "file-drop-cancel-missing-id",
+  "description": "cancel requires transferId.",
+  "schema": "file.drop.cancel",
+  "expect": "schema_invalid",
+  "document": {
+    "reason": "user_cancelled"
+  }
+}

@@ -42,6 +42,13 @@
       "type": "string",
       "const": "text/plain"
     },
+    "dropFilename": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^[^/\\\\\\u0000-\\u001F\\u007F]+$",
+      "description": "Single path segment. Implementations MUST still reject '.', '..', and traversal after sanitizing."
+    },
     "port": {
       "type": "integer",
       "minimum": 1,
