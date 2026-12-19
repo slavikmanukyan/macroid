@@ -21,7 +21,7 @@ struct ClipboardHistory: Equatable, Sendable {
         if let latest = entries.first, latest.sha256 == sha256 {
             return
         }
-        let entry = ClipboardHistoryEntry(
+        var entry = ClipboardHistoryEntry(
             id: UUID(),
             text: text,
             sha256: sha256,
@@ -30,6 +30,9 @@ struct ClipboardHistory: Equatable, Sendable {
             originApp: originApp,
             direction: direction
         )
+        if text.hasPrefix("[image]") {
+            entry.kind = .image
+        }
         entries.insert(entry, at: 0)
         if entries.count > Self.capacity {
             entries.removeLast(entries.count - Self.capacity)

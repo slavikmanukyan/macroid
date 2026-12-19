@@ -13,7 +13,7 @@ public struct HostIdentity: Sendable, Equatable {
         deviceId: LowercaseUUID = LowercaseUUID(),
         deviceName: String = "Macroid Host",
         appVersion: String = "0.1.0",
-        capabilities: [String] = DeviceHello.v1Capabilities,
+        capabilities: [String] = DeviceHello.v11Capabilities,
         maxClipboardBytes: Int = MacroidConstants.maxClipboardBytes
     ) {
         self.deviceId = deviceId
@@ -31,7 +31,12 @@ public struct HostIdentity: Sendable, Equatable {
             appVersion: appVersion,
             protocolVersion: MacroidConstants.protocolVersion,
             capabilities: capabilities,
-            limits: DeviceHello.Limits(maxClipboardBytes: maxClipboardBytes)
+            limits: DeviceHello.Limits(
+                maxClipboardBytes: maxClipboardBytes,
+                maxClipboardHtmlBytes: MacroidConstants.maxClipboardHtmlBytes,
+                maxClipboardImageBytes: MacroidConstants.maxClipboardImageBytes,
+                maxClipboardImageDimension: MacroidConstants.maxClipboardImageDimension
+            )
         )
     }
 }

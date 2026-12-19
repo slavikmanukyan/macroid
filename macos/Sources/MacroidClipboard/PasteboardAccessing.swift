@@ -11,15 +11,23 @@ public protocol PasteboardAccessing: AnyObject, Sendable {
     /// UTI / pasteboard type identifiers currently advertised.
     var typeIdentifiers: [String] { get }
     func string(forType type: String) -> String?
+    func data(forType type: String) -> Data?
     @discardableResult
     func clearContents() -> Int
     @discardableResult
     func setString(_ string: String, forType type: String) -> Bool
+    @discardableResult
+    func setData(_ data: Data, forType type: String) -> Bool
 }
 
-/// UTF-8 plain text type written by Macroid (`public.utf8-plain-text`).
+/// Pasteboard type identifiers used by Macroid.
 public enum PasteboardTypes: Sendable {
     public static let utf8PlainText = "public.utf8-plain-text"
+    public static let png = "public.png"
+    public static let jpeg = "public.jpeg"
+    public static let tiff = "public.tiff"
+    public static let html = "public.html"
+    public static let rtf = "public.rtf"
 }
 
 #if os(macOS)
@@ -48,6 +56,10 @@ public final class SystemPasteboard: PasteboardAccessing, @unchecked Sendable {
                 : nil)
     }
 
+    public func data(forType type: String) -> Data? {
+        pasteboard.data(forType: NSPasteboard.PasteboardType(type))
+    }
+
     @discardableResult
     public func clearContents() -> Int {
         pasteboard.clearContents()
@@ -56,6 +68,11 @@ public final class SystemPasteboard: PasteboardAccessing, @unchecked Sendable {
     @discardableResult
     public func setString(_ string: String, forType type: String) -> Bool {
         pasteboard.setString(string, forType: NSPasteboard.PasteboardType(type))
+    }
+
+    @discardableResult
+    public func setData(_ data: Data, forType type: String) -> Bool {
+        pasteboard.setData(data, forType: NSPasteboard.PasteboardType(type))
     }
 }
 #endif

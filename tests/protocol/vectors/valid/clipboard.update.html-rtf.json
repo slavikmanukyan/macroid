@@ -1,0 +1,19 @@
+{
+  "id": "clipboard-update-html-rtf",
+  "description": "text/plain update with optional HTML and RTF representations.",
+  "schema": "clipboard.update",
+  "expect": "valid",
+  "document": {
+    "mimeType": "text/plain",
+    "text": "hello",
+    "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    "byteLength": 5,
+    "html": "<b>hello</b>",
+    "htmlSha256": "13ff08dee8ec1f317d8ac2696ef657167146efd98268acba74240d3fbd7f8407",
+    "htmlByteLength": 12,
+    "rtf": "{\\rtf1 hello}",
+    "rtfSha256": "c93c5ccafde9729f5315509fe05a6fa6f7e2cb3f2cc9a59496fa20f8798b878b",
+    "rtfByteLength": 13,
+    "sensitive": false
+  }
+}

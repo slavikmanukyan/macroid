@@ -55,6 +55,8 @@ class GoldenVectorRoundTripTest {
                 MacroidJson.format.encodeToString(Envelope.serializer(), envelope)
             }
             "clipboard.update" -> roundTrip(document, ClipboardUpdate.serializer())
+            "clipboard.image" -> roundTrip(document, ClipboardImage.serializer())
+            "clipboard.image.cancel" -> roundTrip(document, ClipboardImageCancel.serializer())
             "clipboard.ack" -> roundTrip(document, ClipboardAck.serializer())
             "clipboard.request" -> roundTrip(document, ClipboardRequest.serializer())
             "notification.post" -> roundTrip(document, NotificationPost.serializer())

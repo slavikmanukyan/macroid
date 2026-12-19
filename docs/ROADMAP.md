@@ -21,9 +21,9 @@ v1 is **bidirectional UTF-8 clipboard sync** plus the pairing, capability, and t
 
 ## v1.1 — Clipboard media
 
-- `clipboard.image` with `image/png` / `image/jpeg`, size caps, downscaling
-- HTML / RTF as optional extra MIME alongside `text/plain`
-- Progress / cancellation for large payloads
+- [x] `clipboard.image` with `image/png` / `image/jpeg`, size caps, downscaling
+- [x] HTML / RTF as optional extra MIME alongside `text/plain`
+- [x] Progress / cancellation for large payloads
 
 Capability tokens: `clipboard.image`, `clipboard.html`.
 

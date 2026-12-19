@@ -1,0 +1,26 @@
+{
+  "id": "device-hello-media",
+  "description": "Hello advertising v1.1 clipboard image and HTML capabilities.",
+  "schema": "device.hello",
+  "expect": "valid",
+  "document": {
+    "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "deviceName": "My Mac",
+    "platform": "macos",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": [
+      "clipboard.html",
+      "clipboard.image",
+      "clipboard.request",
+      "clipboard.sensitive",
+      "clipboard.text"
+    ],
+    "limits": {
+      "maxClipboardBytes": 1048576,
+      "maxClipboardHtmlBytes": 1048576,
+      "maxClipboardImageBytes": 8388608,
+      "maxClipboardImageDimension": 4096
+    }
+  }
+}

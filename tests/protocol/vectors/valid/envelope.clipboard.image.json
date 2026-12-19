@@ -1,0 +1,27 @@
+{
+  "id": "envelope-clipboard-image",
+  "description": "Envelope wrapping a single-chunk clipboard.image payload.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440030",
+    "type": "clipboard.image",
+    "timestamp": "2026-12-19T13:00:02.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "transferId": "550e8400-e29b-41d4-a716-446655440099",
+      "mimeType": "image/png",
+      "width": 1,
+      "height": 1,
+      "sha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+      "byteLength": 67,
+      "chunkIndex": 0,
+      "chunkCount": 1,
+      "chunkSha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+      "chunkByteLength": 67,
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+      "sensitive": false
+    }
+  }
+}

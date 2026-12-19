@@ -180,6 +180,8 @@ v1 registered types:
 | `clipboard.update` | both | [`clipboard.update.json`](schemas/clipboard.update.json) |
 | `clipboard.ack` | both | [`clipboard.ack.json`](schemas/clipboard.ack.json) |
 | `clipboard.request` | both | [`clipboard.request.json`](schemas/clipboard.request.json) |
+| `clipboard.image` | both | [`clipboard.image.json`](schemas/clipboard.image.json) |
+| `clipboard.image.cancel` | both | [`clipboard.image.cancel.json`](schemas/clipboard.image.cancel.json) |
 | `notification.post` | Android → Mac | [`notification.post.json`](schemas/notification.post.json) |
 | `notification.dismiss` | both | [`notification.dismiss.json`](schemas/notification.dismiss.json) |
 | `notification.action` | Mac → Android | [`notification.action.json`](schemas/notification.action.json) |
@@ -217,6 +219,9 @@ Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dis
   "capabilities": ["clipboard.text", "clipboard.request", "file.drop"],
   "limits": {
     "maxClipboardBytes": 1048576,
+    "maxClipboardHtmlBytes": 1048576,
+    "maxClipboardImageBytes": 8388608,
+    "maxClipboardImageDimension": 4096,
     "maxFileDropBytes": 268435456
   }
 }
@@ -230,7 +235,10 @@ Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dis
 | `appVersion` | SemVer string. |
 | `protocolVersion` | `1`. |
 | `capabilities` | Unique, sorted recommended. v1 values listed below. |
-| `limits.maxClipboardBytes` | Receiver’s max accept size. Default `1048576`. |
+| `limits.maxClipboardBytes` | Receiver’s max accept size for `text/plain`. Default `1048576`. |
+| `limits.maxClipboardHtmlBytes` | Optional. Max UTF-8 size of `html` / `rtf`. Default `1048576`. |
+| `limits.maxClipboardImageBytes` | Optional. Max decoded image size. Default `8388608`. |
+| `limits.maxClipboardImageDimension` | Optional. Max width or height in pixels. Default `4096`. |
 | `limits.maxFileDropBytes` | Receiver’s max file-drop size. Default `268435456` (256 MiB). Optional on the wire; missing means the default. |
 
 v1 capability tokens:
@@ -240,6 +248,8 @@ v1 capability tokens:
 | `clipboard.text` | Send/receive `clipboard.update` with `text/plain`. |
 | `clipboard.request` | Honor `clipboard.request`. |
 | `clipboard.sensitive` | Understand optional `sensitive` on updates (v1 senders MAY omit). |
+| `clipboard.image` | Send/receive `clipboard.image` / `clipboard.image.cancel` (v1.1). |
+| `clipboard.html` | Send/receive optional `html` / `rtf` on `clipboard.update` (v1.1). |
 | `file.drop` | Send/receive `file.drop.*` on the same WebSocket. |
 | `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
 | `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
@@ -248,12 +258,14 @@ Intersection rules:
 
 1. A feature is **enabled** only if **both** hellos advertise the capability.
 2. Effective `maxClipboardBytes` is `min(self, peer, 1048576)`.
-3. Effective `maxFileDropBytes` is `min(self, peer, 268435456)` when both advertise `file.drop`.
-4. If the intersection does not include `clipboard.text`, either peer MAY close `4403` (clipboard-only apps SHOULD).
-5. `file.drop` is enabled only when **both** hellos advertise it. Missing `file.drop` MUST NOT close the socket.
-6. `deviceId` in hello MUST match the paired device; mismatch → close `4401`.
-7. Notification mirroring is enabled only when **both** hellos include `notification.mirror`. Peers that omit the token MUST ignore `notification.*` types (unknown-type rule still applies).
-8. Quick actions are enabled only when **both** hellos include `action.invoke`. The Mac still default-denies each catalog action until the user grants it.
+3. Effective image limits are the min of each peer’s advertised value and the protocol default. Missing optional limits use the protocol default.
+4. Effective `maxFileDropBytes` is `min(self, peer, 268435456)` when both advertise `file.drop`.
+5. If the intersection does not include `clipboard.text`, either peer MAY close `4403` (clipboard-only apps SHOULD).
+6. `file.drop` is enabled only when **both** hellos advertise it. Missing `file.drop` MUST NOT close the socket.
+7. `deviceId` in hello MUST match the paired device; mismatch → close `4401`.
+8. Peers that omit `clipboard.image` or `clipboard.html` keep **text-only** sync. Senders MUST NOT emit `clipboard.image` or `html`/`rtf` fields to a peer that did not advertise the matching token. Receivers that lack the token MUST ignore those types/fields.
+9. Notification mirroring is enabled only when **both** hellos include `notification.mirror`. Peers that omit the token MUST ignore `notification.*` types (unknown-type rule still applies).
+10. Quick actions are enabled only when **both** hellos include `action.invoke`. The Mac still default-denies each catalog action until the user grants it.
 
 ---
 
@@ -280,6 +292,14 @@ Intersection rules:
 | `byteLength` | yes | `len(utf8(text))`. MUST equal that length. `0` is allowed (empty clipboard). |
 | `originApp` | no | Bundle ID / Android package of the source app when known. |
 | `sensitive` | no | If `true`, the receiver SHOULD skip writing to the system clipboard unless the user opted in to sensitive sync. |
+| `html` | no | Optional `text/html` representation. Requires `htmlSha256` and `htmlByteLength`. |
+| `htmlSha256` | no | Lowercase hex SHA-256 of the UTF-8 bytes of `html`. |
+| `htmlByteLength` | no | `len(utf8(html))`. Max `1048576`. |
+| `rtf` | no | Optional `application/rtf` representation. Requires `rtfSha256` and `rtfByteLength`. |
+| `rtfSha256` | no | Lowercase hex SHA-256 of the UTF-8 bytes of `rtf`. |
+| `rtfByteLength` | no | `len(utf8(rtf))`. Max `1048576`. |
+
+`mimeType` on `clipboard.update` remains `text/plain`. HTML/RTF are extra representations of the same clip. Loop prevention and LWW still use `sha256` of the UTF-8 `text`. Receivers that did not negotiate `clipboard.html` MUST ignore `html`/`rtf` and apply `text` only. Senders MUST keep `text` + `html` + `rtf` UTF-8 bytes small enough that the JSON envelope stays within `maxFrameBytes` (2.5 MiB); if the combined representations would overflow, drop `rtf` first, then `html`.
 
 Reject (do not apply, send `clipboard.ack` with `rejected`) when:
 
@@ -329,7 +349,7 @@ Receivers of `clipboard.update` SHOULD ack within **5 seconds**. Missing acks ar
 }
 ```
 
-The receiver SHOULD respond with a `clipboard.update` of the current clipboard if it is non-empty and allowed, otherwise send nothing if empty. `mimeTypes` omitted means “any v1 type” (`text/plain`).
+The receiver SHOULD respond with a `clipboard.update` of the current clipboard if it is non-empty and allowed, otherwise send nothing if empty. `mimeTypes` omitted means “any negotiated type” (`text/plain`, and `text/html` / `application/rtf` / `image/png` / `image/jpeg` when the matching capability is enabled). If the current clip is an image and `clipboard.image` is negotiated, the receiver SHOULD reply with `clipboard.image` chunk(s) instead of (or in addition to) a text fallback.
 
 **Reconnect resolution (normative):**
 
@@ -360,6 +380,67 @@ stamp = { timestamp, sourceDeviceId, sha256 }
 Apply the winner, then set `current` to the winner’s stamp. Simultaneous copies on Mac and Android therefore converge on one string instead of remaining split.
 
 Clock skew: stamps use the sender’s clock. Pairing and Tailscale do not sync clocks; LWW is best-effort. A badly skewed clock can delay a write until a later copy; it MUST NOT create a loop.
+
+### 6.6 `clipboard.image` (v1.1)
+
+Images travel as JSON text frames. Binary WebSocket frames remain reserved ([§10.1](#101-reserved-binary--chunk-framing)). Each `clipboard.image` envelope carries one Base64 chunk of a PNG or JPEG.
+
+```json
+{
+  "transferId": "550e8400-e29b-41d4-a716-446655440099",
+  "mimeType": "image/png",
+  "width": 1,
+  "height": 1,
+  "sha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+  "byteLength": 67,
+  "chunkIndex": 0,
+  "chunkCount": 1,
+  "chunkSha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+  "chunkByteLength": 67,
+  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+  "sensitive": false
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `transferId` | yes | UUID grouping every chunk of one image. |
+| `mimeType` | yes | `image/png` or `image/jpeg`. |
+| `width` / `height` | yes | Pixel dimensions after any sender-side downscale. `1`–`4096`. |
+| `sha256` | yes | SHA-256 of the **full** decoded image bytes. |
+| `byteLength` | yes | Full decoded size. `1`–`8388608` (8 MiB). |
+| `chunkIndex` | yes | Zero-based index. |
+| `chunkCount` | yes | `1`–`16`. MUST equal `ceil(byteLength / 524288)` when chunks are `524288` bytes, or `1` when the image fits in one chunk. |
+| `chunkSha256` | yes | SHA-256 of **this chunk’s** decoded bytes. |
+| `chunkByteLength` | yes | Decoded size of this chunk. `1`–`524288`. |
+| `data` | yes | Standard Base64 of this chunk. |
+| `originApp` / `sensitive` | no | Same meaning as `clipboard.update`. |
+
+Senders MUST downscale so both dimensions are ≤ the negotiated max dimension and the encoded bytes are ≤ the negotiated max image size. Prefer PNG when the source is PNG and still fits; otherwise JPEG.
+
+Receivers:
+
+1. Reject the chunk (`clipboard.ack` `rejected`) on schema, MIME, size, Base64, or chunk-hash failure.
+2. Buffer chunks by `transferId` until `chunkCount` unique indexes arrive.
+3. Concatenate in index order, then verify full `sha256` and `byteLength`. Mismatch → `hash_mismatch` / `byte_length_mismatch` and drop the buffer. The assembled bytes MUST match the declared MIME magic (`image/png` or `image/jpeg`); otherwise reject `unsupported_mime`. Receivers SHOULD cap in-flight `transferId` buffers (for example 4) and evict the oldest incomplete transfer.
+4. Apply LWW using the **first** chunk’s envelope `timestamp` and `sourceDeviceId`, with stamp identity = full image `sha256`.
+5. Write the image to the system clipboard. Loop prevention uses the image `sha256` as `lastRemoteAppliedHash`.
+6. Ack each chunk. Intermediate chunks MAY ack `applied` once buffered; the final assembled image acks `applied` or `duplicate`.
+
+Single-chunk images (`chunkCount == 1`) MUST have `chunkSha256 == sha256` and `chunkByteLength == byteLength`.
+
+### 6.7 Progress and `clipboard.image.cancel`
+
+Progress is local: `chunksCompleted / chunkCount`. Either peer MAY cancel an in-flight transfer:
+
+```json
+{
+  "transferId": "550e8400-e29b-41d4-a716-446655440099",
+  "reason": "user_cancelled"
+}
+```
+
+Receivers MUST drop the matching buffer and MUST NOT write a partial image. Senders MUST stop emitting further chunks for that `transferId`. Unknown `transferId` is ignored. `reason` is an optional snake_case token (`user_cancelled`, `too_large`, `timeout`).
 
 ---
 
@@ -774,7 +855,7 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 - Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log clipboard `text`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, or file chunk `data`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, and `transferId` only.
+- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, or image/file chunk `data`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, and `transferId` only.
 
 ---
 
@@ -785,6 +866,8 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 | [`envelope.json`](schemas/envelope.json) | WebSocket envelope |
 | [`device.hello.json`](schemas/device.hello.json) | Hello payload |
 | [`clipboard.update.json`](schemas/clipboard.update.json) | Clipboard payload |
+| [`clipboard.image.json`](schemas/clipboard.image.json) | Image chunk payload |
+| [`clipboard.image.cancel.json`](schemas/clipboard.image.cancel.json) | Image transfer cancel |
 | [`clipboard.ack.json`](schemas/clipboard.ack.json) | Ack payload |
 | [`clipboard.request.json`](schemas/clipboard.request.json) | Request payload |
 | [`notification.post.json`](schemas/notification.post.json) | Notification post payload |

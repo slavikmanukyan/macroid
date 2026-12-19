@@ -1,0 +1,20 @@
+{
+  "id": "clipboard-image-png-chunk1",
+  "description": "Second of two chunks for the same 1x1 PNG transfer.",
+  "schema": "clipboard.image",
+  "expect": "valid",
+  "document": {
+    "transferId": "550e8400-e29b-41d4-a716-446655440099",
+    "mimeType": "image/png",
+    "width": 1,
+    "height": 1,
+    "sha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "byteLength": 67,
+    "sensitive": false,
+    "chunkIndex": 1,
+    "chunkCount": 2,
+    "chunkSha256": "8db36bb973742e3e03f8f53d7a0503e470d9cd10e2e39726ef4e362794b3e6b4",
+    "chunkByteLength": 32,
+    "data": "AApJREFUeJxjAAEAAAUAAQ0KLbQAAAAASUVORK5CYII="
+  }
+}

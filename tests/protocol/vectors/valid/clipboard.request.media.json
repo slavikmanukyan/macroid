@@ -1,0 +1,13 @@
+{
+  "id": "clipboard-request-media",
+  "description": "Request may list image and rich-text MIME types after v1.1 negotiation.",
+  "schema": "clipboard.request",
+  "expect": "valid",
+  "document": {
+    "mimeTypes": [
+      "image/png",
+      "text/html",
+      "text/plain"
+    ]
+  }
+}

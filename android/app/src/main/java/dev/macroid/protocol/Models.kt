@@ -5,6 +5,10 @@ import kotlinx.serialization.Serializable
 const val PROTOCOL_VERSION = 1
 const val DEFAULT_PORT = 17_490
 const val MAX_CLIPBOARD_BYTES = 1_048_576
+const val MAX_CLIPBOARD_HTML_BYTES = 1_048_576
+const val MAX_CLIPBOARD_IMAGE_BYTES = 8_388_608
+const val MAX_CLIPBOARD_IMAGE_DIMENSION = 4_096
+const val MAX_IMAGE_CHUNK_BYTES = 524_288
 const val MAX_FRAME_BYTES = 2_621_440
 const val MAX_FILE_DROP_BYTES = 268_435_456
 const val FILE_DROP_CHUNK_BYTES = 262_144
@@ -19,6 +23,8 @@ object MessageTypes {
     const val CLIPBOARD_UPDATE = "clipboard.update"
     const val CLIPBOARD_ACK = "clipboard.ack"
     const val CLIPBOARD_REQUEST = "clipboard.request"
+    const val CLIPBOARD_IMAGE = "clipboard.image"
+    const val CLIPBOARD_IMAGE_CANCEL = "clipboard.image.cancel"
     const val NOTIFICATION_POST = "notification.post"
     const val NOTIFICATION_DISMISS = "notification.dismiss"
     const val NOTIFICATION_ACTION = "notification.action"
@@ -68,6 +74,9 @@ data class DeviceHello(
     @Serializable
     data class Limits(
         val maxClipboardBytes: Int = MAX_CLIPBOARD_BYTES,
+        val maxClipboardHtmlBytes: Int? = MAX_CLIPBOARD_HTML_BYTES,
+        val maxClipboardImageBytes: Int? = MAX_CLIPBOARD_IMAGE_BYTES,
+        val maxClipboardImageDimension: Int? = MAX_CLIPBOARD_IMAGE_DIMENSION,
         val maxFileDropBytes: Int? = MAX_FILE_DROP_BYTES
     )
 
@@ -80,6 +89,16 @@ data class DeviceHello(
             Capabilities.FILE_DROP,
             Capabilities.NOTIFICATION_MIRROR
         )
+        val V11_CAPABILITIES = listOf(
+            "action.invoke",
+            "clipboard.html",
+            "clipboard.image",
+            "clipboard.request",
+            "clipboard.sensitive",
+            "clipboard.text",
+            "file.drop",
+            "notification.mirror"
+        )
     }
 }
 
@@ -90,9 +109,102 @@ data class ClipboardUpdate(
     val sha256: String,
     val byteLength: Int,
     val originApp: String? = null,
-    val sensitive: Boolean? = null
+    val sensitive: Boolean? = null,
+    val html: String? = null,
+    val htmlSha256: String? = null,
+    val htmlByteLength: Int? = null,
+    val rtf: String? = null,
+    val rtfSha256: String? = null,
+    val rtfByteLength: Int? = null,
 ) {
-    companion object
+    companion object {
+        fun utf8Text(
+            text: String,
+            originApp: String? = null,
+            sensitive: Boolean? = null,
+            html: String? = null,
+            rtf: String? = null,
+        ): ClipboardUpdate {
+            val snapshot = ClipboardDigest.snapshot(text)
+            val htmlSnap = html?.let { ClipboardDigest.snapshot(it) }
+            val rtfSnap = rtf?.let { ClipboardDigest.snapshot(it) }
+            return ClipboardUpdate(
+                text = snapshot.text,
+                sha256 = snapshot.sha256,
+                byteLength = snapshot.byteLength,
+                originApp = originApp,
+                sensitive = sensitive,
+                html = html,
+                htmlSha256 = htmlSnap?.sha256,
+                htmlByteLength = htmlSnap?.byteLength,
+                rtf = rtf,
+                rtfSha256 = rtfSnap?.sha256,
+                rtfByteLength = rtfSnap?.byteLength,
+            ).trimmedToFrameBudget()
+        }
+    }
+
+    /** Drop RTF, then HTML, until text + rich representations fit in one frame. */
+    fun trimmedToFrameBudget(maxFrameBytes: Int = MAX_FRAME_BYTES): ClipboardUpdate {
+        val budget = maxOf(0, maxFrameBytes - 8_192)
+        fun combined(htmlBytes: Int?, rtfBytes: Int?) =
+            byteLength + (htmlBytes ?: 0) + (rtfBytes ?: 0)
+        var nextHtml = html
+        var nextHtmlSha = htmlSha256
+        var nextHtmlLen = htmlByteLength
+        var nextRtf = rtf
+        var nextRtfSha = rtfSha256
+        var nextRtfLen = rtfByteLength
+        if (combined(nextHtmlLen, nextRtfLen) > budget) {
+            nextRtf = null
+            nextRtfSha = null
+            nextRtfLen = null
+        }
+        if (combined(nextHtmlLen, nextRtfLen) > budget) {
+            nextHtml = null
+            nextHtmlSha = null
+            nextHtmlLen = null
+        }
+        return copy(
+            html = nextHtml,
+            htmlSha256 = nextHtmlSha,
+            htmlByteLength = nextHtmlLen,
+            rtf = nextRtf,
+            rtfSha256 = nextRtfSha,
+            rtfByteLength = nextRtfLen,
+        )
+    }
+}
+
+@Serializable
+data class ClipboardImage(
+    val transferId: String,
+    val mimeType: String,
+    val width: Int,
+    val height: Int,
+    val sha256: String,
+    val byteLength: Int,
+    val chunkIndex: Int,
+    val chunkCount: Int,
+    val chunkSha256: String,
+    val chunkByteLength: Int,
+    val data: String,
+    val originApp: String? = null,
+    val sensitive: Boolean? = null,
+)
+
+@Serializable
+data class ClipboardImageCancel(
+    val transferId: String,
+    val reason: String? = null,
+)
+
+object ClipboardCapabilities {
+    fun imageEnabled(local: List<String>, peer: List<String>): Boolean =
+        "clipboard.image" in local && "clipboard.image" in peer
+
+    fun htmlEnabled(local: List<String>, peer: List<String>): Boolean =
+        "clipboard.html" in local && "clipboard.html" in peer
 }
 
 @Serializable

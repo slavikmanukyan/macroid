@@ -9,6 +9,8 @@ class FakeClipboardAccess(
     var text: String? = null,
     var sensitive: Boolean = false,
     var originPackage: String? = null,
+    var html: String? = null,
+    var image: LocalClipboardImage? = null,
 ) : ClipboardAccess {
     var itemZeroReads: Int = 0
         private set
@@ -26,12 +28,26 @@ class FakeClipboardAccess(
             text = coerced,
             sensitive = sensitive,
             originPackage = originPackage,
+            html = html,
+            image = image,
         )
     }
 
-    override fun writeText(text: String, sensitive: Boolean) {
+    override fun writeText(text: String, sensitive: Boolean, html: String?) {
         writes += 1
         this.text = text
+        this.html = html
+        this.image = null
+        this.itemCount = 1
+        this.sensitive = sensitive
+        listeners.toList().forEach { it.invoke() }
+    }
+
+    override fun writeImage(bytes: ByteArray, mimeType: String, sensitive: Boolean) {
+        writes += 1
+        this.image = LocalClipboardImage(bytes, mimeType, 1, 1)
+        this.text = null
+        this.html = null
         this.itemCount = 1
         this.sensitive = sensitive
         listeners.toList().forEach { it.invoke() }

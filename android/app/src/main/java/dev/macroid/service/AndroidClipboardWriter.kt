@@ -3,6 +3,7 @@ package dev.macroid.service
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import dev.macroid.clipboard.AndroidClipboardAccess
 import dev.macroid.clipboard.ClipboardWriting
 import dev.macroid.protocol.ClipboardSnapshot
 
@@ -18,5 +19,9 @@ class AndroidClipboardWriter(
     override fun write(snapshot: ClipboardSnapshot) {
         val clipboard = appContext.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("Macroid", snapshot.text))
+    }
+
+    fun writeImage(bytes: ByteArray, mimeType: String) {
+        AndroidClipboardAccess(appContext).writeImage(bytes, mimeType)
     }
 }

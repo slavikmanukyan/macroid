@@ -21,6 +21,8 @@ final class AppModel {
     private(set) var lastActionMessage: String?
     private(set) var isBusy = false
     private(set) var peerSessionActive = false
+    private(set) var mediaProgress: Double?
+    private(set) var mediaTransferLabel: String?
     private(set) var pendingFileDrop: PendingFileDrop?
     private(set) var fileDropProgress: FileDropProgress?
     private(set) var lastReceivedFileName: String?
@@ -31,6 +33,9 @@ final class AppModel {
     var launchAtLogin: Bool
     var showMirroredNotifications: Bool
     var portDraft: String
+    var syncMedia: Bool
+    var maxImageBytes: Int
+    var maxImageDimension: Int
     private(set) var allowedActions: Set<String>
     private(set) var lastQuickActionMessage: String?
 
@@ -52,7 +57,7 @@ final class AppModel {
     let fileDrop: FileDropEngine
     private let notificationMirror: NotificationMirrorController
     private let notificationPresenter: any MirroredNotificationPresenting
-    private var peerCapabilities: Set<String> = []
+    private(set) var peerCapabilities: Set<String> = Set(DeviceHello.v1Capabilities)
     private let actionExecutor: any ActionExecuting
 
     private var historyStore = ClipboardHistory()
@@ -63,6 +68,8 @@ final class AppModel {
     private var liveHost: MacroidServer?
     private var boundHostAddress: String?
     private var advertisedHostName: String?
+    private var outboundImageTransferId: LowercaseUUID?
+    private var outboundImageCancelled = false
 
     init(
         discovery: any TailscaleDiscovering,
@@ -109,7 +116,11 @@ final class AppModel {
         self.launchAtLogin = settings.launchAtLogin
         self.showMirroredNotifications = settings.showMirroredNotifications
         self.portDraft = String(settings.serverPort)
+        self.syncMedia = settings.syncMedia
+        self.maxImageBytes = settings.maxImageBytes
+        self.maxImageDimension = settings.maxImageDimension
         self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
+        applyClipboardMediaSettings()
         self.notificationMirror.showBannersEnabled = settings.showMirroredNotifications
         self.notificationMirror.sendDismiss = { [weak self] key, peerId in
             await self?.sendNotificationDismiss(key, to: peerId)
@@ -208,6 +219,35 @@ final class AppModel {
         recomputeStatus()
     }
 
+    func setSyncMedia(_ enabled: Bool) {
+        syncMedia = enabled
+        persistSettings()
+        applyClipboardMediaSettings()
+        Task { await restartServer() }
+    }
+
+    func setMaxImageBytes(_ value: Int) {
+        maxImageBytes = AppSettings.sanitizedImageBytes(value)
+        persistSettings()
+        applyClipboardMediaSettings()
+    }
+
+    func setMaxImageDimension(_ value: Int) {
+        maxImageDimension = AppSettings.sanitizedImageDimension(value)
+        persistSettings()
+        applyClipboardMediaSettings()
+    }
+
+    func cancelMediaTransfer() {
+        outboundImageCancelled = true
+        if let transferId = outboundImageTransferId {
+            Task { await sendImageCancel(transferId, reason: "user_cancelled") }
+        }
+        mediaProgress = nil
+        mediaTransferLabel = nil
+        lastActionMessage = "Media transfer cancelled."
+    }
+
     func setShowMirroredNotifications(_ enabled: Bool) {
         showMirroredNotifications = enabled
         notificationMirror.showBannersEnabled = enabled
@@ -277,6 +317,16 @@ final class AppModel {
     func pushClipboardNow() async {
         guard status != .tailscaleOffline else {
             lastActionMessage = "Connect Tailscale before pushing the clipboard."
+            return
+        }
+        if syncMedia, peerSupportsImage, let image = allowedClipboardImage() {
+            do {
+                try await sendClipboardImage(image)
+                lastActionMessage = "Clipboard image pushed to the paired phone."
+                lastError = nil
+            } catch {
+                lastActionMessage = "Clipboard image captured, but the phone is not connected."
+            }
             return
         }
         guard let snapshot = allowedClipboardSnapshot() else {
@@ -415,6 +465,20 @@ final class AppModel {
         Task { try? await sendClipboardUpdate(snapshot) }
     }
 
+    func handleLocalImageChange(_ image: PreparedClipboardImage) {
+        historyStore.record(
+            text: "[image] \(image.mimeType) \(image.width)×\(image.height)",
+            sha256: image.sha256,
+            byteLength: image.data.count,
+            originApp: nil,
+            sensitive: false,
+            direction: .local
+        )
+        publishHistory()
+        guard autoSync, syncMedia, peerSupportsImage else { return }
+        Task { try? await sendClipboardImage(image) }
+    }
+
     func handleInboundClipboard(
         _ update: ClipboardUpdate,
         envelopeId: LowercaseUUID,
@@ -521,6 +585,13 @@ final class AppModel {
         clipboard?.onLocalChange = { [weak self] snapshot in
             Task { @MainActor in
                 self?.handleLocalClipboardChange(snapshot)
+            }
+        }
+        if let controller = clipboard as? PasteboardController {
+            controller.onLocalImageChange = { [weak self] image in
+                Task { @MainActor in
+                    self?.handleLocalImageChange(image)
+                }
             }
         }
         if autoSync {
@@ -645,8 +716,18 @@ final class AppModel {
                 sourceDeviceId: envelope.sourceDeviceId.description
             )
         case .clipboardRequest:
-            if let snapshot = allowedClipboardSnapshot() {
+            if syncMedia, peerSupportsImage, let image = allowedClipboardImage() {
+                try? await sendClipboardImage(image)
+            } else if let snapshot = allowedClipboardSnapshot() {
                 try? await sendClipboardUpdate(snapshot)
+            }
+        case .clipboardImage:
+            await handleInboundImage(envelope)
+        case .clipboardImageCancel:
+            if let cancel = try? EnvelopePayload.decode(ClipboardImageCancel.self, from: envelope) {
+                (clipboard as? any ClipboardImageApplying)?.cancelImageTransfer(cancel.transferId.description)
+                mediaProgress = nil
+                mediaTransferLabel = nil
             }
         default:
             return
@@ -690,13 +771,146 @@ final class AppModel {
         guard let sender else {
             throw TransportError.unauthorized
         }
-        let update = try ClipboardUpdate.utf8Text(snapshot.text)
+        var html: String?
+        var rtf: String?
+        if syncMedia, peerSupportsHTML, let controller = clipboard as? PasteboardController {
+            let rich = controller.currentRichRepresentations()
+            html = rich.html.flatMap { value in
+                ClipboardDigest.snapshot(of: value).byteLength <= MacroidConstants.maxClipboardHtmlBytes ? value : nil
+            }
+            rtf = rich.rtf.flatMap { value in
+                ClipboardDigest.snapshot(of: value).byteLength <= MacroidConstants.maxClipboardHtmlBytes ? value : nil
+            }
+        }
+        let update = try ClipboardUpdate.utf8Text(snapshot.text, html: html, rtf: rtf)
         let envelope = AnyEnvelope(
             type: .clipboardUpdate,
             sourceDeviceId: deviceId,
             payload: try EnvelopePayload.encode(update)
         )
         try await sender.send(envelope)
+    }
+
+    private var peerSupportsImage: Bool {
+        ClipboardCapabilities.imageEnabled(local: localCapabilities, peer: Array(peerCapabilities))
+    }
+
+    private var peerSupportsHTML: Bool {
+        ClipboardCapabilities.htmlEnabled(local: localCapabilities, peer: Array(peerCapabilities))
+    }
+
+    private var localCapabilities: [String] {
+        syncMedia ? DeviceHello.v11Capabilities : DeviceHello.v1Capabilities
+    }
+
+    private func allowedClipboardImage() -> PreparedClipboardImage? {
+        (clipboard as? any ClipboardImageApplying)?.currentAllowedImage()
+    }
+
+    private func sendClipboardImage(_ image: PreparedClipboardImage) async throws {
+        guard let sender else { throw TransportError.unauthorized }
+        let chunks = try ClipboardImageChunks.split(
+            data: image.data,
+            mimeType: image.mimeType,
+            width: image.width,
+            height: image.height
+        )
+        outboundImageCancelled = false
+        outboundImageTransferId = chunks.first?.transferId
+        mediaTransferLabel = "Sending image"
+        mediaProgress = 0
+        for (index, chunk) in chunks.enumerated() {
+            if outboundImageCancelled {
+                if let transferId = outboundImageTransferId {
+                    await sendImageCancel(transferId, reason: "user_cancelled")
+                }
+                mediaProgress = nil
+                mediaTransferLabel = nil
+                return
+            }
+            let envelope = AnyEnvelope(
+                type: .clipboardImage,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(chunk)
+            )
+            try await sender.send(envelope)
+            mediaProgress = Double(index + 1) / Double(chunks.count)
+        }
+        mediaProgress = nil
+        mediaTransferLabel = nil
+        outboundImageTransferId = nil
+        historyStore.record(
+            text: "[image] \(image.mimeType) \(image.width)×\(image.height)",
+            sha256: image.sha256,
+            byteLength: image.data.count,
+            originApp: nil,
+            sensitive: false,
+            direction: .manualPush
+        )
+        publishHistory()
+    }
+
+    private func sendImageCancel(_ transferId: LowercaseUUID, reason: String) async {
+        guard let sender else { return }
+        let payload = ClipboardImageCancel(transferId: transferId, reason: reason)
+        guard let encoded = try? EnvelopePayload.encode(payload) else { return }
+        let envelope = AnyEnvelope(
+            type: .clipboardImageCancel,
+            sourceDeviceId: deviceId,
+            payload: encoded
+        )
+        try? await sender.send(envelope)
+    }
+
+    private func handleInboundImage(_ envelope: AnyEnvelope) async {
+        guard syncMedia, peerSupportsImage else {
+            await sendClipboardAck(
+                .rejected(ClipboardRejectReason.unsupportedMime),
+                messageId: envelope.id,
+                to: envelope.sourceDeviceId.description
+            )
+            return
+        }
+        guard let image = try? EnvelopePayload.decode(ClipboardImage.self, from: envelope) else {
+            await sendClipboardAck(
+                .rejected(ClipboardRejectReason.hashMismatch),
+                messageId: envelope.id,
+                to: envelope.sourceDeviceId.description
+            )
+            return
+        }
+        mediaTransferLabel = "Receiving image"
+        mediaProgress = Double(image.chunkIndex + 1) / Double(max(image.chunkCount, 1))
+        let outcome: (result: ClipboardApplyResult?, assembled: Data?)
+        if let controller = clipboard as? PasteboardController {
+            outcome = controller.ingestImageChunk(
+                image,
+                timestamp: envelope.timestamp,
+                sourceDeviceId: envelope.sourceDeviceId.description
+            )
+        } else {
+            outcome = (.rejected(ClipboardRejectReason.unsupportedMime), nil)
+        }
+        if let result = outcome.result {
+            if result.status == .applied, outcome.assembled != nil {
+                historyStore.record(
+                    text: "[image] \(image.mimeType) \(image.width)×\(image.height)",
+                    sha256: image.sha256,
+                    byteLength: image.byteLength,
+                    originApp: image.originApp,
+                    sensitive: false,
+                    direction: .remote
+                )
+                publishHistory()
+                mediaProgress = nil
+                mediaTransferLabel = nil
+            } else if result.status == .rejected {
+                lastError = "Inbound clipboard image was rejected."
+                mediaProgress = nil
+                mediaTransferLabel = nil
+            }
+            await sendClipboardAck(result, messageId: envelope.id, to: envelope.sourceDeviceId.description)
+        }
     }
 
     private func sendNotificationDismiss(_ key: String, to peerId: LowercaseUUID?) async {
@@ -786,7 +1000,8 @@ final class AppModel {
             let identity = HostIdentity(
                 deviceId: deviceId,
                 deviceName: deviceName,
-                appVersion: "0.1.0"
+                appVersion: "0.1.0",
+                capabilities: localCapabilities
             )
             let host = try hostBuilder?.makeHost(
                 bindAddress: bindAddress,
@@ -962,9 +1177,19 @@ final class AppModel {
                 serverPort: serverPort,
                 launchAtLogin: launchAtLogin,
                 showMirroredNotifications: showMirroredNotifications,
+                syncMedia: syncMedia,
+                maxImageBytes: maxImageBytes,
+                maxImageDimension: maxImageDimension,
                 allowedActions: Array(allowedActions).sorted()
             )
         )
+    }
+
+    private func applyClipboardMediaSettings() {
+        guard let controller = clipboard as? PasteboardController else { return }
+        controller.syncMedia = syncMedia
+        controller.maxImageBytes = maxImageBytes
+        controller.maxImageDimension = maxImageDimension
     }
 
     private func applyLaunchAtLoginPreference() {

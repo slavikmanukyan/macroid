@@ -35,6 +35,20 @@ public protocol ClipboardInboundApplying: Sendable {
     func currentAllowedSnapshot() -> ClipboardSnapshot?
 }
 
+/// Applies inbound `clipboard.image` payloads after chunk reassembly.
+public protocol ClipboardImageApplying: Sendable {
+    func applyInboundImage(
+        data: Data,
+        mimeType: String,
+        sha256: String,
+        timestamp: Date,
+        sourceDeviceId: String,
+        sensitive: Bool?
+    ) -> ClipboardApplyResult
+    func currentAllowedImage() -> PreparedClipboardImage?
+    func cancelImageTransfer(_ transferId: String)
+}
+
 /// Default bundle IDs that SHOULD be excluded. Implementations copy this set;
 /// users can extend it. These are public product IDs, not secrets.
 public enum ClipboardExclusions: Sendable {

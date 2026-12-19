@@ -37,6 +37,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onAutoSyncChange: (Boolean) -> Unit,
     onSyncSensitiveChange: (Boolean) -> Unit,
+    onSyncMediaChange: (Boolean) -> Unit,
+    onMaxImageBytesChange: (Int) -> Unit,
+    onMaxImageDimensionChange: (Int) -> Unit,
     onShizukuAutoSyncChange: (Boolean) -> Unit,
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
@@ -93,6 +96,41 @@ fun SettingsScreen(
                     )
                 }
                 Switch(checked = state.syncSensitive, onCheckedChange = onSyncSensitiveChange)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.sync_media), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.sync_media_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.syncMedia, onCheckedChange = onSyncMediaChange)
+            }
+            if (state.syncMedia) {
+                Text(stringResource(R.string.max_image_size, state.maxImageBytes / 1_048_576))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onMaxImageBytesChange(state.maxImageBytes - 1_048_576) }) {
+                        Text("−")
+                    }
+                    OutlinedButton(onClick = { onMaxImageBytesChange(state.maxImageBytes + 1_048_576) }) {
+                        Text("+")
+                    }
+                }
+                Text(stringResource(R.string.max_image_dimension, state.maxImageDimension))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onMaxImageDimensionChange(state.maxImageDimension - 256) }) {
+                        Text("−")
+                    }
+                    OutlinedButton(onClick = { onMaxImageDimensionChange(state.maxImageDimension + 256) }) {
+                        Text("+")
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

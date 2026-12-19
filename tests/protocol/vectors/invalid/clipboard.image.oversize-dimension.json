@@ -1,0 +1,20 @@
+{
+  "id": "clipboard-image-oversize-dimension",
+  "description": "Image dimensions above 4096 are schema-invalid.",
+  "schema": "clipboard.image",
+  "expect": "schema_invalid",
+  "document": {
+    "transferId": "550e8400-e29b-41d4-a716-446655440099",
+    "mimeType": "image/png",
+    "width": 4097,
+    "height": 1,
+    "sha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "byteLength": 67,
+    "chunkIndex": 0,
+    "chunkCount": 1,
+    "chunkSha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "chunkByteLength": 67,
+    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+    "sensitive": false
+  }
+}

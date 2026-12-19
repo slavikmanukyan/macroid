@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/clipboard.image.json",
+  "title": "clipboard.image payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "transferId",
+    "mimeType",
+    "width",
+    "height",
+    "sha256",
+    "byteLength",
+    "chunkIndex",
+    "chunkCount",
+    "chunkSha256",
+    "chunkByteLength",
+    "data"
+  ],
+  "properties": {
+    "transferId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "mimeType": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/imageMimeType"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096
+    },
+    "sha256": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/sha256"
+    },
+    "byteLength": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8388608
+    },
+    "chunkIndex": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 15
+    },
+    "chunkCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16
+    },
+    "chunkSha256": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/sha256"
+    },
+    "chunkByteLength": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 524288
+    },
+    "data": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/base64"
+    },
+    "originApp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sensitive": {
+      "type": "boolean"
+    }
+  }
+}

@@ -11,6 +11,7 @@ Exit status is 0 only when every schema and vector passes.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sys
@@ -28,6 +29,7 @@ INVARIANT_INVALID = "invariant_invalid"
 ALLOWED_EXPECT = {VALID_EXPECT, SCHEMA_INVALID, INVARIANT_INVALID}
 
 CLIPBOARD_UPDATE = "clipboard.update"
+CLIPBOARD_IMAGE = "clipboard.image"
 FILE_DROP_CHUNK = "file.drop.chunk"
 
 
@@ -161,37 +163,97 @@ def fallback_validate(schema: dict[str, Any], instance: Any) -> list[str]:
     return errors
 
 
-def clipboard_invariants(payload: dict[str, Any]) -> list[str]:
+def _utf8_digest_errors(label: str, text: Any, byte_length: Any, sha256: Any) -> list[str]:
     errors: list[str] = []
-    text = payload.get("text")
     if not isinstance(text, str):
-        return ["clipboard.update: 'text' must be a string for invariant checks"]
+        return [f"{label}: value must be a string for invariant checks"]
     encoded = text.encode("utf-8")
     expected_len = len(encoded)
     expected_hash = hashlib.sha256(encoded).hexdigest()
-    actual_len = payload.get("byteLength")
-    actual_hash = payload.get("sha256")
-    if actual_len != expected_len:
-        errors.append(
-            f"byteLength {actual_len!r} != len(utf-8(text)) {expected_len}"
+    if byte_length != expected_len:
+        errors.append(f"{label} byteLength {byte_length!r} != len(utf-8) {expected_len}")
+    if sha256 != expected_hash:
+        errors.append(f"{label} sha256 {sha256!r} != sha256(utf-8) {expected_hash}")
+    return errors
+
+
+def clipboard_invariants(payload: dict[str, Any]) -> list[str]:
+    errors = _utf8_digest_errors(
+        "clipboard.update",
+        payload.get("text"),
+        payload.get("byteLength"),
+        payload.get("sha256"),
+    )
+    if "html" in payload or "htmlSha256" in payload or "htmlByteLength" in payload:
+        errors.extend(
+            _utf8_digest_errors(
+                "html",
+                payload.get("html"),
+                payload.get("htmlByteLength"),
+                payload.get("htmlSha256"),
+            )
         )
-    if actual_hash != expected_hash:
-        errors.append(
-            f"sha256 {actual_hash!r} != sha256(utf-8(text)) {expected_hash}"
+    if "rtf" in payload or "rtfSha256" in payload or "rtfByteLength" in payload:
+        errors.extend(
+            _utf8_digest_errors(
+                "rtf",
+                payload.get("rtf"),
+                payload.get("rtfByteLength"),
+                payload.get("rtfSha256"),
+            )
         )
     return errors
 
 
-def extract_clipboard_payloads(schema_name: str, document: Any) -> list[dict[str, Any]]:
-    payloads: list[dict[str, Any]] = []
+def clipboard_image_invariants(payload: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    data = payload.get("data")
+    if not isinstance(data, str):
+        return ["clipboard.image: 'data' must be a Base64 string"]
+    try:
+        decoded = base64.b64decode(data, validate=True)
+    except Exception:
+        return ["clipboard.image: 'data' is not valid Base64"]
+    expected_len = len(decoded)
+    expected_hash = hashlib.sha256(decoded).hexdigest()
+    if payload.get("chunkByteLength") != expected_len:
+        errors.append(
+            f"chunkByteLength {payload.get('chunkByteLength')!r} != decoded length {expected_len}"
+        )
+    if payload.get("chunkSha256") != expected_hash:
+        errors.append(
+            f"chunkSha256 {payload.get('chunkSha256')!r} != sha256(chunk) {expected_hash}"
+        )
+    chunk_count = payload.get("chunkCount")
+    chunk_index = payload.get("chunkIndex")
+    if isinstance(chunk_count, int) and isinstance(chunk_index, int) and chunk_index >= chunk_count:
+        errors.append(f"chunkIndex {chunk_index} >= chunkCount {chunk_count}")
+    if chunk_count == 1:
+        if payload.get("sha256") != expected_hash:
+            errors.append("single-chunk sha256 must equal chunkSha256")
+        if payload.get("byteLength") != expected_len:
+            errors.append("single-chunk byteLength must equal chunkByteLength")
+    return errors
+
+
+def extract_clipboard_payloads(schema_name: str, document: Any) -> list[tuple[str, dict[str, Any]]]:
+    payloads: list[tuple[str, dict[str, Any]]] = []
     if not isinstance(document, dict):
         return payloads
     if schema_name in {CLIPBOARD_UPDATE, "clipboard.update.json"}:
-        payloads.append(document)
+        payloads.append((CLIPBOARD_UPDATE, document))
+        return payloads
+    if schema_name in {CLIPBOARD_IMAGE, "clipboard.image.json"}:
+        payloads.append((CLIPBOARD_IMAGE, document))
         return payloads
     if schema_name in {"envelope", "envelope.json"}:
-        if document.get("type") == CLIPBOARD_UPDATE and isinstance(document.get("payload"), dict):
-            payloads.append(document["payload"])
+        payload = document.get("payload")
+        if not isinstance(payload, dict):
+            return payloads
+        if document.get("type") == CLIPBOARD_UPDATE:
+            payloads.append((CLIPBOARD_UPDATE, payload))
+        elif document.get("type") == CLIPBOARD_IMAGE:
+            payloads.append((CLIPBOARD_IMAGE, payload))
     return payloads
 
 
@@ -331,8 +393,11 @@ def main() -> int:
 
         schema_errors = validate_schema_instance(schema, document)
         invariant_errors: list[str] = []
-        for payload in extract_clipboard_payloads(schema_name, document):
-            invariant_errors.extend(clipboard_invariants(payload))
+        for kind, payload in extract_clipboard_payloads(schema_name, document):
+            if kind == CLIPBOARD_IMAGE:
+                invariant_errors.extend(clipboard_image_invariants(payload))
+            else:
+                invariant_errors.extend(clipboard_invariants(payload))
         for payload in extract_file_drop_chunk_payloads(schema_name, document):
             invariant_errors.extend(file_drop_chunk_invariants(payload))
 

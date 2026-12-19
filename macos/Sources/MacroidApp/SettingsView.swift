@@ -40,6 +40,33 @@ struct SettingsView: View {
                     get: { model.autoSync },
                     set: { model.setAutoSync($0) }
                 ))
+                Toggle("Sync clipboard images and rich text", isOn: Binding(
+                    get: { model.syncMedia },
+                    set: { model.setSyncMedia($0) }
+                ))
+                Stepper(
+                    "Max image size: \(model.maxImageBytes / 1_048_576) MiB",
+                    value: Binding(
+                        get: { model.maxImageBytes },
+                        set: { model.setMaxImageBytes($0) }
+                    ),
+                    in: 65_536...MacroidConstants.maxClipboardImageBytes,
+                    step: 1_048_576
+                )
+                .disabled(!model.syncMedia)
+                Stepper(
+                    "Max image dimension: \(model.maxImageDimension) px",
+                    value: Binding(
+                        get: { model.maxImageDimension },
+                        set: { model.setMaxImageDimension($0) }
+                    ),
+                    in: 64...MacroidConstants.maxClipboardImageDimension,
+                    step: 256
+                )
+                .disabled(!model.syncMedia)
+                Text("Images larger than the cap are downscaled before sending. Peers without clipboard.image stay text-only.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("Launch at login", isOn: Binding(
                     get: { model.launchAtLogin },
                     set: { model.setLaunchAtLogin($0) }

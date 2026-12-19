@@ -32,6 +32,9 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     private let mirroredNotificationsKey = "dev.macroid.settings.showMirroredNotifications"
     private let allowedActionsKey = "dev.macroid.settings.allowedActions"
     private let deviceIdKey = "dev.macroid.settings.deviceId"
+    private let mediaKey = "dev.macroid.settings.syncMedia"
+    private let maxImageBytesKey = "dev.macroid.settings.maxImageBytes"
+    private let maxImageDimensionKey = "dev.macroid.settings.maxImageDimension"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -41,6 +44,9 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         let autoSync = defaults.object(forKey: autoSyncKey) as? Bool ?? AppSettings.default.autoSync
         let storedPort = defaults.object(forKey: portKey) as? Int ?? AppSettings.default.serverPort
         let launch = defaults.object(forKey: launchKey) as? Bool ?? AppSettings.default.launchAtLogin
+        let media = defaults.object(forKey: mediaKey) as? Bool ?? AppSettings.default.syncMedia
+        let maxBytes = defaults.object(forKey: maxImageBytesKey) as? Int ?? AppSettings.default.maxImageBytes
+        let maxDimension = defaults.object(forKey: maxImageDimensionKey) as? Int ?? AppSettings.default.maxImageDimension
         let mirrored = defaults.object(forKey: mirroredNotificationsKey) as? Bool
             ?? AppSettings.default.showMirroredNotifications
         let allowed = defaults.stringArray(forKey: allowedActionsKey) ?? AppSettings.default.allowedActions
@@ -49,6 +55,9 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
             serverPort: AppSettings.sanitizedPort(storedPort),
             launchAtLogin: launch,
             showMirroredNotifications: mirrored,
+            syncMedia: media,
+            maxImageBytes: AppSettings.sanitizedImageBytes(maxBytes),
+            maxImageDimension: AppSettings.sanitizedImageDimension(maxDimension),
             allowedActions: allowed
         )
     }
@@ -58,6 +67,9 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         defaults.set(AppSettings.sanitizedPort(settings.serverPort), forKey: portKey)
         defaults.set(settings.launchAtLogin, forKey: launchKey)
         defaults.set(settings.showMirroredNotifications, forKey: mirroredNotificationsKey)
+        defaults.set(settings.syncMedia, forKey: mediaKey)
+        defaults.set(AppSettings.sanitizedImageBytes(settings.maxImageBytes), forKey: maxImageBytesKey)
+        defaults.set(AppSettings.sanitizedImageDimension(settings.maxImageDimension), forKey: maxImageDimensionKey)
         defaults.set(settings.allowedActions, forKey: allowedActionsKey)
     }
 
