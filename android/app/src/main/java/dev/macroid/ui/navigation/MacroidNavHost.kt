@@ -48,7 +48,8 @@ fun MacroidNavHost() {
                 onDeclineFileDrop = { scope.launch { MacroidRuntime.declineIncomingFileDrop() } },
                 onCancelFileDrop = { scope.launch { MacroidRuntime.cancelFileDrop() } },
                 onQuickAction = { action -> MacroidRuntime.invokeQuickAction(action) },
-                onOpenUrl = { url -> MacroidRuntime.invokeQuickAction("open_url", url) }
+                onOpenUrl = { url -> MacroidRuntime.invokeQuickAction("open_url", url) },
+                onFeedbackShown = { MacroidRuntime.clearFeedback() }
             )
         }
         composable(Routes.PAIRING) {

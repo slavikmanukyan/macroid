@@ -198,7 +198,7 @@ fun SettingsScreen(
                         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
-                        context.startActivity(intent)
+                        runCatching { context.startActivity(intent) }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -217,7 +217,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(onClick = onPairAnother, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.pair_another_mac))
+                        Text(stringResource(R.string.pair_another))
                     }
                     Button(
                         onClick = { confirmUnpair = true },

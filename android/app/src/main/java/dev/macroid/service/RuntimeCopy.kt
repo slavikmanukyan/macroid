@@ -116,14 +116,7 @@ object RuntimeCopy {
         strings: StringResolver,
         tailscaleUp: Boolean,
         status: ConnectionStatus,
-        host: String?,
-    ): String = when {
-        !tailscaleUp -> strings.get(R.string.tailscale_hint_offline)
-        status == ConnectionStatus.UNREACHABLE -> strings.get(R.string.tailscale_hint_unreachable)
-        status == ConnectionStatus.UNPAIRED -> strings.get(R.string.tailscale_hint_unpaired)
-        else -> host?.let { strings.get(R.string.tailscale_hint_dialing, it) }
-            ?: strings.get(R.string.tailscale_hint_connected)
-    }
+    ): String = dev.macroid.ui.TailscaleHint.message(strings, tailscaleUp, status)
 
     fun notificationStatusText(strings: StringResolver, state: MacroidUiState): String = when {
         !state.syncEnabled -> strings.get(R.string.status_sync_off)

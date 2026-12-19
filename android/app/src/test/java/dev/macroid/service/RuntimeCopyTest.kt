@@ -29,28 +29,15 @@ class RuntimeCopyTest {
     fun resolvesTailscaleHints() {
         assertEquals(
             "Tailscale does not look connected on this phone. Open Tailscale and confirm both devices are on the same tailnet.",
-            RuntimeCopy.tailscaleHint(strings, tailscaleUp = false, ConnectionStatus.UNPAIRED, host = null)
+            RuntimeCopy.tailscaleHint(strings, tailscaleUp = false, ConnectionStatus.UNPAIRED)
         )
         assertEquals(
             "Tailscale is up, but MagicDNS did not resolve or the Mac did not answer. Confirm Macroid is running on the Mac.",
-            RuntimeCopy.tailscaleHint(strings, tailscaleUp = true, ConnectionStatus.UNREACHABLE, host = "my-mac.tailnet.ts.net")
+            RuntimeCopy.tailscaleHint(strings, tailscaleUp = true, ConnectionStatus.UNREACHABLE)
         )
         assertEquals(
-            "Keep Tailscale connected. Android cleartext ws:// needs a MagicDNS host such as my-mac.tailnet.ts.net.",
-            RuntimeCopy.tailscaleHint(strings, tailscaleUp = true, ConnectionStatus.UNPAIRED, host = null)
-        )
-        assertEquals(
-            "Dialing my-mac.tailnet.ts.net over the tailnet.",
-            RuntimeCopy.tailscaleHint(
-                strings,
-                tailscaleUp = true,
-                ConnectionStatus.CONNECTING,
-                host = "my-mac.tailnet.ts.net"
-            )
-        )
-        assertEquals(
-            "Keep Tailscale connected while Macroid syncs.",
-            RuntimeCopy.tailscaleHint(strings, tailscaleUp = true, ConnectionStatus.CONNECTED, host = null)
+            "",
+            RuntimeCopy.tailscaleHint(strings, tailscaleUp = true, ConnectionStatus.CONNECTED)
         )
     }
 

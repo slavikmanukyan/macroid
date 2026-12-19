@@ -49,6 +49,7 @@ import dev.macroid.ui.MacroidStateHolder
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
 import dev.macroid.ui.PairingFormState
+import dev.macroid.ui.TailscaleHint
 import dev.macroid.shizuku.ClipboardAutoSyncPolicy
 import dev.macroid.shizuku.ShizukuClipboardController
 import dev.macroid.ui.FileDropProgressUi
@@ -1062,9 +1063,23 @@ object MacroidRuntime : ClipboardPushTrigger {
             .apply()
     }
 
-    private fun publish(feedback: String? = stateHolder.state.value.feedback) {
+    private fun publish() {
+        publishInternal(feedback = stateHolder.state.value.feedback, bumpNonce = false)
+    }
+
+    private fun publish(feedback: String?) {
+        publishInternal(feedback = feedback, bumpNonce = !feedback.isNullOrBlank())
+    }
+
+    fun clearFeedback() {
+        stateHolder.clearFeedback()
+        _uiState.value = stateHolder.state.value
+    }
+
+    private fun publishInternal(feedback: String?, bumpNonce: Boolean) {
         val current = stateHolder.state.value
         val paired = orchestrator.session
+        val nonce = if (bumpNonce) current.feedbackNonce + 1 else current.feedbackNonce
         stateHolder.replace(
             current.copy(
                 connection = orchestrator.status.value,
@@ -1072,17 +1087,18 @@ object MacroidRuntime : ClipboardPushTrigger {
                 peerName = paired?.peerDeviceName ?: current.peerName,
                 paused = orchestrator.paused,
                 syncEnabled = current.syncEnabled,
-                tailscaleHint = tailscaleHint(orchestrator.status.value, paired?.endpoint?.host),
-                feedback = feedback
+                tailscaleHint = tailscaleHint(orchestrator.status.value),
+                feedback = feedback,
+                feedbackNonce = nonce
             )
         )
         _uiState.value = stateHolder.state.value
     }
 
-    private fun tailscaleHint(status: ConnectionStatus, host: String?): String {
+    private fun tailscaleHint(status: ConnectionStatus): String {
         val link = runCatching { TailscaleInterfaces.detectLocal() }.getOrNull()
         val tailscaleUp = link?.active == true
-        return RuntimeCopy.tailscaleHint(strings, tailscaleUp, status, host)
+        return TailscaleHint.message(strings, tailscaleUp, status)
     }
 
     private fun skipMessage(reason: SkipReason): String? = RuntimeCopy.skipMessage(strings, reason)
