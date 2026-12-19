@@ -39,26 +39,12 @@
             android:theme="@style/Theme.Macroid" />
 
         <activity
-            android:name=".clipboard.ClipboardPushActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:noHistory="true"
-            android:theme="@style/Theme.Macroid.Transparent"
-            android:taskAffinity="" />
-
-        <activity
             android:name=".service.ClipboardPushActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:noHistory="true"
             android:theme="@style/Theme.Macroid.Transparent"
             android:taskAffinity="" />
-
-        <activity
-            android:name=".clipboard.ShareClipboardActivity"
-            android:exported="false"
-            android:label="@string/share_to_macroid"
-            android:theme="@style/Theme.Macroid.Transparent" />
 
         <activity
             android:name=".service.ShareClipboardActivity"

@@ -1,11 +1,13 @@
 package dev.macroid.transport
 
+import dev.macroid.protocol.DeviceHello
 import dev.macroid.protocol.Envelope
 import dev.macroid.protocol.MAX_FRAME_BYTES
 import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.MessageHandling
 import dev.macroid.protocol.MessageRouter
 import dev.macroid.protocol.MessageTypes
+import kotlinx.coroutines.CancellationException
 import dev.macroid.session.MacroidSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -165,6 +167,60 @@ class OkHttpMacroidSocketClientTest {
     }
 
     @Test
+    fun connectSendsDeviceHelloWhenFactoryIsWired() = runBlocking {
+        val connector = FakeWebSocketConnector()
+        val client = newClient(
+            connector = connector,
+            helloFactory = {
+                DeviceHello(
+                    deviceId = LOCAL_DEVICE_ID,
+                    deviceName = "Android",
+                    platform = "android",
+                    appVersion = "0.1.0",
+                    capabilities = DeviceHello.V1_CAPABILITIES
+                )
+            }
+        )
+        val session = MacroidSession(
+            client = client,
+            helloFactory = {
+                DeviceHello(
+                    deviceId = LOCAL_DEVICE_ID,
+                    deviceName = "Android",
+                    platform = "android",
+                    appVersion = "0.1.0",
+                    capabilities = DeviceHello.V1_CAPABILITIES
+                )
+            }
+        )
+        session.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val socket = connector.sockets.single()
+        waitUntil { socket.sent.any { it.contains("\"type\":\"device.hello\"") } }
+        val hello = MacroidJson.decodeEnvelope(socket.sent.first { it.contains("\"type\":\"device.hello\"") })
+        assertEquals(MessageTypes.DEVICE_HELLO, hello.type)
+        assertEquals(LOCAL_DEVICE_ID, hello.sourceDeviceId)
+        session.disconnect()
+    }
+
+    @Test
+    fun cancelledHandlerDoesNotSurfaceHandlerFailed() = runBlocking {
+        val router = MessageRouter()
+        router.register(object : MessageHandling {
+            override val namespace: String = "clipboard"
+            override suspend fun handle(envelope: Envelope) {
+                throw CancellationException("session cancelled")
+            }
+        })
+        val connector = FakeWebSocketConnector()
+        val client = newClient(connector, router = router)
+        client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        connector.deliver(clipboardUpdateJson())
+        kotlinx.coroutines.delay(50)
+        assertEquals(SocketSessionState.CONNECTED, client.sessionState)
+        assertFalse(client.lastError is TransportException.HandlerFailed)
+    }
+
+    @Test
     fun connectRejectsNonTailscaleWssUrl() = runBlocking {
         val connector = FakeWebSocketConnector()
         val client = newClient(connector)
@@ -198,11 +254,13 @@ class OkHttpMacroidSocketClientTest {
         router: MessageRouter = MessageRouter(),
         policy: ReconnectPolicy = ReconnectPolicy(jitterRatio = 0.0),
         sleeper: suspend (Long) -> Unit = { },
-        maxFrameBytes: Int = MAX_FRAME_BYTES
+        maxFrameBytes: Int = MAX_FRAME_BYTES,
+        helloFactory: (() -> DeviceHello)? = null
     ): OkHttpMacroidSocketClient {
         val client = OkHttpMacroidSocketClient(
             router = router,
             localDeviceId = LOCAL_DEVICE_ID,
+            helloFactory = helloFactory,
             connector = connector,
             reconnectPolicy = policy,
             scope = scope,

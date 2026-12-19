@@ -52,16 +52,25 @@ object FocusedClipboardCapture {
         clipboard: ClipboardManager,
         syncSensitive: Boolean,
         sdkInt: Int = Build.VERSION.SDK_INT,
-    ): String? {
+    ): String? = readFocusedClip(context, clipboard, syncSensitive, sdkInt)?.text
+
+    fun readFocusedClip(
+        context: Context,
+        clipboard: ClipboardManager,
+        syncSensitive: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): FocusedClipboardClip? {
         val clip = clipboard.primaryClip ?: return null
-        return capture(
+        val sensitive = isSensitiveDescription(clip.description, sdkInt)
+        val text = capture(
             itemCount = clip.itemCount,
             sdkInt = sdkInt,
-            extraIsSensitive = isSensitiveDescription(clip.description, sdkInt),
+            extraIsSensitive = sensitive,
             syncSensitive = syncSensitive,
         ) {
             clip.getItemAt(0).coerceToText(context)?.toString()
-        }
+        } ?: return null
+        return FocusedClipboardClip(text = text, sensitive = sensitive)
     }
 
     fun isSensitiveDescription(description: ClipDescription?, sdkInt: Int): Boolean {
@@ -72,3 +81,8 @@ object FocusedClipboardCapture {
         return platformFlag || fallbackFlag
     }
 }
+
+data class FocusedClipboardClip(
+    val text: String,
+    val sensitive: Boolean,
+)

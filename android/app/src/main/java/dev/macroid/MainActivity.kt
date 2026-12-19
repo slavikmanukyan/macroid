@@ -61,12 +61,12 @@ open class MainActivity : ComponentActivity() {
 
     private fun checkFocusedClipboard() {
         val clipboard = getSystemService(ClipboardManager::class.java)
-        val text = FocusedClipboardCapture.readFocusedText(
+        val captured = FocusedClipboardCapture.readFocusedClip(
             context = this,
             clipboard = clipboard,
             syncSensitive = MacroidRuntime.syncSensitive(),
         )
-        MacroidRuntime.onAppFocused(text)
+        MacroidRuntime.onAppFocused(captured?.text, sensitive = captured?.sensitive == true)
     }
 
     private fun handlePairingIntent(intent: Intent?) {

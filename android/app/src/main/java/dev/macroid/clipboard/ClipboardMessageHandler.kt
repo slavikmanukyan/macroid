@@ -15,6 +15,9 @@ import kotlinx.serialization.json.jsonObject
 /**
  * `clipboard` namespace handler. Malformed timestamps and oversized payloads
  * become structured [ClipboardAck]s; they never escape as uncaught exceptions.
+ *
+ * Inbound `clipboard.update` is applied only through [ClipboardEngine.applyInbound].
+ * [onApplied] runs solely when that call returns `applied`.
  */
 class ClipboardMessageHandler(
     private val engine: ClipboardEngine,
@@ -22,6 +25,7 @@ class ClipboardMessageHandler(
     private val send: suspend (Envelope) -> Unit,
     private val clock: () -> Instant = Instant::now,
     private val idFactory: () -> String = { UUID.randomUUID().toString() },
+    private val onApplied: (ClipboardUpdate) -> Unit = {},
 ) : MessageHandling {
     override val namespace: String = NAMESPACE
 
@@ -37,12 +41,16 @@ class ClipboardMessageHandler(
     private suspend fun handleUpdate(envelope: Envelope) {
         val ack = try {
             val update = MacroidJson.decodePayload<ClipboardUpdate>(envelope.payload)
-            engine.applyInbound(
+            val result = engine.applyInbound(
                 messageId = envelope.id,
                 timestamp = envelope.timestamp,
                 sourceDeviceId = envelope.sourceDeviceId,
                 update = update,
             )
+            if (result.status == ClipboardEngine.STATUS_APPLIED) {
+                onApplied(update)
+            }
+            result
         } catch (_: Exception) {
             ClipboardAck(
                 messageId = envelope.id,

@@ -21,7 +21,7 @@ data class LocalClipboardState(
  */
 interface ClipboardAccess {
     fun read(): LocalClipboardState
-    fun writeText(text: String)
+    fun writeText(text: String, sensitive: Boolean = false)
     fun addChangeListener(listener: () -> Unit) {}
     fun removeChangeListener(listener: () -> Unit) {}
 }

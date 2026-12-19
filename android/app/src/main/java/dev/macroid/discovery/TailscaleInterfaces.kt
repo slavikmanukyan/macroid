@@ -3,6 +3,7 @@ package dev.macroid.discovery
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.NetworkInterface
+import java.net.SocketException
 
 data class TailscaleLinkStatus(
     val active: Boolean,
@@ -17,20 +18,25 @@ data class TailscaleLinkStatus(
  */
 object TailscaleInterfaces {
     fun detectLocal(): TailscaleLinkStatus {
-        val snapshots = mutableListOf<InterfaceAddressSnapshot>()
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return TailscaleLinkStatus(active = false)
-        for (nic in interfaces) {
-            if (!nic.isUp) continue
-            val addresses = nic.inetAddresses.toList().mapNotNull { address ->
-                when (address) {
-                    is Inet4Address -> address.hostAddress
-                    is Inet6Address -> address.hostAddress
-                    else -> null
+        return try {
+            val snapshots = mutableListOf<InterfaceAddressSnapshot>()
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+                ?: return TailscaleLinkStatus(active = false)
+            for (nic in interfaces) {
+                if (!nic.isUp) continue
+                val addresses = nic.inetAddresses.toList().mapNotNull { address ->
+                    when (address) {
+                        is Inet4Address -> address.hostAddress
+                        is Inet6Address -> address.hostAddress
+                        else -> null
+                    }
                 }
+                snapshots += InterfaceAddressSnapshot(nic.name, addresses)
             }
-            snapshots += InterfaceAddressSnapshot(nic.name, addresses)
+            fromInterfaces(snapshots)
+        } catch (_: SocketException) {
+            TailscaleLinkStatus(active = false)
         }
-        return fromInterfaces(snapshots)
     }
 
     fun fromAddresses(addresses: Iterable<String>): TailscaleLinkStatus =

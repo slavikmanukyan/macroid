@@ -1,6 +1,7 @@
 package dev.macroid.service
 
 import dev.macroid.clipboard.ClipboardEngine
+import dev.macroid.clipboard.ClipboardMessageHandler
 import dev.macroid.clipboard.FakeClipboardAccess
 import dev.macroid.protocol.ClipboardAck
 import dev.macroid.protocol.ClipboardDigest
@@ -25,7 +26,7 @@ class InboundClipboardSyncTest {
     @Test
     fun sensitiveInboundIsNotWrittenAndDoesNotEnterRecentItems() = runBlocking {
         val fixture = fixture(syncSensitive = false)
-        fixture.sync.handle(
+        fixture.handler.handle(
             updateEnvelope(
                 text = "secret",
                 timestamp = "2026-12-19T13:00:01.000Z",
@@ -42,7 +43,7 @@ class InboundClipboardSyncTest {
     @Test
     fun staleLwwInboundIsNotWrittenAndDoesNotEnterRecentItems() = runBlocking {
         val fixture = fixture(syncSensitive = false)
-        fixture.sync.handle(
+        fixture.handler.handle(
             updateEnvelope(
                 text = "newer-from-mac",
                 timestamp = "2026-12-19T13:00:05.000Z",
@@ -51,7 +52,7 @@ class InboundClipboardSyncTest {
         assertEquals(1, fixture.clipboard.writes)
         assertEquals(listOf("newer-from-mac"), fixture.holder.state.value.recentItems.map { it.text })
 
-        fixture.sync.handle(
+        fixture.handler.handle(
             updateEnvelope(
                 text = "stale-from-mac",
                 timestamp = "2026-12-19T13:00:01.000Z",
@@ -69,7 +70,7 @@ class InboundClipboardSyncTest {
     @Test
     fun appliedInboundWritesClipboardAndRecordsRecentItem() = runBlocking {
         val fixture = fixture(syncSensitive = false)
-        fixture.sync.handle(
+        fixture.handler.handle(
             updateEnvelope(
                 text = "from-mac",
                 timestamp = "2026-12-19T13:00:01.000Z",
@@ -82,6 +83,23 @@ class InboundClipboardSyncTest {
         assertEquals(ClipboardEngine.STATUS_APPLIED, fixture.lastAck()?.status)
     }
 
+    @Test
+    fun sensitiveInboundIsAppliedAndMarkedWhenOptedIn() = runBlocking {
+        val fixture = fixture(syncSensitive = true)
+        fixture.handler.handle(
+            updateEnvelope(
+                text = "secret",
+                timestamp = "2026-12-19T13:00:01.000Z",
+                sensitive = true,
+            )
+        )
+
+        assertEquals(1, fixture.clipboard.writes)
+        assertEquals("secret", fixture.clipboard.text)
+        assertTrue(fixture.clipboard.sensitive)
+        assertEquals(ClipboardEngine.STATUS_APPLIED, fixture.lastAck()?.status)
+    }
+
     private fun fixture(syncSensitive: Boolean): Fixture {
         val clipboard = FakeClipboardAccess()
         val engine = ClipboardEngine(
@@ -91,13 +109,14 @@ class InboundClipboardSyncTest {
         )
         engine.syncSensitive = syncSensitive
         val holder = MacroidStateHolder()
+        val coordinator = ClipboardPushCoordinator()
         val sent = mutableListOf<Envelope>()
-        val sync = InboundClipboardSync(
+        val handler = ClipboardMessageHandler(
             engine = engine,
-            coordinator = ClipboardPushCoordinator(),
             localDeviceId = phone,
             send = { sent += it },
             onApplied = { update ->
+                coordinator.noteRemoteApply(ClipboardDigest.snapshot(update.text))
                 holder.addRecent(
                     SyncedClipboardItem(
                         text = update.text,
@@ -109,7 +128,7 @@ class InboundClipboardSyncTest {
             clock = { Instant.parse("2026-12-19T13:00:02.000Z") },
             idFactory = { "11111111-1111-4111-8111-111111111111" },
         )
-        return Fixture(clipboard, holder, sent, sync)
+        return Fixture(clipboard, holder, sent, handler)
     }
 
     private fun updateEnvelope(
@@ -140,7 +159,7 @@ class InboundClipboardSyncTest {
         val clipboard: FakeClipboardAccess,
         val holder: MacroidStateHolder,
         val sent: MutableList<Envelope>,
-        val sync: InboundClipboardSync,
+        val handler: ClipboardMessageHandler,
     ) {
         fun lastAck(): ClipboardAck? {
             val envelope = sent.lastOrNull() ?: return null

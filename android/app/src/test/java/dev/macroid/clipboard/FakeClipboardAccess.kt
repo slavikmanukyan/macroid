@@ -29,11 +29,11 @@ class FakeClipboardAccess(
         )
     }
 
-    override fun writeText(text: String) {
+    override fun writeText(text: String, sensitive: Boolean) {
         writes += 1
         this.text = text
         this.itemCount = 1
-        this.sensitive = false
+        this.sensitive = sensitive
         listeners.toList().forEach { it.invoke() }
     }
 
