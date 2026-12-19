@@ -34,6 +34,7 @@ fun MacroidNavHost() {
                 state = state,
                 onPair = { navController.navigate(Routes.PAIRING) },
                 onSettings = { navController.navigate(Routes.SETTINGS) },
+                onRetryConnection = { MacroidRuntime.retryConnection() },
                 onPushClipboard = {
                     MacroidRuntime.requestPush(ClipboardPushReason.APP_FOCUS)
                 },
@@ -41,6 +42,7 @@ fun MacroidNavHost() {
                     scope.launch { MacroidRuntime.setSyncEnabled(enabled) }
                 },
                 onCopyRecent = { item -> MacroidRuntime.copyRecent(item) },
+                onCopyHost = { host -> MacroidRuntime.copyHost(host) },
                 onClearRecent = { MacroidRuntime.clearRecent() },
                 onCancelMedia = { MacroidRuntime.cancelMediaTransfer() },
                 onSendFile = { MacroidRuntime.requestFilePick() },

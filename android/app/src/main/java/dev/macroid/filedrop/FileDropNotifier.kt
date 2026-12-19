@@ -31,7 +31,7 @@ object FileDropNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_macroid)
             .setContentTitle(context.getString(R.string.file_drop_incoming_title))
             .setContentText("$filename ($byteLength bytes) from $senderName")
             .setStyle(NotificationCompat.BigTextStyle().bigText("$filename ($byteLength bytes) from $senderName"))
