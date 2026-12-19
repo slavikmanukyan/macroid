@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 const val PROTOCOL_VERSION = 1
 const val DEFAULT_PORT = 17_490
 const val MAX_CLIPBOARD_BYTES = 1_048_576
+const val MAX_FRAME_BYTES = 2_621_440
 const val WS_PATH = "/v1/ws"
 const val HEALTH_PATH = "/v1/health"
 const val PAIR_PATH = "/v1/pair"

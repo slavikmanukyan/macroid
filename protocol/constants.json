@@ -8,7 +8,7 @@
   "pairingRateLimitScope": "global",
   "pairingInvalidateCodeOnFailure": true,
   "maxClipboardBytes": 1048576,
-  "maxFrameBytes": 1114112,
+  "maxFrameBytes": 2621440,
   "heartbeatIntervalSeconds": 15,
   "heartbeatTimeoutSeconds": 45,
   "pairingCodeDigits": 6,

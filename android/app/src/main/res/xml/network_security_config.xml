@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Cleartext HTTP is allowed only for Tailscale MagicDNS (*.ts.net).
+  Cleartext HTTP/WS is allowed only for Tailscale MagicDNS (*.ts.net),
+  including subdomains. MagicDNS is enabled by default in Tailscale.
+
   Android Network Security Config cannot express CIDR ranges, so CGNAT
   literals (100.64.0.0/10) and Tailscale IPv6 ULA (fd7a:115c:a1e0::/48)
-  are accepted only after runtime Tailscale-host checks in transport.
-  Prefer MagicDNS. Never enable app-wide cleartext.
+  cannot be granted cleartext here. Those hosts remain protocol-valid;
+  the Android client must dial MagicDNS for ws://, or use wss:// from
+  `tailscale cert` on *.ts.net. Runtime Tailscale-host checks still reject
+  LAN and public addresses. Never enable app-wide cleartext.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />

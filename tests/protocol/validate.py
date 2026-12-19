@@ -199,6 +199,7 @@ def validate_constants(constants: dict[str, Any]) -> list[str]:
         "protocolVersion": 1,
         "defaultPort": 17490,
         "maxClipboardBytes": 1048576,
+        "maxFrameBytes": 2621440,
         "wsPath": "/v1/ws",
         "healthPath": "/v1/health",
         "pairPath": "/v1/pair",

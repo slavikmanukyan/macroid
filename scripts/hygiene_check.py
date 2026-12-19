@@ -49,6 +49,11 @@ ALLOWED_CGNAT_IPS = {
     "100.64.0.0",  # CIDR prefix 100.64.0.0/10
     "100.64.0.10",  # generic example node
     "100.100.100.100",  # Tailscale LocalAPI (public documentation)
+    "100.63.0.10",  # documented invalid: below 100.64.0.0/10
+    "100.128.0.10",  # documented invalid: above 100.64.0.0/10
+    "100.64.0.999",  # documented invalid: octet > 255
+    "100.64.00.10",  # documented invalid: leading-zero octet
+    "100.127.255.255",  # last address in 100.64.0.0/10
 }
 
 ALLOWED_TS_NET_HOSTS = {

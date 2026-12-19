@@ -8,5 +8,6 @@ final class ConstantsSmokeTests: XCTestCase {
     func testDefaultPortMatchesProtocol() {
         XCTAssertEqual(MacroidConstants.defaultPort, 17_490)
         XCTAssertEqual(MacroidConstants.protocolVersion, 1)
+        XCTAssertEqual(MacroidConstants.maxFrameBytes, 2_621_440)
     }
 }

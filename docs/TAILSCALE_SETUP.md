@@ -21,7 +21,11 @@ and CGNAT addresses in `100.64.0.0/10`, for example `100.64.0.10`. **Do not past
 
 ## 2. Enable MagicDNS (recommended)
 
-In the admin console, keep **MagicDNS** enabled so Macroid can dial `my-mac.tailnet.ts.net` instead of a CGNAT literal. HTTPS certificates are **not** required for v1 (WireGuard encrypts).
+In the admin console, keep **MagicDNS** enabled (the Tailscale default) so Macroid can dial `my-mac.tailnet.ts.net` instead of a CGNAT literal.
+
+Android cleartext `ws://` **requires** MagicDNS. Android `network_security_config` can allow cleartext only by domain name (`*.ts.net`); it cannot scope CIDR ranges, so the app will not open cleartext sockets to `100.64.0.0/10` or `fd7a:115c:a1e0::/48` literals. Those addresses remain valid in the protocol, schemas, and on macOS.
+
+`wss://` also works on `*.ts.net` when the host presents a certificate from `tailscale cert`. HTTPS is **not** required for v1 macOS ↔ Android over MagicDNS (WireGuard encrypts).
 
 ## 3. Check connectivity
 
@@ -78,7 +82,8 @@ Tighten `src` / `dst` to tags if you tag `tag:macroid-host` and `tag:macroid-pho
 | --- | --- |
 | `403 not_on_tailnet` | Request did not arrive from `100.64.0.0/10` (VPN off, wrong NIC) |
 | Connection timeout | ACL blocks 17490, Tailscale disconnected, or host bound to loopback only |
-| MagicDNS does not resolve | MagicDNS disabled; fall back to the CGNAT literal shown in Tailscale |
+| MagicDNS does not resolve | MagicDNS disabled. Re-enable it. Android cleartext cannot fall back to a CGNAT / ULA literal; macOS MAY dial the CGNAT address shown in Tailscale |
+| Android cleartext blocked for an IP host | Expected: use `my-mac.tailnet.ts.net` (or `wss://` on `*.ts.net`) |
 | Pairing 401 | Code expired (300s) or mistyped; generate a new one |
 | Android cannot keep syncing in background | Foreground service not started / notification permission denied |
 

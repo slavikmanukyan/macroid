@@ -15,11 +15,16 @@ import dev.macroid.clipboard.ClipboardPushActivity
 import dev.macroid.clipboard.ClipboardPushReason
 
 /**
- * Foreground `dataSync` service.
+ * Foreground `specialUse` service that holds the Tailscale WebSocket.
+ *
+ * Android 15 caps `dataSync` FGS at 6h/24h; a persistent clipboard socket is
+ * declared as `specialUse` instead. See `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`.
  *
  * Android 10+: this service **may write** the system clipboard in the background
  * (Mac → Android). It **must not** call `ClipboardManager.getPrimaryClip()`
  * while unfocused. Android → Mac uses [ClipboardPushActivity] instead.
+ *
+ * `RECEIVE_BOOT_COMPLETED` is omitted until a BootReceiver is implemented.
  */
 class ClipboardSyncService : Service() {
 
@@ -48,11 +53,19 @@ class ClipboardSyncService : Service() {
             .setOngoing(true)
             .addAction(0, getString(R.string.push_clipboard), pushPending)
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(1, notification)
         }
         return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int) {
+        stopSelf()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
     }
 }

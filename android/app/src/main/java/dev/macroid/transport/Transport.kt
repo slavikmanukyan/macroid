@@ -6,22 +6,39 @@ import dev.macroid.protocol.PAIR_PATH
 import dev.macroid.protocol.PairingQr
 import dev.macroid.protocol.PairingRequest
 import dev.macroid.protocol.PairingResponse
+import dev.macroid.protocol.TailscaleHosts
 import dev.macroid.protocol.WS_PATH
 
 data class PeerEndpoint(
     val host: String,
     val port: Int = DEFAULT_PORT
 ) {
-    val httpBase: String get() = "http://$host:$port"
-    val wsUrl: String get() = "ws://$host:$port$WS_PATH"
+    /** Host prepared for URL construction. IPv6 literals are bracketed. */
+    val urlHost: String get() = TailscaleHosts.urlHost(host)
+
+    val httpBase: String get() = "http://$urlHost:$port"
+    val wsUrl: String get() = "ws://$urlHost:$port$WS_PATH"
+    val wssUrl: String get() = "wss://$urlHost:$port$WS_PATH"
+
+    val isTailscaleHost: Boolean get() = TailscaleHosts.isTailscaleHost(host)
+
+    /**
+     * Android cleartext is domain-scoped to `*.ts.net`. CGNAT / ULA literals
+     * cannot be opened with `ws://` under [network_security_config].
+     */
+    val androidCleartextAllowed: Boolean get() = TailscaleHosts.androidCleartextAllowed(host)
 }
 
 data class DeviceToken(val raw: String) {
     val authorizationHeader: String get() = "Bearer $raw"
+
+    override fun toString(): String = "DeviceToken(***)"
 }
 
 /**
  * OkHttp WebSocket client seam. The transport agent owns the real implementation.
+ * WebSocket upgrades MUST send `Authorization: Bearer <token>` and MUST NOT put
+ * the token in a query string.
  */
 interface MacroidSocketClient {
     suspend fun connect(endpoint: PeerEndpoint, token: DeviceToken)

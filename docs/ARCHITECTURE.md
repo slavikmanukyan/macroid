@@ -46,8 +46,9 @@ flowchart TB
 
 **Client (Android)**
 
-- Does not listen. Dials the host over MagicDNS or CGNAT.
-- Runs a **foreground `dataSync` service** that keeps the WebSocket alive and **writes** inbound Mac clipboard text. On Android 10+, a foreground service **cannot read** `ClipboardManager.getPrimaryClip()` unless the app is focused or is the default IME.
+- Does not listen. Dials the host over MagicDNS (`*.ts.net`) for cleartext `ws://`. CGNAT and Tailscale IPv6 ULA remain protocol-valid hosts; Android `network_security_config` cannot grant CIDR-scoped cleartext, so raw IP literals are not used for Android `ws://`. `wss://` via `tailscale cert` also works on `*.ts.net`.
+- Runs a **foreground `specialUse` service** that keeps the WebSocket alive and **writes** inbound Mac clipboard text. Android 15 caps `dataSync` foreground services; a persistent Tailscale socket uses `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`. On Android 10+, a foreground service **cannot read** `ClipboardManager.getPrimaryClip()` unless the app is focused or is the default IME.
+- `RECEIVE_BOOT_COMPLETED` is not declared yet. It will be added when a `BootReceiver` is implemented to restart sync after reboot.
 - Android → Mac therefore uses explicit, focused push paths (see [Android clipboard](#android-10-clipboard)).
 
 Shared language is JSON envelopes defined in `protocol/schemas/`. Swift `MacroidProtocol` and Kotlin `dev.macroid.protocol` MUST stay field-compatible with those schemas.
@@ -68,7 +69,7 @@ sequenceDiagram
   Mac->>Mac: Random 6-digit code, TTL 300s
   Mac->>User: Show code + QR (host, port, code, deviceId)
   User->>Phone: Scan QR or type MagicDNS + code
-  Phone->>TS: Dial my-mac.tailnet.ts.net:17490
+    Phone->>TS: Dial my-mac.tailnet.ts.net:17490 (MagicDNS; Android cleartext)
   Phone->>Mac: POST /v1/pair (pairingCode, deviceId, platform)
   alt code valid and source is CGNAT
     Mac->>Phone: 200 deviceToken, wsUrl, peerDeviceId
@@ -76,7 +77,7 @@ sequenceDiagram
   else invalid / rate limited / not on tailnet
     Mac->>Phone: 401 / 429 / 403
   end
-  Phone->>Mac: GET /v1/ws Authorization Bearer token
+  Phone->>Mac: GET /v1/ws Authorization Bearer token (no query-string token)
   Phone->>Mac: device.hello
   Mac->>Phone: device.hello
   Note over Mac,Phone: Intersection of capabilities enables clipboard.text
@@ -151,7 +152,7 @@ After hello, both peers send `clipboard.request`. Replies carry the **original**
 flowchart TB
   subgraph inbound [Mac to Android]
     WS1[WebSocket clipboard.update]
-    Svc[Foreground dataSync service]
+    Svc[Foreground specialUse service]
     Write[setPrimaryClip]
     WS1 --> Svc --> Write
   end
