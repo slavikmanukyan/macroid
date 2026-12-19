@@ -69,6 +69,12 @@ final class TailscaleStatusParsingTests: XCTestCase {
         }
     }
 
+    func testFallsBackToPeerDictionaryKeyWhenIDMissing() throws {
+        let snapshot = try TailscaleStatusParser.parse(Data(DiscoveryFixtures.peerMissingIDJSON.utf8))
+        XCTAssertEqual(snapshot.peers.map(\.id), ["nodekey:missing-id"])
+        XCTAssertEqual(snapshot.peers.first?.dnsName, "my-phone.tailnet.ts.net")
+    }
+
     func testSelfWithoutTailscaleAddressIsNotOnTailnet() {
         XCTAssertThrowsError(
             try TailscaleStatusParser.parse(Data(DiscoveryFixtures.selfWithoutTailscaleAddressJSON.utf8))

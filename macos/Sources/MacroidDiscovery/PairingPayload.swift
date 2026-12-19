@@ -168,6 +168,9 @@ public enum PairingPayload: Sendable {
     }
 
     public static func isPairingCode(_ code: String) -> Bool {
-        code.count == MacroidConstants.pairingCodeDigits && code.allSatisfy(\.isNumber)
+        guard code.count == MacroidConstants.pairingCodeDigits else { return false }
+        return code.unicodeScalars.allSatisfy { scalar in
+            scalar.value >= 0x30 && scalar.value <= 0x39
+        }
     }
 }

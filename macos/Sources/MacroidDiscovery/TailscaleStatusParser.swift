@@ -24,7 +24,9 @@ public enum TailscaleStatusParser: Sendable {
             throw DiscoveryError.notOnTailnet
         }
 
-        let peers = (decoded.peer ?? [:]).values.map(makePeer(from:)).sorted { lhs, rhs in
+        let peers = (decoded.peer ?? [:]).map { key, node in
+            makePeer(from: node, fallbackID: key)
+        }.sorted { lhs, rhs in
             if lhs.hostname != rhs.hostname { return lhs.hostname < rhs.hostname }
             return lhs.id < rhs.id
         }
@@ -45,9 +47,17 @@ public enum TailscaleStatusParser: Sendable {
         )
     }
 
-    private static func makePeer(from node: TailscaleStatusNode) -> TailscalePeer {
-        TailscalePeer(
-            id: node.id ?? node.publicKey ?? "",
+    private static func makePeer(from node: TailscaleStatusNode, fallbackID: String) -> TailscalePeer {
+        let resolvedID: String
+        if let id = node.id, !id.isEmpty {
+            resolvedID = id
+        } else if let publicKey = node.publicKey, !publicKey.isEmpty {
+            resolvedID = publicKey
+        } else {
+            resolvedID = fallbackID
+        }
+        return TailscalePeer(
+            id: resolvedID,
             hostname: node.hostName ?? "",
             dnsName: TailscaleAddresses.normalizedDNSName(node.dnsName ?? ""),
             tailscaleIPs: TailscaleAddresses.sanitizedTailscaleIPs(node.tailscaleIPs ?? []),

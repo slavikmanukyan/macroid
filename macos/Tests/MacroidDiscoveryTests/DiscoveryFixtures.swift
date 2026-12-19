@@ -59,6 +59,30 @@ enum DiscoveryFixtures {
 
     static let invalidJSON = "{ not json"
 
+    /// Peer map entry with neither `ID` nor `PublicKey`; parser should use the dictionary key.
+    static let peerMissingIDJSON = """
+    {
+      "BackendState": "Running",
+      "Self": {
+        "ID": "n-self",
+        "HostName": "my-mac",
+        "DNSName": "my-mac.tailnet.ts.net.",
+        "OS": "macOS",
+        "TailscaleIPs": ["100.64.0.10"],
+        "Online": true
+      },
+      "Peer": {
+        "nodekey:missing-id": {
+          "HostName": "my-phone",
+          "DNSName": "my-phone.tailnet.ts.net.",
+          "OS": "android",
+          "TailscaleIPs": ["100.127.255.255"],
+          "Online": true
+        }
+      }
+    }
+    """
+
     static let selfWithoutTailscaleAddressJSON = """
     {
       "BackendState": "Running",

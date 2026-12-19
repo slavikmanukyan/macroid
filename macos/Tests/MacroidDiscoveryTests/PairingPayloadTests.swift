@@ -100,6 +100,9 @@ final class PairingPayloadTests: XCTestCase {
         XCTAssertThrowsError(
             try PairingPayload.parse("https://example.com/pair")
         )
+        XCTAssertFalse(PairingPayload.isPairingCode("１２３４５６"))
+        XCTAssertFalse(PairingPayload.isPairingCode("48291a"))
+        XCTAssertTrue(PairingPayload.isPairingCode("000042"))
     }
 
     func testFallsBackToCgnatWhenMagicDNSMissing() throws {

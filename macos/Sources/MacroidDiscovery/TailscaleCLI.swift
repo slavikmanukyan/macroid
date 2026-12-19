@@ -1,5 +1,11 @@
 import Foundation
 
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
 /// Runs a Tailscale CLI command and returns stdout.
 public protocol TailscaleCommandRunning: Sendable {
     func run(executable: URL, arguments: [String]) async throws -> Data
@@ -67,19 +73,33 @@ public struct StaticTailscaleCLILocator: TailscaleCLILocating {
 
 /// `Process`-backed runner for `tailscale status --json`.
 public struct ProcessTailscaleCommandRunner: TailscaleCommandRunning {
-    public init() {}
+    /// Bound on how long a CLI invocation may run before it is terminated.
+    public var timeout: TimeInterval
+
+    public init(timeout: TimeInterval = 10) {
+        self.timeout = timeout
+    }
 
     public func run(executable: URL, arguments: [String]) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
+        let timeout = self.timeout
+        return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result {
-                    try Self.runSync(executable: executable, arguments: arguments)
+                    try Self.runSync(
+                        executable: executable,
+                        arguments: arguments,
+                        timeout: timeout
+                    )
                 })
             }
         }
     }
 
-    private static func runSync(executable: URL, arguments: [String]) throws -> Data {
+    static func runSync(
+        executable: URL,
+        arguments: [String],
+        timeout: TimeInterval
+    ) throws -> Data {
         guard FileManager.default.isExecutableFile(atPath: executable.path) else {
             throw DiscoveryError.tailscaleNotInstalled
         }
@@ -92,19 +112,56 @@ public struct ProcessTailscaleCommandRunner: TailscaleCommandRunning {
         process.standardOutput = stdout
         process.standardError = stderr
 
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in
+            finished.signal()
+        }
+
         do {
             try process.run()
         } catch {
             throw DiscoveryError.tailscaleNotInstalled
         }
-        process.waitUntilExit()
 
-        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+        // Drain both pipes while the child is running. Waiting first deadlocks
+        // once stdout exceeds the OS pipe buffer (~64 KiB).
+        let stdoutDrain = PipeDrain()
+        let stderrDrain = PipeDrain()
+        let readers = DispatchGroup()
+        readers.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            stdoutDrain.data = stdout.fileHandleForReading.readDataToEndOfFile()
+            readers.leave()
+        }
+        readers.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            stderrDrain.data = stderr.fileHandleForReading.readDataToEndOfFile()
+            readers.leave()
+        }
+
+        let waitResult = finished.wait(timeout: .now() + timeout)
+        if waitResult == .timedOut {
+            process.terminate()
+            if finished.wait(timeout: .now() + 1) == .timedOut, process.isRunning {
+                process.interrupt()
+                kill(process.processIdentifier, SIGKILL)
+                _ = finished.wait(timeout: .now() + 1)
+            }
+            readers.wait()
+            throw DiscoveryError.tailscaleNotRunning
+        }
+
+        readers.wait()
         if process.terminationStatus != 0 {
             throw DiscoveryError.tailscaleNotRunning
         }
-        return data
+        return stdoutDrain.data
     }
+}
+
+/// Collects pipe bytes off the process-wait thread.
+private final class PipeDrain: @unchecked Sendable {
+    var data = Data()
 }
 
 /// Invokes `tailscale status --json` through an injectable runner and locator.

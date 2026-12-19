@@ -48,6 +48,29 @@ final class TailscaleCLIDiscoveryTests: XCTestCase {
         )
     }
 
+    func testProcessRunnerDrainsStdoutLargerThanPipeBuffer() async throws {
+        let runner = ProcessTailscaleCommandRunner(timeout: 10)
+        let data = try await runner.run(
+            executable: URL(fileURLWithPath: "/bin/dd"),
+            arguments: ["if=/dev/zero", "bs=1024", "count=80"]
+        )
+        XCTAssertGreaterThan(data.count, 64 * 1024)
+        XCTAssertEqual(data.count, 80 * 1024)
+    }
+
+    func testProcessRunnerTimesOutHungCLI() async {
+        let runner = ProcessTailscaleCommandRunner(timeout: 0.4)
+        do {
+            _ = try await runner.run(
+                executable: URL(fileURLWithPath: "/bin/sleep"),
+                arguments: ["8"]
+            )
+            XCTFail("expected hung CLI to time out")
+        } catch {
+            XCTAssertEqual(error as? DiscoveryError, .tailscaleNotRunning)
+        }
+    }
+
     func testCLIFailureMapsToNotRunning() async {
         let runner = StubTailscaleCommandRunner(error: DiscoveryError.tailscaleNotRunning)
         let discovery = TailscaleCLIDiscovery(

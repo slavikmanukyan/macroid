@@ -25,11 +25,12 @@ public struct TailscalePeer: Hashable, Sendable, Codable {
         self.os = os
     }
 
-    /// Prefer MagicDNS, then the first CGNAT IPv4.
+    /// Prefer MagicDNS, then CGNAT IPv4, then Tailscale IPv6 ULA.
     public var preferredHost: String {
         let dns = TailscaleAddresses.normalizedDNSName(dnsName)
         if TailscaleHost.isMagicDNS(dns) { return dns }
         if let ip = tailscaleIPs.first(where: { TailscaleHost.isCgnatIPv4($0) }) { return ip }
+        if let ula = ipv6ULA { return ula }
         return hostname
     }
 
