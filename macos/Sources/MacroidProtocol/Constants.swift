@@ -1,0 +1,20 @@
+import Foundation
+
+/// Wire-protocol constants. Keep in lockstep with `protocol/constants.json`.
+public enum MacroidConstants: Sendable {
+    public static let protocolVersion = 1
+    public static let defaultPort = 17_490
+    public static let maxClipboardBytes = 1_048_576
+    public static let maxFrameBytes = 1_114_112
+    public static let heartbeatIntervalSeconds: TimeInterval = 15
+    public static let heartbeatTimeoutSeconds: TimeInterval = 45
+    public static let pairingCodeDigits = 6
+    public static let pairingTTLSeconds: TimeInterval = 300
+    public static let pairingMaxAttempts = 5
+    public static let wsPath = "/v1/ws"
+    public static let healthPath = "/v1/health"
+    public static let pairPath = "/v1/pair"
+    public static let capabilitiesPath = "/v1/capabilities"
+    public static let tokenPrefix = "macroid_"
+    public static let cgnatPrefix = "100.64.0.0/10"
+}

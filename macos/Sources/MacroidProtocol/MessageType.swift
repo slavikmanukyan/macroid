@@ -1,0 +1,46 @@
+import Foundation
+
+/// v1 envelope `type` values. Unknown future types are represented by `custom`.
+public enum MessageType: Hashable, Sendable, Codable {
+    case deviceHello
+    case clipboardUpdate
+    case clipboardAck
+    case clipboardRequest
+    case ping
+    case pong
+    case custom(String)
+
+    public var rawValue: String {
+        switch self {
+        case .deviceHello: return "device.hello"
+        case .clipboardUpdate: return "clipboard.update"
+        case .clipboardAck: return "clipboard.ack"
+        case .clipboardRequest: return "clipboard.request"
+        case .ping: return "ping"
+        case .pong: return "pong"
+        case .custom(let value): return value
+        }
+    }
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "device.hello": self = .deviceHello
+        case "clipboard.update": self = .clipboardUpdate
+        case "clipboard.ack": self = .clipboardAck
+        case "clipboard.request": self = .clipboardRequest
+        case "ping": self = .ping
+        case "pong": self = .pong
+        default: self = .custom(rawValue)
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: try container.decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
