@@ -87,6 +87,18 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Quick Actions") {
+                Text("Remote actions stay denied until you grant each one. Macroid never runs arbitrary shell commands.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(QuickAction.allCases, id: \.rawValue) { action in
+                    Toggle(action.displayName, isOn: Binding(
+                        get: { model.isActionAllowed(action) },
+                        set: { model.setActionAllowed(action, $0) }
+                    ))
+                }
+            }
+
             Section("Paired devices") {
                 if model.pairedPeers.isEmpty {
                     Text("No devices paired yet.")

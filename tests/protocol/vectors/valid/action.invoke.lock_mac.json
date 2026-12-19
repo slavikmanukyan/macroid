@@ -1,0 +1,9 @@
+{
+  "id": "action-invoke-lock-mac",
+  "description": "Invoke the lock_mac catalog action with no arguments.",
+  "schema": "action.invoke",
+  "expect": "valid",
+  "document": {
+    "action": "lock_mac"
+  }
+}

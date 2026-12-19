@@ -59,6 +59,8 @@ class GoldenVectorRoundTripTest {
             "clipboard.image.cancel" -> roundTrip(document, ClipboardImageCancel.serializer())
             "clipboard.ack" -> roundTrip(document, ClipboardAck.serializer())
             "clipboard.request" -> roundTrip(document, ClipboardRequest.serializer())
+            "action.invoke" -> roundTrip(document, ActionInvoke.serializer())
+            "action.result" -> roundTrip(document, ActionResult.serializer())
             "device.hello" -> roundTrip(document, DeviceHello.serializer())
             "ping", "pong" -> roundTrip(document, Heartbeat.serializer())
             "pairing.qr" -> roundTrip(document, PairingQr.serializer())

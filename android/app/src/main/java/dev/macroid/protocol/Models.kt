@@ -22,6 +22,8 @@ object MessageTypes {
     const val CLIPBOARD_REQUEST = "clipboard.request"
     const val CLIPBOARD_IMAGE = "clipboard.image"
     const val CLIPBOARD_IMAGE_CANCEL = "clipboard.image.cancel"
+    const val ACTION_INVOKE = "action.invoke"
+    const val ACTION_RESULT = "action.result"
     const val PING = "ping"
     const val PONG = "pong"
 }
@@ -56,11 +58,13 @@ data class DeviceHello(
 
     companion object {
         val V1_CAPABILITIES = listOf(
+            "action.invoke",
             "clipboard.request",
             "clipboard.sensitive",
             "clipboard.text"
         )
         val V11_CAPABILITIES = listOf(
+            "action.invoke",
             "clipboard.html",
             "clipboard.image",
             "clipboard.request",
@@ -189,6 +193,46 @@ data class PairingResponse(
     val protocolVersion: Int = PROTOCOL_VERSION,
     val wsUrl: String
 )
+
+object QuickActions {
+    const val LOCK_MAC = "lock_mac"
+    const val PAUSE_MEDIA = "pause_media"
+    const val OPEN_URL = "open_url"
+    const val TOGGLE_MUTE = "toggle_mute"
+    const val CAPABILITY = "action.invoke"
+    const val MAX_URL_BYTES = 2048
+
+    val CATALOG = listOf(LOCK_MAC, PAUSE_MEDIA, OPEN_URL, TOGGLE_MUTE)
+
+    fun isCatalogAction(action: String): Boolean = action in CATALOG
+}
+
+@Serializable
+data class ActionArgs(
+    val url: String? = null
+)
+
+@Serializable
+data class ActionInvoke(
+    val action: String,
+    val args: ActionArgs? = null
+)
+
+@Serializable
+data class ActionResult(
+    val messageId: String,
+    val action: String,
+    val status: String,
+    val error: String? = null
+) {
+    companion object {
+        const val OK = "ok"
+        const val DENIED = "denied"
+        const val UNSUPPORTED = "unsupported"
+        const val INVALID_ARGUMENT = "invalid_argument"
+        const val FAILED = "failed"
+    }
+}
 
 @Serializable
 data class HealthResponse(

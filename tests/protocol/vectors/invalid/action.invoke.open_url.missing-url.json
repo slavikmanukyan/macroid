@@ -1,0 +1,10 @@
+{
+  "id": "action-invoke-open-url-missing-url",
+  "description": "open_url requires args.url.",
+  "schema": "action.invoke",
+  "expect": "schema_invalid",
+  "document": {
+    "action": "open_url",
+    "args": {}
+  }
+}

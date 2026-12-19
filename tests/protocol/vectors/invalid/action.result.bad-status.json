@@ -1,0 +1,11 @@
+{
+  "id": "action-result-bad-status",
+  "description": "status must be ok, denied, unsupported, invalid_argument, or failed.",
+  "schema": "action.result",
+  "expect": "schema_invalid",
+  "document": {
+    "messageId": "550e8400-e29b-41d4-a716-446655440220",
+    "action": "lock_mac",
+    "status": "applied"
+  }
+}

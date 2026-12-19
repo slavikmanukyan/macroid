@@ -538,9 +538,9 @@ public final class PasteboardController: ClipboardSyncing, ClipboardInboundApply
         }
     }
 
-    private func withLock<T>(_ body: () -> T) -> T {
+    private func withLock<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
         defer { lock.unlock() }
-        return body()
+        return try body()
     }
 }

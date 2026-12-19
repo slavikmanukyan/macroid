@@ -8,7 +8,7 @@
 [![macOS](https://img.shields.io/badge/macOS-14%2B-black.svg)](macos/)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84.svg)](android/)
 
-Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. The wire protocol is intentionally small, versioned, and extensible so file drop, notification mirroring, and quick actions can land as new message types — not as a rewrite.
+Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. The wire protocol is intentionally small, versioned, and extensible so file drop and notification mirroring can land as new message types — not as a rewrite. Clipboard images, HTML/RTF, and allowlisted quick actions already use that additive path.
 
 Traffic stays on [Tailscale](https://tailscale.com/) WireGuard. There is **no Macroid cloud**, no account, and no clipboard content leaving your tailnet.
 
@@ -60,14 +60,15 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 
 ## Features
 
-| Now (v1.1) | Next |
+| Now | Next |
 | --- | --- |
 | Bidirectional UTF-8 clipboard sync | File drop / AirDrop-style send |
 | Image / HTML / RTF clipboard media | Notification mirroring |
-| Optional Shizuku background Android → Mac sync | Quick actions / commands |
-| Device pairing (6-digit code + QR) | Multi-peer (more than one phone) |
+| Optional Shizuku background Android → Mac sync | Multi-peer (more than one phone) |
+| Device pairing (6-digit code + QR) | |
 | Capability negotiation (`device.hello`) | |
 | SHA-256 loop prevention | |
+| Allowlisted quick actions | |
 | Heartbeats, health, Tailscale bind policy | |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
@@ -106,6 +107,7 @@ python3 tests/protocol/validate.py
 | [`macos/Sources/MacroidClipboard`](macos/Sources/MacroidClipboard) | NSPasteboard + loop guard | macOS clipboard |
 | [`macos/Sources/MacroidTransport`](macos/Sources/MacroidTransport) | HTTP/WS server & auth | macOS transport |
 | [`macos/Sources/MacroidDiscovery`](macos/Sources/MacroidDiscovery) | Tailscale CLI / LocalAPI | macOS discovery |
+| [`macos/Sources/MacroidActions`](macos/Sources/MacroidActions) | Allowlisted native quick-action handlers | macOS actions |
 | [`macos/Sources/MacroidApp`](macos/Sources/MacroidApp) | SwiftUI menu bar | macOS app |
 | [`android/.../protocol`](android/app/src/main/java/dev/macroid/protocol) | Kotlinx Serialization models | Android protocol |
 | [`android/.../transport`](android/app/src/main/java/dev/macroid/transport) | OkHttp WS + pairing client | Android transport |

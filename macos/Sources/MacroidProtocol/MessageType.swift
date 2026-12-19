@@ -8,6 +8,8 @@ public enum MessageType: Hashable, Sendable, Codable {
     case clipboardRequest
     case clipboardImage
     case clipboardImageCancel
+    case actionInvoke
+    case actionResult
     case ping
     case pong
     case custom(String)
@@ -20,6 +22,8 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .clipboardRequest: return "clipboard.request"
         case .clipboardImage: return "clipboard.image"
         case .clipboardImageCancel: return "clipboard.image.cancel"
+        case .actionInvoke: return "action.invoke"
+        case .actionResult: return "action.result"
         case .ping: return "ping"
         case .pong: return "pong"
         case .custom(let value): return value
@@ -34,6 +38,8 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "clipboard.request": self = .clipboardRequest
         case "clipboard.image": self = .clipboardImage
         case "clipboard.image.cancel": self = .clipboardImageCancel
+        case "action.invoke": self = .actionInvoke
+        case "action.result": self = .actionResult
         case "ping": self = .ping
         case "pong": self = .pong
         default: self = .custom(rawValue)

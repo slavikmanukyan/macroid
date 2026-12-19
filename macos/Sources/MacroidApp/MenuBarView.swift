@@ -1,4 +1,5 @@
 import AppKit
+import MacroidProtocol
 import SwiftUI
 
 struct MenuBarView: View {
@@ -13,6 +14,7 @@ struct MenuBarView: View {
             syncToggle
             mediaProgressRow
             actionRow
+            quickActionsSection
             Divider()
             historySection
             Divider()
@@ -112,6 +114,32 @@ struct MenuBarView: View {
             }
         }
         .buttonStyle(.bordered)
+    }
+
+    private var quickActionsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Quick Actions")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            let granted = QuickAction.allCases.filter { model.isActionAllowed($0) }
+            if granted.isEmpty {
+                Text("All remote actions are denied. Allow them in Settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(granted.map(\.displayName).joined(separator: " · "))
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = model.lastQuickActionMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var historySection: some View {

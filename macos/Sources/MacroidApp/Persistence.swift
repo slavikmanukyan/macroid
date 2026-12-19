@@ -29,6 +29,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     private let autoSyncKey = "dev.macroid.settings.autoSync"
     private let portKey = "dev.macroid.settings.serverPort"
     private let launchKey = "dev.macroid.settings.launchAtLogin"
+    private let allowedActionsKey = "dev.macroid.settings.allowedActions"
     private let deviceIdKey = "dev.macroid.settings.deviceId"
     private let mediaKey = "dev.macroid.settings.syncMedia"
     private let maxImageBytesKey = "dev.macroid.settings.maxImageBytes"
@@ -45,13 +46,15 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         let media = defaults.object(forKey: mediaKey) as? Bool ?? AppSettings.default.syncMedia
         let maxBytes = defaults.object(forKey: maxImageBytesKey) as? Int ?? AppSettings.default.maxImageBytes
         let maxDimension = defaults.object(forKey: maxImageDimensionKey) as? Int ?? AppSettings.default.maxImageDimension
+        let allowed = defaults.stringArray(forKey: allowedActionsKey) ?? AppSettings.default.allowedActions
         return AppSettings(
             autoSync: autoSync,
             serverPort: AppSettings.sanitizedPort(storedPort),
             launchAtLogin: launch,
             syncMedia: media,
             maxImageBytes: AppSettings.sanitizedImageBytes(maxBytes),
-            maxImageDimension: AppSettings.sanitizedImageDimension(maxDimension)
+            maxImageDimension: AppSettings.sanitizedImageDimension(maxDimension),
+            allowedActions: allowed
         )
     }
 
@@ -62,6 +65,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         defaults.set(settings.syncMedia, forKey: mediaKey)
         defaults.set(AppSettings.sanitizedImageBytes(settings.maxImageBytes), forKey: maxImageBytesKey)
         defaults.set(AppSettings.sanitizedImageDimension(settings.maxImageDimension), forKey: maxImageDimensionKey)
+        defaults.set(settings.allowedActions, forKey: allowedActionsKey)
     }
 
     func loadDeviceId() -> LowercaseUUID {

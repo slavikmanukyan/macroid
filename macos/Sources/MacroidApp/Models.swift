@@ -150,6 +150,8 @@ struct AppSettings: Equatable, Sendable {
     var syncMedia: Bool
     var maxImageBytes: Int
     var maxImageDimension: Int
+    /// Catalog action names the user has granted. Empty means default-deny.
+    var allowedActions: [String]
 
     static let `default` = AppSettings(
         autoSync: true,
@@ -157,7 +159,8 @@ struct AppSettings: Equatable, Sendable {
         launchAtLogin: false,
         syncMedia: true,
         maxImageBytes: MacroidConstants.maxClipboardImageBytes,
-        maxImageDimension: MacroidConstants.maxClipboardImageDimension
+        maxImageDimension: MacroidConstants.maxClipboardImageDimension,
+        allowedActions: []
     )
 
     static func sanitizedImageBytes(_ value: Int) -> Int {

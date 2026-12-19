@@ -1,0 +1,11 @@
+{
+  "id": "action-result-ok",
+  "description": "Host executed an allowlisted action.",
+  "schema": "action.result",
+  "expect": "valid",
+  "document": {
+    "messageId": "550e8400-e29b-41d4-a716-446655440201",
+    "action": "lock_mac",
+    "status": "ok"
+  }
+}

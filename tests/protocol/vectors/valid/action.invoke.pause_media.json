@@ -1,0 +1,10 @@
+{
+  "id": "action-invoke-pause-media",
+  "description": "Invoke pause_media with an empty args object.",
+  "schema": "action.invoke",
+  "expect": "valid",
+  "document": {
+    "action": "pause_media",
+    "args": {}
+  }
+}
