@@ -1,0 +1,105 @@
+import AppKit
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section("Tailscale") {
+                LabeledContent("Status") {
+                    Text(model.status == .tailscaleOffline ? "Offline" : "Online")
+                }
+                LabeledContent("This Mac") {
+                    Text(model.tailscaleStatusLine)
+                        .textSelection(.enabled)
+                }
+                if let selfStatus = model.tailscaleSelf {
+                    LabeledContent("MagicDNS") {
+                        Text(selfStatus.dnsName.isEmpty ? "Unavailable" : selfStatus.dnsName)
+                            .textSelection(.enabled)
+                    }
+                    if let ip = selfStatus.tailscaleIPs.first {
+                        LabeledContent("Tailscale IP") {
+                            Text(ip)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+                Text("Android clients need MagicDNS (*.ts.net), for example my-mac.tailnet.ts.net.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Refresh Tailscale Status") {
+                    Task { await model.refreshTailscale() }
+                }
+            }
+
+            Section("Sync") {
+                Toggle("Auto-sync clipboard", isOn: Binding(
+                    get: { model.autoSync },
+                    set: { model.setAutoSync($0) }
+                ))
+                Toggle("Launch at login", isOn: Binding(
+                    get: { model.launchAtLogin },
+                    set: { model.setLaunchAtLogin($0) }
+                ))
+                HStack {
+                    TextField("Port", text: Binding(
+                        get: { model.portDraft },
+                        set: { model.portDraft = $0 }
+                    ))
+                    .frame(width: 80)
+                    .accessibilityLabel("Server port")
+                    Button("Apply Port") {
+                        Task { await model.applyPortDraft() }
+                    }
+                }
+                Text("Default port is 17490. The host listens on the Tailscale interface only.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Paired devices") {
+                if model.pairedPeers.isEmpty {
+                    Text("No devices paired yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.pairedPeers) { peer in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(peer.deviceName)
+                                Text(peer.displayHost)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Unpair / Revoke", role: .destructive) {
+                                Task { await model.unpair(peer) }
+                            }
+                            .disabled(model.isBusy)
+                        }
+                    }
+                }
+                Text("Device tokens stay in the Keychain under service dev.macroid.tokens.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let error = model.lastError {
+                Section {
+                    Text(error)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 460, minHeight: 420)
+        .padding()
+        .task {
+            await model.start()
+        }
+        .onAppear {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+}

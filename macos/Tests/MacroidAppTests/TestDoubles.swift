@@ -1,0 +1,113 @@
+import Foundation
+@testable import MacroidApp
+import MacroidClipboard
+import MacroidDiscovery
+import MacroidProtocol
+import MacroidTransport
+
+final class InMemoryTokenStore: TokenStoring, @unchecked Sendable {
+    private var tokens: [String: DeviceToken] = [:]
+    private let lock = NSLock()
+
+    func save(token: DeviceToken, for deviceId: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        tokens[deviceId] = token
+    }
+
+    func token(for deviceId: String) throws -> DeviceToken? {
+        lock.lock()
+        defer { lock.unlock() }
+        return tokens[deviceId]
+    }
+
+    func delete(deviceId: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        tokens.removeValue(forKey: deviceId)
+    }
+
+    func allDeviceIds() throws -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return tokens.keys.sorted()
+    }
+}
+
+final class InMemorySettingsStore: SettingsStoring, @unchecked Sendable {
+    private var settings: AppSettings
+    private var deviceId: LowercaseUUID
+
+    init(settings: AppSettings = .default, deviceId: LowercaseUUID = LowercaseUUID()) {
+        self.settings = settings
+        self.deviceId = deviceId
+    }
+
+    func load() -> AppSettings { settings }
+
+    func save(_ settings: AppSettings) {
+        self.settings = settings
+    }
+
+    func loadDeviceId() -> LowercaseUUID { deviceId }
+
+    func saveDeviceId(_ id: LowercaseUUID) {
+        deviceId = id
+    }
+}
+
+final class InMemoryPeerMetadataStore: PeerMetadataStoring, @unchecked Sendable {
+    private var peers: [PairedPeer] = []
+
+    func load() -> [PairedPeer] { peers }
+
+    func save(_ peers: [PairedPeer]) {
+        self.peers = peers
+    }
+}
+
+struct NoOpLaunchAtLoginController: LaunchAtLoginControlling {
+    var isEnabled: Bool { false }
+    func setEnabled(_ enabled: Bool) throws {}
+}
+
+struct StaticPasteboardReader: PasteboardReading {
+    var text: String?
+    func currentText() -> String? { text }
+}
+
+struct OnlineDiscovery: TailscaleDiscovering {
+    func selfStatus() async throws -> TailscaleSelf {
+        TailscaleSelf(
+            hostname: "my-mac",
+            dnsName: "my-mac.tailnet.ts.net",
+            tailscaleIPs: ["100.64.0.10"],
+            online: true
+        )
+    }
+
+    func peers() async throws -> [TailscalePeer] { [] }
+}
+
+struct FailingDiscovery: TailscaleDiscovering {
+    func selfStatus() async throws -> TailscaleSelf {
+        throw DiscoveryError.tailscaleNotRunning
+    }
+
+    func peers() async throws -> [TailscalePeer] {
+        throw DiscoveryError.tailscaleNotRunning
+    }
+}
+
+final class MockClipboard: ClipboardSyncing, @unchecked Sendable {
+    var onLocalChange: (@Sendable (ClipboardSnapshot) -> Void)?
+    var excludedOriginApps: Set<String> = []
+    var written: [ClipboardSnapshot] = []
+
+    func start() {}
+    func stop() {}
+
+    func write(_ snapshot: ClipboardSnapshot) throws {
+        written.append(snapshot)
+    }
+}
