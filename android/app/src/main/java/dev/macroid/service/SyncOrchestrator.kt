@@ -213,11 +213,11 @@ class SyncOrchestrator(
     }
 
     suspend fun onEnvelope(envelope: Envelope) {
+        // Clipboard writes are owned by ClipboardEngine.applyInbound. This
+        // method must not call clipboardWriter.write, or rejected updates
+        // would land on the system clipboard.
         if (envelope.type != MessageTypes.CLIPBOARD_UPDATE) {
             return
         }
-        val update = MacroidJson.decodePayload<ClipboardUpdate>(envelope.payload)
-        if (!ClipboardDigest.matches(update)) return
-        applyInbound(ClipboardDigest.snapshot(update.text))
     }
 }

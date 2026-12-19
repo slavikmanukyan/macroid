@@ -11,12 +11,10 @@ import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
 import dev.macroid.discovery.MacroidQrParser
 import dev.macroid.discovery.TailscaleInterfaces
-import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardSnapshot
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.Envelope
-import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.MessageHandling
 import dev.macroid.protocol.MessageTypes
 import dev.macroid.transport.DeviceToken
@@ -100,11 +98,21 @@ object MacroidRuntime : ClipboardPushTrigger {
             localDeviceId = deviceId,
             send = { envelope -> transport.socket.send(envelope) }
         )
+        val inboundSync = InboundClipboardSync(
+            engine = clipboardEngine,
+            coordinator = coordinator,
+            localDeviceId = deviceId,
+            send = { envelope -> transport.socket.send(envelope) },
+            onApplied = { update -> recordInboundRecent(update) }
+        )
         transport.session.register(object : MessageHandling {
             override val namespace: String = ClipboardMessageHandler.NAMESPACE
             override suspend fun handle(envelope: Envelope) {
-                clipboardHandler.handle(envelope)
-                onEnvelope(envelope)
+                if (envelope.type == MessageTypes.CLIPBOARD_UPDATE) {
+                    inboundSync.handle(envelope)
+                } else {
+                    clipboardHandler.handle(envelope)
+                }
             }
         })
         orchestrator = SyncOrchestrator(
@@ -292,19 +300,19 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     suspend fun onEnvelope(envelope: Envelope) {
-        orchestrator.onEnvelope(envelope)
-        if (envelope.type == MessageTypes.CLIPBOARD_UPDATE) {
-            val update = MacroidJson.decodePayload<ClipboardUpdate>(envelope.payload)
-            if (ClipboardDigest.matches(update)) {
-                stateHolder.addRecent(
-                    SyncedClipboardItem(
-                        text = update.text,
-                        sha256 = update.sha256,
-                        direction = "in"
-                    )
-                )
-            }
-        }
+        // Inbound clipboard writes go through ClipboardEngine.applyInbound only.
+        if (envelope.type != MessageTypes.CLIPBOARD_UPDATE) return
+        publish()
+    }
+
+    private fun recordInboundRecent(update: ClipboardUpdate) {
+        stateHolder.addRecent(
+            SyncedClipboardItem(
+                text = update.text,
+                sha256 = update.sha256,
+                direction = "in"
+            )
+        )
         publish()
     }
 
