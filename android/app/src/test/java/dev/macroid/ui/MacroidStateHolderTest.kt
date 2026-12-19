@@ -95,6 +95,33 @@ class MacroidStateHolderTest {
     }
 
     @Test
+    fun feedbackNonceBumpsOnNewMessageAndClearsWithoutSticking() {
+        val holder = MacroidStateHolder()
+        assertNull(holder.state.value.feedback)
+        assertEquals(0L, holder.state.value.feedbackNonce)
+
+        holder.setFeedback("Clipboard pushed")
+        assertEquals("Clipboard pushed", holder.state.value.feedback)
+        assertEquals(1L, holder.state.value.feedbackNonce)
+
+        holder.setConnection(ConnectionStatus.CONNECTED)
+        assertEquals("Clipboard pushed", holder.state.value.feedback)
+        assertEquals(1L, holder.state.value.feedbackNonce)
+
+        holder.clearFeedback()
+        assertNull(holder.state.value.feedback)
+        assertEquals(1L, holder.state.value.feedbackNonce)
+
+        holder.setFeedback("Clipboard pushed")
+        assertEquals("Clipboard pushed", holder.state.value.feedback)
+        assertEquals(2L, holder.state.value.feedbackNonce)
+
+        holder.setFeedback(null)
+        assertNull(holder.state.value.feedback)
+        assertEquals(2L, holder.state.value.feedbackNonce)
+    }
+
+    @Test
     fun pairingFailureStatesAreDistinct() {
         val holder = MacroidStateHolder()
         holder.setPairingError(PairingError.EXPIRED_CODE)
