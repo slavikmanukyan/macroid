@@ -1,0 +1,14 @@
+{
+  "id": "device-hello-empty-capabilities",
+  "description": "At least one capability token is required.",
+  "schema": "device.hello",
+  "expect": "schema_invalid",
+  "document": {
+    "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "deviceName": "My Mac",
+    "platform": "macos",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": []
+  }
+}

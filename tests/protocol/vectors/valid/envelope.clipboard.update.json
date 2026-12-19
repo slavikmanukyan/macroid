@@ -1,0 +1,21 @@
+{
+  "id": "envelope-clipboard-update-hello",
+  "description": "clipboard.update for UTF-8 'hello' with matching sha256 and byteLength (loop-prevention identity).",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440020",
+    "type": "clipboard.update",
+    "timestamp": "2026-12-19T13:00:01.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "mimeType": "text/plain",
+      "text": "hello",
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "byteLength": 5,
+      "originApp": "com.android.chrome",
+      "sensitive": false
+    }
+  }
+}

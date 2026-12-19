@@ -1,0 +1,10 @@
+{
+  "id": "clipboard-ack-bad-status",
+  "description": "status must be applied, duplicate, or rejected.",
+  "schema": "clipboard.ack",
+  "expect": "schema_invalid",
+  "document": {
+    "messageId": "550e8400-e29b-41d4-a716-446655440020",
+    "status": "ok"
+  }
+}

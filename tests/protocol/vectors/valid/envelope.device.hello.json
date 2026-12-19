@@ -1,0 +1,24 @@
+{
+  "id": "envelope-device-hello-valid",
+  "description": "Host device.hello used for capability negotiation.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440010",
+    "type": "device.hello",
+    "timestamp": "2026-12-19T13:00:00.000Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {
+      "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "deviceName": "My Mac",
+      "platform": "macos",
+      "appVersion": "0.1.0",
+      "protocolVersion": 1,
+      "capabilities": ["clipboard.request", "clipboard.text"],
+      "limits": {
+        "maxClipboardBytes": 1048576
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "id": "clipboard-request-empty-payload",
+  "description": "Omitted mimeTypes means any v1 clipboard type.",
+  "schema": "clipboard.request",
+  "expect": "valid",
+  "document": {}
+}

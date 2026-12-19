@@ -1,0 +1,14 @@
+{
+  "id": "pairing-qr-magicdns",
+  "description": "QR payload using a generic MagicDNS hostname (not a real node).",
+  "schema": "pairing.qr",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "host": "my-mac.tailnet.ts.net",
+    "port": 17490,
+    "pairingCode": "482917",
+    "deviceId": "11111111-1111-4111-8111-111111111111",
+    "expiresAt": "2026-12-19T13:05:00.000Z"
+  }
+}

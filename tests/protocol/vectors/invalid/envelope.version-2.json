@@ -1,0 +1,16 @@
+{
+  "id": "envelope-version-2",
+  "description": "v1 schema rejects version 2.",
+  "schema": "envelope",
+  "expect": "schema_invalid",
+  "document": {
+    "version": 2,
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "type": "ping",
+    "timestamp": "2026-12-19T13:00:00.000Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {
+      "nonce": "33333333-3333-4333-8333-333333333333"
+    }
+  }
+}

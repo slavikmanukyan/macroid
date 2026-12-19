@@ -1,0 +1,13 @@
+{
+  "id": "pairing-response-fake-token",
+  "description": "Successful pair response. The deviceToken is a documented fake (macroid_ prefix, not a live secret).",
+  "schema": "pairing.response",
+  "expect": "valid",
+  "document": {
+    "deviceToken": "macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldA",
+    "peerDeviceId": "11111111-1111-4111-8111-111111111111",
+    "peerDeviceName": "My Mac",
+    "protocolVersion": 1,
+    "wsUrl": "ws://my-mac.tailnet.ts.net:17490/v1/ws"
+  }
+}

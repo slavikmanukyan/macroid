@@ -1,0 +1,13 @@
+{
+  "id": "pairing-qr-five-digit-code",
+  "description": "Pairing codes are exactly six digits.",
+  "schema": "pairing.qr",
+  "expect": "schema_invalid",
+  "document": {
+    "version": 1,
+    "host": "my-mac.tailnet.ts.net",
+    "port": 17490,
+    "pairingCode": "48291",
+    "deviceId": "11111111-1111-4111-8111-111111111111"
+  }
+}

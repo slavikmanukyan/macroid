@@ -1,0 +1,9 @@
+{
+  "id": "ping-missing-nonce",
+  "description": "nonce is required so pong can echo it.",
+  "schema": "ping",
+  "expect": "schema_invalid",
+  "document": {
+    "sentAt": "2026-12-19T13:00:00.000Z"
+  }
+}

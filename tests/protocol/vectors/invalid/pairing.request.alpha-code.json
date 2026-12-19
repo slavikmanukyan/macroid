@@ -1,0 +1,13 @@
+{
+  "id": "pairing-request-alpha-code",
+  "description": "Pairing code must be numeric digits.",
+  "schema": "pairing.request",
+  "expect": "schema_invalid",
+  "document": {
+    "pairingCode": "48291a",
+    "deviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "deviceName": "My Phone",
+    "platform": "android",
+    "appVersion": "0.1.0"
+  }
+}

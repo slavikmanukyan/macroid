@@ -1,0 +1,17 @@
+{
+  "id": "device-hello-android",
+  "description": "Android client hello advertising text clipboard sync.",
+  "schema": "device.hello",
+  "expect": "valid",
+  "document": {
+    "deviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "deviceName": "My Phone",
+    "platform": "android",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": ["clipboard.request", "clipboard.sensitive", "clipboard.text"],
+    "limits": {
+      "maxClipboardBytes": 524288
+    }
+  }
+}

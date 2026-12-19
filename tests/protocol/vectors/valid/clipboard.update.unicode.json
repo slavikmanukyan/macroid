@@ -1,0 +1,13 @@
+{
+  "id": "clipboard-update-unicode",
+  "description": "SHA-256 is over UTF-8 bytes, not UTF-16 code units (café + coffee emoji is 9 bytes).",
+  "schema": "clipboard.update",
+  "expect": "valid",
+  "document": {
+    "mimeType": "text/plain",
+    "text": "café ☕",
+    "sha256": "a7e46d54289812af2aa5b08c2fbab5d24bccfc6586df55b187272c8a2a31c85f",
+    "byteLength": 9,
+    "originApp": "com.apple.Safari"
+  }
+}

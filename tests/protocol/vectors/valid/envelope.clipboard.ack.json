@@ -1,0 +1,17 @@
+{
+  "id": "envelope-clipboard-ack-applied",
+  "description": "Ack that an inbound clipboard.update was written locally.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440021",
+    "type": "clipboard.ack",
+    "timestamp": "2026-12-19T13:00:01.020Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {
+      "messageId": "550e8400-e29b-41d4-a716-446655440020",
+      "status": "applied"
+    }
+  }
+}

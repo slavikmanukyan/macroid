@@ -1,0 +1,14 @@
+{
+  "id": "device-hello-platform-ios",
+  "description": "v1 platforms are macos and android only.",
+  "schema": "device.hello",
+  "expect": "schema_invalid",
+  "document": {
+    "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "deviceName": "My Phone",
+    "platform": "ios",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": ["clipboard.text"]
+  }
+}

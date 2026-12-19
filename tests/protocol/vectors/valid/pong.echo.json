@@ -1,0 +1,10 @@
+{
+  "id": "pong-echo-nonce",
+  "description": "Heartbeat pong echoing the ping nonce.",
+  "schema": "pong",
+  "expect": "valid",
+  "document": {
+    "nonce": "33333333-3333-4333-8333-333333333333",
+    "sentAt": "2026-12-19T13:00:00.015Z"
+  }
+}

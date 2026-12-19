@@ -1,0 +1,10 @@
+{
+  "id": "clipboard-ack-duplicate",
+  "description": "Peer dropped an update because the hash matched lastAppliedHashes.",
+  "schema": "clipboard.ack",
+  "expect": "valid",
+  "document": {
+    "messageId": "550e8400-e29b-41d4-a716-446655440020",
+    "status": "duplicate"
+  }
+}

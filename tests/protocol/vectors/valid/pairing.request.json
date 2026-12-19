@@ -1,0 +1,13 @@
+{
+  "id": "pairing-request-android",
+  "description": "Android POST /v1/pair body with a 6-digit code.",
+  "schema": "pairing.request",
+  "expect": "valid",
+  "document": {
+    "pairingCode": "482917",
+    "deviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "deviceName": "My Phone",
+    "platform": "android",
+    "appVersion": "0.1.0"
+  }
+}
