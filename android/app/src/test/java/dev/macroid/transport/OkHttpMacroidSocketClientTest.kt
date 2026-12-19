@@ -96,9 +96,10 @@ class OkHttpMacroidSocketClientTest {
         val connector = FakeWebSocketConnector()
         val client = newClient(connector, maxFrameBytes = 64)
         client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val socket = connector.sockets.single()
         connector.deliver("x".repeat(65))
-        waitUntil { connector.lastSocket?.closeCode == MacroidCloseCodes.FRAME_TOO_LARGE }
-        assertEquals(MacroidCloseCodes.FRAME_TOO_LARGE, connector.lastSocket?.closeCode)
+        waitUntil { socket.closeCode == MacroidCloseCodes.FRAME_TOO_LARGE }
+        assertEquals(MacroidCloseCodes.FRAME_TOO_LARGE, socket.closeCode)
         assertTrue(client.lastError is TransportException.FrameTooLarge)
         assertEquals(MAX_FRAME_BYTES, 2_621_440)
     }
@@ -131,9 +132,10 @@ class OkHttpMacroidSocketClientTest {
         val connector = FakeWebSocketConnector()
         val client = newClient(connector)
         client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        val socket = connector.sockets.single()
         connector.deliver(pingJson())
-        waitUntil { connector.lastSocket?.sent?.any { it.contains("\"type\":\"pong\"") } == true }
-        val pong = connector.lastSocket!!.sent.first { it.contains("\"type\":\"pong\"") }
+        waitUntil { socket.sent.any { it.contains("\"type\":\"pong\"") } }
+        val pong = socket.sent.first { it.contains("\"type\":\"pong\"") }
         val envelope = MacroidJson.decodeEnvelope(pong)
         assertEquals(MessageTypes.PONG, envelope.type)
         assertEquals(LOCAL_DEVICE_ID, envelope.sourceDeviceId)
