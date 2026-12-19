@@ -1,0 +1,74 @@
+package dev.macroid.service
+
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+
+/**
+ * Focused clipboard read used by [dev.macroid.MainActivity] and
+ * [ClipboardPushActivity]. Guards `itemCount > 0` before indexing item 0 and
+ * skips API 33+ sensitive clips unless [syncSensitive] is explicitly enabled.
+ */
+object FocusedClipboardCapture {
+    const val MIN_SENSITIVE_API = 33
+    const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
+    fun shouldReadPrimaryItem(itemCount: Int): Boolean = itemCount > 0
+
+    fun isSensitiveClip(sdkInt: Int, extraIsSensitive: Boolean): Boolean {
+        if (sdkInt < MIN_SENSITIVE_API) return false
+        return extraIsSensitive
+    }
+
+    fun shouldSkipSensitive(
+        sdkInt: Int,
+        extraIsSensitive: Boolean,
+        syncSensitive: Boolean,
+    ): Boolean {
+        if (syncSensitive) return false
+        return isSensitiveClip(sdkInt, extraIsSensitive)
+    }
+
+    /**
+     * Returns clipboard text, or null when the clip is empty or a skipped
+     * sensitive item. [firstItemText] is invoked only after the empty-clip
+     * and sensitive guards pass.
+     */
+    fun capture(
+        itemCount: Int,
+        sdkInt: Int,
+        extraIsSensitive: Boolean,
+        syncSensitive: Boolean,
+        firstItemText: () -> String?,
+    ): String? {
+        if (!shouldReadPrimaryItem(itemCount)) return null
+        if (shouldSkipSensitive(sdkInt, extraIsSensitive, syncSensitive)) return null
+        return firstItemText()
+    }
+
+    fun readFocusedText(
+        context: Context,
+        clipboard: ClipboardManager,
+        syncSensitive: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): String? {
+        val clip = clipboard.primaryClip ?: return null
+        return capture(
+            itemCount = clip.itemCount,
+            sdkInt = sdkInt,
+            extraIsSensitive = isSensitiveDescription(clip.description, sdkInt),
+            syncSensitive = syncSensitive,
+        ) {
+            clip.getItemAt(0).coerceToText(context)?.toString()
+        }
+    }
+
+    fun isSensitiveDescription(description: ClipDescription?, sdkInt: Int): Boolean {
+        if (sdkInt < MIN_SENSITIVE_API || description == null) return false
+        val extras = description.extras ?: return false
+        val platformFlag = extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)
+        val fallbackFlag = extras.getBoolean(EXTRA_IS_SENSITIVE, false)
+        return platformFlag || fallbackFlag
+    }
+}

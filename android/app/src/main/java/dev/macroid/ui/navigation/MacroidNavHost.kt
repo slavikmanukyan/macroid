@@ -1,12 +1,19 @@
 package dev.macroid.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.macroid.clipboard.ClipboardPushReason
+import dev.macroid.service.MacroidRuntime
 import dev.macroid.ui.screens.PairingScreen
 import dev.macroid.ui.screens.SettingsScreen
 import dev.macroid.ui.screens.StatusScreen
+import kotlinx.coroutines.launch
 
 object Routes {
     const val STATUS = "status"
@@ -17,18 +24,59 @@ object Routes {
 @Composable
 fun MacroidNavHost() {
     val navController = rememberNavController()
+    val holder = remember { MacroidRuntime.stateHolder }
+    val state by MacroidRuntime.uiState.collectAsState()
+    val scope = rememberCoroutineScope()
+
     NavHost(navController = navController, startDestination = Routes.STATUS) {
         composable(Routes.STATUS) {
             StatusScreen(
+                state = state,
                 onPair = { navController.navigate(Routes.PAIRING) },
-                onSettings = { navController.navigate(Routes.SETTINGS) }
+                onSettings = { navController.navigate(Routes.SETTINGS) },
+                onPushClipboard = {
+                    MacroidRuntime.requestPush(ClipboardPushReason.APP_FOCUS)
+                },
+                onSyncEnabledChange = { enabled ->
+                    scope.launch { MacroidRuntime.setSyncEnabled(enabled) }
+                },
+                onCopyRecent = { item -> MacroidRuntime.copyRecent(item) },
+                onClearRecent = { MacroidRuntime.clearRecent() }
             )
         }
         composable(Routes.PAIRING) {
-            PairingScreen(onBack = { navController.popBackStack() })
+            PairingScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onHostChange = { host -> holder.updatePairing { it.copy(host = host) } },
+                onPortChange = { port -> holder.updatePairing { it.copy(port = port) } },
+                onCodeChange = { code -> holder.updatePairing { it.copy(pairingCode = code.filter(Char::isDigit).take(6)) } },
+                onTlsChange = { tls -> holder.updatePairing { it.copy(useTls = tls) } },
+                onQrPayloadChange = { payload -> holder.updatePairing { it.copy(qrPayload = payload) } },
+                onApplyQr = { MacroidRuntime.applyQrPayload(state.pairing.qrPayload) },
+                onScanQr = { MacroidRuntime.applyQrPayload(state.pairing.qrPayload) },
+                onSubmit = {
+                    scope.launch {
+                        MacroidRuntime.pairFromForm()
+                        if (MacroidRuntime.uiState.value.isPaired &&
+                            MacroidRuntime.uiState.value.pairingError == null
+                        ) {
+                            navController.popBackStack()
+                        }
+                    }
+                }
+            )
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { navController.popBackStack() })
+            SettingsScreen(
+                state = state,
+                onBack = { navController.popBackStack() },
+                onAutoSyncChange = { MacroidRuntime.setAutoSyncOnFocus(it) },
+                onSyncSensitiveChange = { MacroidRuntime.setSyncSensitive(it) },
+                onUnpair = {
+                    scope.launch { MacroidRuntime.unpair() }
+                }
+            )
         }
     }
 }

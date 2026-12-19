@@ -1,0 +1,76 @@
+package dev.macroid.ui
+
+import dev.macroid.service.ConnectionStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MacroidStateHolderTest {
+    @Test
+    fun pairingValidationUpdatesErrorState() {
+        val holder = MacroidStateHolder()
+        holder.updatePairing { it.copy(host = "100.64.0.10", pairingCode = "482917", useTls = false) }
+        val error = holder.validatePairing()
+        assertEquals(PairingError.MAGICDNS_REQUIRED, error)
+        assertEquals(PairingError.MAGICDNS_REQUIRED, holder.state.value.pairingError)
+    }
+
+    @Test
+    fun successfulPairingClearsErrorAndMarksHost() {
+        val holder = MacroidStateHolder()
+        holder.setPairingError(PairingError.UNREACHABLE)
+        holder.markPaired("my-mac.tailnet.ts.net", "My Mac", ConnectionStatus.CONNECTED)
+        val state = holder.state.value
+        assertTrue(state.isPaired)
+        assertEquals("my-mac.tailnet.ts.net", state.pairedHost)
+        assertEquals(ConnectionStatus.CONNECTED, state.connection)
+        assertNull(state.pairingError)
+    }
+
+    @Test
+    fun syncTogglePauseAndUnpairTransitions() {
+        val holder = MacroidStateHolder()
+        holder.markPaired("my-mac.tailnet.ts.net", "My Mac", ConnectionStatus.CONNECTED)
+        holder.setSyncEnabled(false)
+        assertFalse(holder.state.value.syncEnabled)
+        holder.setSyncEnabled(true)
+        holder.setPaused(true)
+        assertTrue(holder.state.value.paused)
+        assertEquals(ConnectionStatus.PAUSED, holder.state.value.connection)
+        holder.markUnpaired()
+        assertFalse(holder.state.value.isPaired)
+        assertEquals(ConnectionStatus.UNPAIRED, holder.state.value.connection)
+    }
+
+    @Test
+    fun recentItemsDedupTapCopySourceAndClear() {
+        val holder = MacroidStateHolder()
+        holder.addRecent(SyncedClipboardItem("hello", "aaa", "out"))
+        holder.addRecent(SyncedClipboardItem("world", "bbb", "in"))
+        holder.addRecent(SyncedClipboardItem("hello", "aaa", "out"))
+        assertEquals(listOf("aaa", "bbb"), holder.state.value.recentItems.map { it.sha256 })
+        holder.clearRecent()
+        assertTrue(holder.state.value.recentItems.isEmpty())
+    }
+
+    @Test
+    fun syncSensitiveDefaultsOffAndCanBeEnabled() {
+        val holder = MacroidStateHolder()
+        assertFalse(holder.state.value.syncSensitive)
+        holder.setSyncSensitive(true)
+        assertTrue(holder.state.value.syncSensitive)
+    }
+
+    @Test
+    fun pairingFailureStatesAreDistinct() {
+        val holder = MacroidStateHolder()
+        holder.setPairingError(PairingError.EXPIRED_CODE)
+        assertEquals(PairingError.EXPIRED_CODE, holder.state.value.pairingError)
+        holder.setPairingError(PairingError.RATE_LIMITED)
+        assertEquals(PairingError.RATE_LIMITED, holder.state.value.pairingError)
+        holder.setPairingError(PairingError.UNREACHABLE)
+        assertEquals(PairingError.UNREACHABLE, holder.state.value.pairingError)
+    }
+}

@@ -1,0 +1,51 @@
+package dev.macroid.ui
+
+import dev.macroid.protocol.DEFAULT_PORT
+import dev.macroid.protocol.PROTOCOL_VERSION
+import dev.macroid.service.ConnectionStatus
+
+data class SyncedClipboardItem(
+    val text: String,
+    val sha256: String,
+    val direction: String,
+    val preview: String = text.replace('\n', ' ').take(80)
+)
+
+data class PairingFormState(
+    val host: String = "my-mac.tailnet.ts.net",
+    val port: String = DEFAULT_PORT.toString(),
+    val pairingCode: String = "",
+    val qrPayload: String = "",
+    val useTls: Boolean = false
+)
+
+enum class PairingError {
+    INVALID_HOST,
+    MAGICDNS_REQUIRED,
+    INVALID_PORT,
+    INVALID_CODE,
+    INVALID_QR,
+    EXPIRED_CODE,
+    RATE_LIMITED,
+    UNREACHABLE
+}
+
+data class MacroidUiState(
+    val connection: ConnectionStatus = ConnectionStatus.UNPAIRED,
+    val pairedHost: String? = null,
+    val peerName: String? = null,
+    val syncEnabled: Boolean = true,
+    val paused: Boolean = false,
+    val autoSyncOnFocus: Boolean = true,
+    val syncSensitive: Boolean = false,
+    val tailscaleHint: String = "Keep Tailscale connected. Android cleartext ws:// needs a MagicDNS host such as my-mac.tailnet.ts.net.",
+    val recentItems: List<SyncedClipboardItem> = emptyList(),
+    val pairing: PairingFormState = PairingFormState(),
+    val pairingError: PairingError? = null,
+    val pairingInProgress: Boolean = false,
+    val feedback: String? = null,
+    val appVersion: String = "0.1.0",
+    val protocolVersion: Int = PROTOCOL_VERSION
+) {
+    val isPaired: Boolean get() = !pairedHost.isNullOrBlank()
+}
