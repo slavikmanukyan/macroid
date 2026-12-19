@@ -203,6 +203,52 @@ final class FileDropEngineTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: saved), payload)
     }
 
+    func testAsyncCompleteInboundSavesVerifiedFile() async throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let saved = try await receiver.completeInbound(try sender.completeMessage())
+        XCTAssertEqual(saved.lastPathComponent, "hello.txt")
+        XCTAssertEqual(try Data(contentsOf: saved), Data("hello".utf8))
+        XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: temp.path)).filter { $0.hasSuffix(".part") }.isEmpty)
+    }
+
+    func testAsyncChecksumMismatchRejectsAndCleansTemp() async throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let bad = FileDropComplete(
+            transferId: offer.transferId,
+            sha256: String(repeating: "a", count: 64),
+            byteLength: 5
+        )
+        do {
+            _ = try await receiver.completeInbound(bad)
+            XCTFail("expected hash mismatch")
+        } catch {
+            XCTAssertEqual(error as? FileDropError, .hashMismatch)
+        }
+        XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: downloads.path)).isEmpty)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
+        XCTAssertTrue(leftovers.filter { $0.hasSuffix(".part") }.isEmpty)
+    }
+
+    func testCancelDuringAsyncCompletionDoesNotPublish() async throws {
+        try await assertCompletionAborted(cancel: true)
+    }
+
+    func testDisconnectDuringAsyncCompletionDoesNotPublish() async throws {
+        try await assertCompletionAborted(cancel: false)
+    }
+
     func testChecksumMismatchRejectsAndCleansTemp() throws {
         let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
         let offer = try sender.beginSend(fileURL: source)
@@ -270,5 +316,70 @@ final class FileDropEngineTests: XCTestCase {
         let url = root.appendingPathComponent(named)
         try contents.write(to: url)
         return url
+    }
+
+    private func assertCompletionAborted(cancel: Bool) async throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let complete = try sender.completeMessage()
+        let gate = VerificationGate()
+        receiver.inboundCompletionVerificationGate = {
+            await gate.pause()
+        }
+        let receiver = self.receiver!
+        let completion = Task {
+            try await receiver.completeInbound(complete)
+        }
+        await gate.waitUntilPaused()
+        if cancel {
+            _ = receiver.cancelInbound()
+        } else {
+            receiver.pauseInboundOnDisconnect()
+        }
+        await gate.release()
+        do {
+            _ = try await completion.value
+            XCTFail("expected completion to abort")
+        } catch {
+            XCTAssertEqual(error as? FileDropError, .cancelled)
+        }
+        XCTAssertNil(receiver.lastSavedURL)
+        XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: downloads.path)).isEmpty)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
+        XCTAssertTrue(leftovers.filter { $0.hasSuffix(".part") }.isEmpty)
+        XCTAssertTrue(leftovers.filter { $0.hasSuffix(".json") }.isEmpty)
+    }
+}
+
+private actor VerificationGate {
+    private var paused = false
+    private var pauseWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+    func pause() async {
+        paused = true
+        let waiters = pauseWaiters
+        pauseWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+        await withCheckedContinuation { continuation in
+            releaseContinuation = continuation
+        }
+    }
+
+    func waitUntilPaused() async {
+        if paused { return }
+        await withCheckedContinuation { continuation in
+            pauseWaiters.append(continuation)
+        }
+    }
+
+    func release() {
+        releaseContinuation?.resume()
+        releaseContinuation = nil
     }
 }

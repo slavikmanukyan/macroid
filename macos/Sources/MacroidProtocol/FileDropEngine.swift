@@ -30,8 +30,12 @@ public final class FileDropEngine: @unchecked Sendable {
 
     private var pendingOffer: PendingFileDrop?
     private var inbound: InboundTransfer?
+    private var completing: CompletingInbound?
     private var outbound: OutboundTransfer?
     public private(set) var lastSavedURL: URL?
+
+    /// Test seam invoked after inbound completion is armed and before SHA-256 verification.
+    var inboundCompletionVerificationGate: (@Sendable () async -> Void)?
 
     public init(storage: FileDropStorage = DirectoryFileDropStorage.systemDefault(), fileManager: FileManager = .default) {
         self.storage = storage
@@ -45,6 +49,15 @@ public final class FileDropEngine: @unchecked Sendable {
 
     public var inboundProgress: FileDropProgress? {
         lock.lock(); defer { lock.unlock() }
+        if let completing, !completing.aborted {
+            return FileDropProgress(
+                transferId: completing.transfer.offer.transferId.description,
+                filename: completing.transfer.sanitizedFilename,
+                bytesTransferred: completing.transfer.bytesReceived,
+                byteLength: completing.transfer.offer.byteLength,
+                direction: .inbound
+            )
+        }
         guard let inbound else { return nil }
         return FileDropProgress(
             transferId: inbound.offer.transferId.description,
@@ -182,6 +195,9 @@ public final class FileDropEngine: @unchecked Sendable {
         }
         let matchingInbound = inbound.map { matchesResume($0.offer, offer) } ?? false
         let matchingPending = pendingOffer.map { matchesResume($0.offer, offer) } ?? false
+        if completing != nil {
+            throw FileDropError.busy
+        }
         if (pendingOffer != nil || inbound != nil) && !matchingInbound && !matchingPending {
             throw FileDropError.busy
         }
@@ -278,11 +294,47 @@ public final class FileDropEngine: @unchecked Sendable {
 
     @discardableResult
     public func handleComplete(_ complete: FileDropComplete) throws -> URL {
+        let work = try armInboundCompletion(complete)
+        do {
+            try verifyInboundCompletion(work)
+            return try publishInboundCompletion(work)
+        } catch {
+            discardInboundCompletion(work)
+            throw error
+        }
+    }
+
+    /// Arms completion, then hashes, verifies, and moves the file off the caller.
+    /// Disk I/O and SHA-256 run in a detached task so `@MainActor` stays responsive.
+    @discardableResult
+    public func completeInbound(_ complete: FileDropComplete) async throws -> URL {
+        let work = try armInboundCompletion(complete)
+        if let inboundCompletionVerificationGate {
+            await inboundCompletionVerificationGate()
+        }
+        do {
+            try throwIfCompletionAborted(work)
+            return try await Task.detached(priority: .userInitiated) {
+                try self.verifyInboundCompletion(work)
+                return try self.publishInboundCompletion(work)
+            }.value
+        } catch {
+            let mapped = mappedCompletionError(error, work: work)
+            discardInboundCompletion(work)
+            throw mapped
+        }
+    }
+
+    /// Snapshot the inbound transfer and mark it completing. Cheap checks stay on the caller.
+    func armInboundCompletion(_ complete: FileDropComplete) throws -> InboundCompletionWork {
         lock.lock(); defer { lock.unlock() }
-        guard let current = inbound, current.offer.transferId == complete.transferId else {
+        guard completing == nil,
+              let current = inbound,
+              current.offer.transferId == complete.transferId else {
             throw FileDropError.unknownTransfer
         }
         inbound = nil
+        completing = CompletingInbound(transfer: current, complete: complete, aborted: false)
         do {
             guard complete.byteLength == current.offer.byteLength,
                   complete.sha256 == current.offer.sha256,
@@ -290,26 +342,73 @@ public final class FileDropEngine: @unchecked Sendable {
                 throw FileDropError.hashMismatch
             }
             try assertContained(current.partURL, in: storage.temporaryDirectory)
-            let digest = try FileDropDigest.sha256(ofFile: current.partURL)
-            guard digest.byteLength == current.offer.byteLength, digest.hash == current.offer.sha256 else {
-                throw FileDropError.hashMismatch
-            }
+            try assertContained(current.metaURL, in: storage.temporaryDirectory)
+            return InboundCompletionWork(
+                transferId: current.offer.transferId,
+                partURL: current.partURL,
+                metaURL: current.metaURL,
+                sanitizedFilename: current.sanitizedFilename,
+                expectedSHA256: current.offer.sha256,
+                expectedByteLength: current.offer.byteLength
+            )
+        } catch {
+            cleanup(part: current.partURL, meta: current.metaURL)
+            completing = nil
+            throw error
+        }
+    }
+
+    /// Full-file SHA-256 of the temp file. Safe to call off the engine lock and off `@MainActor`.
+    func verifyInboundCompletion(_ work: InboundCompletionWork) throws {
+        try throwIfCompletionAborted(work)
+        try assertContained(work.partURL, in: storage.temporaryDirectory)
+        let digest = try FileDropDigest.sha256(ofFile: work.partURL)
+        guard digest.byteLength == work.expectedByteLength, digest.hash == work.expectedSHA256 else {
+            throw FileDropError.hashMismatch
+        }
+        try throwIfCompletionAborted(work)
+    }
+
+    /// Recheck abort/cancel, then move the verified temp file into Downloads.
+    func publishInboundCompletion(_ work: InboundCompletionWork) throws -> URL {
+        lock.lock(); defer { lock.unlock() }
+        guard let current = completing, current.transfer.offer.transferId == work.transferId else {
+            throw FileDropError.cancelled
+        }
+        if current.aborted {
+            cleanup(part: current.transfer.partURL, meta: current.transfer.metaURL)
+            completing = nil
+            throw FileDropError.cancelled
+        }
+        do {
             try prepareDirectories()
+            try assertContained(current.transfer.partURL, in: storage.temporaryDirectory)
             let existing = Set((try? fileManager.contentsOfDirectory(atPath: storage.downloadsDirectory.path)) ?? [])
-            let finalName = FileNameSanitizer.collisionSafeName(current.sanitizedFilename, existing: existing)
+            let finalName = FileNameSanitizer.collisionSafeName(current.transfer.sanitizedFilename, existing: existing)
             let destination = storage.downloadsDirectory.appendingPathComponent(finalName)
             try assertContained(destination, in: storage.downloadsDirectory)
             if fileManager.fileExists(atPath: destination.path) {
                 throw FileDropError.ioFailure
             }
-            try fileManager.moveItem(at: current.partURL, to: destination)
-            try? fileManager.removeItem(at: current.metaURL)
+            try fileManager.moveItem(at: current.transfer.partURL, to: destination)
+            try? fileManager.removeItem(at: current.transfer.metaURL)
             lastSavedURL = destination
+            completing = nil
             return destination
         } catch {
-            cleanup(part: current.partURL, meta: current.metaURL)
+            cleanup(part: current.transfer.partURL, meta: current.transfer.metaURL)
+            completing = nil
             throw error
         }
+    }
+
+    func discardInboundCompletion(_ work: InboundCompletionWork) {
+        lock.lock(); defer { lock.unlock() }
+        guard let current = completing, current.transfer.offer.transferId == work.transferId else {
+            return
+        }
+        cleanup(part: current.transfer.partURL, meta: current.transfer.metaURL)
+        completing = nil
     }
 
     public func handleCancel(_ cancel: FileDropCancel) {
@@ -320,6 +419,10 @@ public final class FileDropEngine: @unchecked Sendable {
         if let current = inbound, current.offer.transferId == cancel.transferId {
             cleanup(part: current.partURL, meta: current.metaURL)
             inbound = nil
+        }
+        if var current = completing, current.transfer.offer.transferId == cancel.transferId {
+            current.aborted = true
+            completing = current
         }
         if outbound?.offer.transferId == cancel.transferId {
             outbound = nil
@@ -332,16 +435,25 @@ public final class FileDropEngine: @unchecked Sendable {
             pendingOffer = nil
             return FileDropCancel(transferId: pending.offer.transferId, reason: reason)
         }
-        guard let current = inbound else { return nil }
-        cleanup(part: current.partURL, meta: current.metaURL)
-        inbound = nil
-        return FileDropCancel(transferId: current.offer.transferId, reason: reason)
+        if let current = inbound {
+            cleanup(part: current.partURL, meta: current.metaURL)
+            inbound = nil
+            return FileDropCancel(transferId: current.offer.transferId, reason: reason)
+        }
+        guard var current = completing else { return nil }
+        current.aborted = true
+        completing = current
+        return FileDropCancel(transferId: current.transfer.offer.transferId, reason: reason)
     }
 
     public func pauseInboundOnDisconnect() {
         lock.lock(); defer { lock.unlock() }
         inbound = nil
         pendingOffer = nil
+        if var current = completing {
+            current.aborted = true
+            completing = current
+        }
     }
 
     public func resumeOfferIfNeeded() -> FileDropOffer? {
@@ -399,6 +511,26 @@ public final class FileDropEngine: @unchecked Sendable {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(TransferMeta.self, from: data)
     }
+
+    private func throwIfCompletionAborted(_ work: InboundCompletionWork) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard let current = completing, current.transfer.offer.transferId == work.transferId else {
+            throw FileDropError.cancelled
+        }
+        if current.aborted {
+            throw FileDropError.cancelled
+        }
+    }
+
+    private func mappedCompletionError(_ error: Error, work: InboundCompletionWork) -> Error {
+        lock.lock(); defer { lock.unlock() }
+        if let current = completing,
+           current.transfer.offer.transferId == work.transferId,
+           current.aborted {
+            return FileDropError.cancelled
+        }
+        return error
+    }
 }
 
 private struct OutboundTransfer {
@@ -414,6 +546,21 @@ private struct InboundTransfer {
     var partURL: URL
     var metaURL: URL
     var bytesReceived: Int
+}
+
+private struct CompletingInbound {
+    var transfer: InboundTransfer
+    var complete: FileDropComplete
+    var aborted: Bool
+}
+
+struct InboundCompletionWork: Sendable {
+    var transferId: LowercaseUUID
+    var partURL: URL
+    var metaURL: URL
+    var sanitizedFilename: String
+    var expectedSHA256: String
+    var expectedByteLength: Int
 }
 
 private struct TransferMeta: Codable {

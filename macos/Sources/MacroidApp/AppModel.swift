@@ -1058,7 +1058,7 @@ final class AppModel {
         }
     }
 
-    private func handleSessionEvent(_ event: SessionEvent) async {
+    func handleSessionEvent(_ event: SessionEvent) async {
         switch event {
         case .connected, .reconnected:
             peerSessionActive = true
@@ -1296,7 +1296,7 @@ final class AppModel {
         }
     }
 
-    private func dispatchFileDrop(_ envelope: AnyEnvelope) async {
+    func dispatchFileDrop(_ envelope: AnyEnvelope) async {
         switch envelope.type {
         case .fileDropOffer:
             await handleFileDropOffer(envelope)
@@ -1305,7 +1305,7 @@ final class AppModel {
         case .fileDropChunk:
             handleFileDropChunk(envelope)
         case .fileDropComplete:
-            handleFileDropComplete(envelope)
+            await handleFileDropComplete(envelope)
         case .fileDropCancel:
             if let cancel = try? EnvelopePayload.decode(FileDropCancel.self, from: envelope) {
                 fileDrop.handleCancel(cancel)
@@ -1396,17 +1396,20 @@ final class AppModel {
         }
     }
 
-    private func handleFileDropComplete(_ envelope: AnyEnvelope) {
+    private func handleFileDropComplete(_ envelope: AnyEnvelope) async {
         guard let complete = try? EnvelopePayload.decode(FileDropComplete.self, from: envelope) else {
             lastError = "The file checksum message was invalid."
             Task { await cancelFileDrop() }
             return
         }
         do {
-            let saved = try fileDrop.handleComplete(complete)
+            let saved = try await fileDrop.completeInbound(complete)
             fileDropProgress = nil
             lastReceivedFileName = saved.lastPathComponent
             lastActionMessage = "Saved \(saved.lastPathComponent) to Downloads."
+            lastError = nil
+        } catch FileDropError.cancelled {
+            fileDropProgress = fileDrop.inboundProgress ?? fileDrop.outboundProgress
         } catch {
             fileDropProgress = nil
             lastError = "The received file failed SHA-256 verification and was discarded."
