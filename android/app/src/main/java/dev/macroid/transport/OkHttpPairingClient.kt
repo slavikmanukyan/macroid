@@ -27,9 +27,10 @@ import okhttp3.Response
  */
 class OkHttpPairingClient(
     private val tokenStore: TokenStore,
-    private val httpClient: OkHttpClient = OkHttpClients.http(),
+    httpClient: OkHttpClient = OkHttpClients.http(),
     private val cleartext: CleartextPolicy = AndroidCleartext
 ) : PairingClient {
+    private val httpClient: OkHttpClient = OkHttpClients.harden(httpClient)
 
     override suspend fun health(endpoint: PeerEndpoint): Boolean {
         val document = fetchHealth(endpoint)
@@ -46,6 +47,8 @@ class OkHttpPairingClient(
         val payload = MacroidJson.format.encodeToString(PairingRequest.serializer(), request)
         val body = post(endpoint, PAIR_PATH, payload)
         val response = decode(body, PairingResponse.serializer())
+        cleartext.assertAllowed(response.wsUrl)
+        AndroidCleartext.rejectQueryToken(response.wsUrl)
         tokenStore.save(DeviceToken(response.deviceToken))
         return response
     }

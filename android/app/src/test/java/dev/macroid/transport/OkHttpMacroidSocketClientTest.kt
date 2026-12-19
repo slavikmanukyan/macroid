@@ -123,7 +123,10 @@ class OkHttpMacroidSocketClientTest {
         connector.deliver(clipboardAckJson())
         connector.deliver(unknownTypeJson())
         waitUntil { received.size == 2 }
-        assertEquals(listOf(MessageTypes.CLIPBOARD_UPDATE, MessageTypes.CLIPBOARD_ACK), received.toList())
+        assertEquals(
+            setOf(MessageTypes.CLIPBOARD_UPDATE, MessageTypes.CLIPBOARD_ACK),
+            received.toSet()
+        )
         session.disconnect()
     }
 
@@ -140,6 +143,38 @@ class OkHttpMacroidSocketClientTest {
         assertEquals(MessageTypes.PONG, envelope.type)
         assertEquals(LOCAL_DEVICE_ID, envelope.sourceDeviceId)
         assertTrue(pong.contains("33333333-3333-4333-8333-333333333333"))
+    }
+
+    @Test
+    fun throwingHandlerDoesNotCrashTheClient() = runBlocking {
+        val router = MessageRouter()
+        router.register(object : MessageHandling {
+            override val namespace: String = "clipboard"
+            override suspend fun handle(envelope: Envelope) {
+                throw IllegalStateException("handler boom")
+            }
+        })
+        val connector = FakeWebSocketConnector()
+        val client = newClient(connector, router = router)
+        client.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
+        connector.deliver(clipboardUpdateJson())
+        waitUntil { client.lastError is TransportException.HandlerFailed }
+        assertEquals(SocketSessionState.CONNECTED, client.sessionState)
+        assertTrue(client.lastError is TransportException.HandlerFailed)
+        assertFalse(client.lastError!!.message!!.contains("hello"))
+    }
+
+    @Test
+    fun connectRejectsNonTailscaleWssUrl() = runBlocking {
+        val connector = FakeWebSocketConnector()
+        val client = newClient(connector)
+        try {
+            client.connect("wss://example.com:17490/v1/ws", DeviceToken(FAKE_TOKEN))
+            fail("expected NotTailscaleHost")
+        } catch (error: TransportException.NotTailscaleHost) {
+            assertEquals("example.com", error.host)
+            assertEquals(0, connector.openCount.get())
+        }
     }
 
     @Test

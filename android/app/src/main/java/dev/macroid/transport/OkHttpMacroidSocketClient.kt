@@ -245,7 +245,13 @@ class OkHttpMacroidSocketClient(
         }
         lastHeardAtMs.set(nowMs())
         scope.launch {
-            handleEnvelope(envelope)
+            try {
+                handleEnvelope(envelope)
+            } catch (_: Exception) {
+                val error = TransportException.HandlerFailed()
+                lastErrorRef.set(error)
+                stateListener?.onState(stateRef.get(), error)
+            }
         }
     }
 

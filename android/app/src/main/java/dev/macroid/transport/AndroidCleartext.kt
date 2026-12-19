@@ -6,11 +6,12 @@ import java.net.URI
 /**
  * Enforces the Android cleartext policy on every HTTP and WebSocket URL.
  *
- * `network_security_config` can allow cleartext only by domain, so `http://`
- * and `ws://` are permitted solely for MagicDNS (`*.ts.net`). TLS (`https://`,
- * `wss://`) is allowed for any Tailscale host. Call this before opening a
- * socket so callers see [TransportException.CleartextNotAllowed] instead of
- * OkHttp's opaque `CLEARTEXT communication not permitted` failure.
+ * Every URL host MUST be a Tailscale host: MagicDNS (`*.ts.net`), CGNAT
+ * (`100.64.0.0/10`), or Tailscale IPv6 ULA. `network_security_config` can
+ * allow cleartext only by domain, so `http://` and `ws://` are permitted
+ * solely for MagicDNS. TLS (`https://`, `wss://`) still requires a Tailscale
+ * host. Call this before opening a socket so callers see a typed error
+ * instead of OkHttp's opaque `CLEARTEXT communication not permitted` failure.
  */
 fun interface CleartextPolicy {
     fun assertAllowed(url: String)
@@ -23,6 +24,7 @@ object AndroidCleartext : CleartextPolicy {
 
     fun requireAllowed(url: String) {
         val parsed = parse(url)
+        requireTailscaleHost(parsed.host)
         when (parsed.scheme) {
             "https", "wss" -> return
             "http", "ws" -> {
@@ -34,21 +36,28 @@ object AndroidCleartext : CleartextPolicy {
         }
     }
 
+    fun requireTailscaleHost(host: String) {
+        val normalized = TailscaleHosts.stripBrackets(host)
+        if (!TailscaleHosts.isTailscaleHost(normalized)) {
+            throw TransportException.NotTailscaleHost(normalized)
+        }
+    }
+
     /**
      * Uses [PeerEndpoint.androidCleartextAllowed] for endpoint-based dials so
-     * CGNAT and IPv6 ULA literals fail before OkHttp runs.
+     * CGNAT and IPv6 ULA literals fail before OkHttp runs. TLS dials still
+     * require a Tailscale host.
      */
     fun requireEndpoint(endpoint: PeerEndpoint, scheme: String) {
         val normalized = scheme.lowercase()
+        val host = TailscaleHosts.stripBrackets(endpoint.host)
+        requireTailscaleHost(host)
         if (normalized == "https" || normalized == "wss") return
         if (normalized != "http" && normalized != "ws") {
             throw TransportException.InvalidUrl("$normalized://${endpoint.urlHost}")
         }
         if (!endpoint.androidCleartextAllowed) {
-            throw TransportException.CleartextNotAllowed(
-                TailscaleHosts.stripBrackets(endpoint.host),
-                normalized
-            )
+            throw TransportException.CleartextNotAllowed(host, normalized)
         }
     }
 

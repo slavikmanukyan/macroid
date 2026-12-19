@@ -129,6 +129,60 @@ class OkHttpPairingClientTest {
     }
 
     @Test
+    fun pairRejectsNonTailscaleWsUrl() = runBlocking {
+        LocalHttpFixture { exchange ->
+            exchange.respond(
+                200,
+                """
+                {
+                  "deviceToken":"$FAKE_TOKEN",
+                  "peerDeviceId":"$PEER_DEVICE_ID",
+                  "peerDeviceName":"My Mac",
+                  "protocolVersion":1,
+                  "wsUrl":"wss://example.com:17490/v1/ws"
+                }
+                """.trimIndent()
+            )
+        }.use { fixture ->
+            val store = InMemoryTokenStore()
+            val client = OkHttpPairingClient(store, fixture.httpClient)
+            try {
+                client.pair(fixture.endpoint, pairingRequest)
+                fail("expected NotTailscaleHost")
+            } catch (error: TransportException.NotTailscaleHost) {
+                assertEquals("example.com", error.host)
+                assertNull(store.load())
+            }
+        }
+    }
+
+    @Test
+    fun bearerRequestsDoNotFollowRedirects() = runBlocking {
+        LocalHttpFixture { exchange ->
+            if (exchange.path == "/v1/capabilities") {
+                exchange.respond(
+                    302,
+                    "",
+                    headers = mapOf("Location" to "http://my-mac.tailnet.ts.net:17490/v1/health")
+                )
+            } else {
+                exchange.respond(200, """{"status":"ok","protocolVersion":1}""")
+            }
+        }.use { fixture ->
+            val client = OkHttpPairingClient(InMemoryTokenStore(), fixture.httpClient)
+            try {
+                client.capabilities(fixture.endpoint, DeviceToken(FAKE_TOKEN))
+                fail("expected redirect to be rejected")
+            } catch (error: TransportException.HttpFailure) {
+                assertEquals(302, error.statusCode)
+            }
+            assertEquals(1, fixture.requests.size)
+            assertEquals("/v1/capabilities", fixture.requests.single().path)
+            assertEquals("Bearer $FAKE_TOKEN", fixture.requests.single().authorization)
+        }
+    }
+
+    @Test
     fun unpairSendsBearerAndClearsStore() = runBlocking {
         LocalHttpFixture { exchange ->
             exchange.respond(204)

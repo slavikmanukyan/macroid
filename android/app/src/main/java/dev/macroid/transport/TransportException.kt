@@ -14,6 +14,17 @@ sealed class TransportException(
         val scheme: String
     ) : TransportException(cleartextMessage(host, scheme))
 
+    class NotTailscaleHost(
+        val host: String
+    ) : TransportException(
+        "Host '${host.ifBlank { "this host" }}' is not a Tailscale MagicDNS name, " +
+            "CGNAT address, or Tailscale IPv6 ULA."
+    )
+
+    class HandlerFailed : TransportException(
+        "A Macroid message handler failed while processing an inbound envelope."
+    )
+
     class InvalidUrl(url: String) : TransportException(
         "Macroid could not parse the connection URL."
     ) {

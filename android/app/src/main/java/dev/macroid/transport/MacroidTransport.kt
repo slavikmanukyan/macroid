@@ -29,14 +29,14 @@ class MacroidTransport(
         ): MacroidTransport {
             val pairing = OkHttpPairingClient(
                 tokenStore = tokenStore,
-                httpClient = httpClient,
+                httpClient = OkHttpClients.harden(httpClient),
                 cleartext = cleartext
             )
             val socket = OkHttpMacroidSocketClient(
                 router = router,
                 localDeviceId = localDeviceId,
                 helloFactory = helloFactory,
-                connector = OkHttpWebSocketConnector(webSocketClient),
+                connector = OkHttpWebSocketConnector(OkHttpClients.harden(webSocketClient)),
                 cleartext = cleartext
             )
             val session = MacroidSession(client = socket, router = router)

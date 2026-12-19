@@ -69,6 +69,28 @@ class AndroidCleartextTest {
     }
 
     @Test
+    fun tlsRejectsNonTailscaleHosts() {
+        try {
+            AndroidCleartext.requireAllowed("https://example.com:17490/v1/health")
+            fail("expected NotTailscaleHost")
+        } catch (error: TransportException.NotTailscaleHost) {
+            assertEquals("example.com", error.host)
+        }
+        try {
+            AndroidCleartext.requireAllowed("wss://example.com:17490/v1/ws")
+            fail("expected NotTailscaleHost")
+        } catch (error: TransportException.NotTailscaleHost) {
+            assertEquals("example.com", error.host)
+        }
+        try {
+            AndroidCleartext.requireEndpoint(PeerEndpoint("example.com"), "wss")
+            fail("expected NotTailscaleHost")
+        } catch (error: TransportException.NotTailscaleHost) {
+            assertEquals("example.com", error.host)
+        }
+    }
+
+    @Test
     fun pairingClientRejectsCgnatBeforeOpeningASocket() = runBlocking {
         val store = InMemoryTokenStore()
         val client = OkHttpPairingClient(store)
