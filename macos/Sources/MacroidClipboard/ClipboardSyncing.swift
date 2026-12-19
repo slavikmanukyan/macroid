@@ -19,6 +19,13 @@ public protocol ClipboardSyncing: ClipboardWatching, ClipboardWriting {
     var excludedOriginApps: Set<String> { get set }
 }
 
+/// Applies inbound `clipboard.update` payloads with digest checks, the 1 MiB cap, and LWW.
+public protocol ClipboardInboundApplying: Sendable {
+    func applyInbound(_ inbound: InboundClipboard) -> ClipboardApplyResult
+    /// Current pasteboard text if it is allowed to leave the device; otherwise `nil`.
+    func currentAllowedSnapshot() -> ClipboardSnapshot?
+}
+
 /// Default bundle IDs that SHOULD be excluded. Implementations copy this set;
 /// users can extend it. These are public product IDs, not secrets.
 public enum ClipboardExclusions: Sendable {
