@@ -16,9 +16,14 @@ public struct DeviceHello: Codable, Sendable, Equatable {
 
     public struct Limits: Codable, Sendable, Equatable {
         public var maxClipboardBytes: Int
+        public var maxFileDropBytes: Int?
 
-        public init(maxClipboardBytes: Int = MacroidConstants.maxClipboardBytes) {
+        public init(
+            maxClipboardBytes: Int = MacroidConstants.maxClipboardBytes,
+            maxFileDropBytes: Int? = MacroidConstants.maxFileDropBytes
+        ) {
             self.maxClipboardBytes = maxClipboardBytes
+            self.maxFileDropBytes = maxFileDropBytes
         }
     }
 
@@ -44,7 +49,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "action.invoke",
         "clipboard.request",
         "clipboard.sensitive",
-        "clipboard.text"
+        "clipboard.text",
+        "file.drop"
     ]
 }
 

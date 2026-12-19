@@ -1,0 +1,13 @@
+{
+  "id": "file-drop-offer-control-filename",
+  "description": "Filenames must not contain control characters.",
+  "schema": "file.drop.offer",
+  "expect": "schema_invalid",
+  "document": {
+    "transferId": "11111111-1111-4111-8111-111111111101",
+    "filename": "hello\u0007.txt",
+    "byteLength": 5,
+    "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    "chunkSize": 262144
+  }
+}

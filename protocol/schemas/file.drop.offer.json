@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/file.drop.offer.json",
+  "title": "file.drop.offer payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["transferId", "filename", "byteLength", "sha256", "chunkSize"],
+  "properties": {
+    "transferId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "filename": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/dropFilename"
+    },
+    "byteLength": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 268435456
+    },
+    "sha256": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/sha256"
+    },
+    "mimeType": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "chunkSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 524288
+    }
+  }
+}

@@ -42,6 +42,10 @@ fun MacroidNavHost() {
                 },
                 onCopyRecent = { item -> MacroidRuntime.copyRecent(item) },
                 onClearRecent = { MacroidRuntime.clearRecent() },
+                onSendFile = { MacroidRuntime.requestFilePick() },
+                onAcceptFileDrop = { scope.launch { MacroidRuntime.acceptIncomingFileDrop() } },
+                onDeclineFileDrop = { scope.launch { MacroidRuntime.declineIncomingFileDrop() } },
+                onCancelFileDrop = { scope.launch { MacroidRuntime.cancelFileDrop() } },
                 onQuickAction = { action -> MacroidRuntime.invokeQuickAction(action) },
                 onOpenUrl = { url -> MacroidRuntime.invokeQuickAction("open_url", url) }
             )
