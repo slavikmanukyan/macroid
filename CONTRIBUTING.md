@@ -119,4 +119,4 @@ python3 scripts/commitlint.py
 
 macOS: `cd macos && swift test` (macOS 14+ toolchain).
 
-Android: open `android/` in Android Studio (API 34–35, minSdk 29).
+Android: `cd android && ./gradlew testDebugUnitTest` (JDK 17, API 34–35, minSdk 29).

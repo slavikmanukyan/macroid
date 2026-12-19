@@ -29,14 +29,14 @@ The host MUST bind port **17490** to the Tailscale interface (or loopback in dev
 
 Pairing QR `host` values that are not MagicDNS (`*.ts.net`) or CGNAT literals are schema-invalid. Example legal values: `my-mac.tailnet.ts.net`, `100.64.0.10`.
 
-HTTP inside the tailnet is cleartext **on purpose** in v1: WireGuard already encrypts. Android denies app-wide cleartext (`usesCleartextTraffic=false`) and permits it only through `network_security_config.xml` for `*.ts.net`. CGNAT / ULA literals are accepted only after runtime Tailscale-host checks; prefer MagicDNS. Pairing `wsUrl` MUST target `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, or `*.ts.net`. Do not port-forward 17490 through a home router.
+HTTP inside the tailnet is cleartext **on purpose** in v1: WireGuard already encrypts. Android denies app-wide cleartext (`usesCleartextTraffic=false`) and permits it only through `network_security_config.xml` for `*.ts.net` (`includeSubdomains="true"`). Android Network Security Config cannot express CIDR ranges, so cleartext `ws://` on Android **requires MagicDNS** (`*.ts.net`, enabled by default in Tailscale). `wss://` issued with `tailscale cert` also works on `*.ts.net`. CGNAT (`100.64.0.0/10`, octets `0–255`) and Tailscale IPv6 ULA literals remain protocol-valid and are checked at runtime; they are not granted Android cleartext. Pairing `wsUrl` MUST target `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, or `*.ts.net`. WebSocket upgrades MUST use `Authorization: Bearer` only — never `?access_token=`. Do not port-forward 17490 through a home router.
 
 ## Pairing and authentication
 
 1. Host displays a cryptographically random 6-digit code (leading zeros allowed) with a 300s TTL.
 2. Client `POST /v1/pair` from a CGNAT source.
 3. Host returns a high-entropy `deviceToken` prefixed `macroid_` (≥128 bits of randomness).
-4. Subsequent HTTP and the WebSocket upgrade use `Authorization: Bearer <deviceToken>`.
+4. Subsequent HTTP and the WebSocket upgrade use `Authorization: Bearer <deviceToken>` only. Query-string tokens are forbidden.
 5. `DELETE /v1/pair` revokes that token.
 
 The pairing failure limit is **global**: 5 failed attempts per 300s on the host, not per code. **Any** failed attempt invalidates the current pairing code; the user must generate a new one. Successful pairing also consumes the code.

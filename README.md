@@ -74,7 +74,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 
 - **Zero cloud relays.** Packets go phone ↔ Mac on your tailnet.
 - **Tailscale CGNAT / MagicDNS only.** Example hosts: `my-mac.tailnet.ts.net`, `100.64.0.10` (generic — not real nodes). LAN and public binds are rejected in production builds.
-- **Pairing token + Bearer auth** after a short-lived 6-digit code. Optional HMAC for later hardening.
+- **Pairing token + Bearer auth** after a short-lived 6-digit code. WebSocket upgrades use `Authorization: Bearer` only. Optional HMAC for later hardening.
 - **Clipboard privacy:** password-manager bundle/package IDs are excluded; a `sensitive` flag can skip writing secrets. Details in [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ## Quick start
@@ -110,7 +110,7 @@ python3 tests/protocol/validate.py
 | [`android/.../service`](android/app/src/main/java/dev/macroid/service) | Foreground sync + QS tile | Android service |
 | [`android/.../ui`](android/app/src/main/java/dev/macroid/ui) | Compose + Material 3 | Android UI |
 | [`docs/`](docs/) | Architecture, security, Tailscale, roadmap | docs |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Schema CI, commit lint, hygiene | CI |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Schema CI, commit lint, hygiene, Swift tests, Android unit tests | CI |
 
 ## Contributing
 
