@@ -1,0 +1,184 @@
+import XCTest
+@testable import MacroidProtocol
+
+final class FileDropEngineTests: XCTestCase {
+    private var root: URL!
+    private var downloads: URL!
+    private var temp: URL!
+    private var sender: FileDropEngine!
+    private var receiver: FileDropEngine!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("macroid-filedrop-\(UUID().uuidString)", isDirectory: true)
+        downloads = root.appendingPathComponent("Downloads", isDirectory: true)
+        temp = root.appendingPathComponent("tmp", isDirectory: true)
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        let storage = DirectoryFileDropStorage(downloadsDirectory: downloads, temporaryDirectory: temp)
+        sender = FileDropEngine(storage: storage)
+        receiver = FileDropEngine(storage: storage)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    func testSanitizeRejectsTraversalAndControlCharacters() {
+        XCTAssertEqual(FileNameSanitizer.sanitize("hello.txt"), "hello.txt")
+        XCTAssertEqual(FileNameSanitizer.sanitize("folder/hello.txt"), "hello.txt")
+        XCTAssertNil(FileNameSanitizer.sanitize("../secret.txt"))
+        XCTAssertNil(FileNameSanitizer.sanitize("..\\secret.txt"))
+        XCTAssertNil(FileNameSanitizer.sanitize("foo/../../etc/passwd"))
+        XCTAssertNil(FileNameSanitizer.sanitize("hello\u{0007}.txt"))
+        XCTAssertNil(FileNameSanitizer.sanitize("."))
+        XCTAssertNil(FileNameSanitizer.sanitize(".."))
+        XCTAssertNil(FileNameSanitizer.sanitize(""))
+    }
+
+    func testCollisionSafeName() {
+        XCTAssertEqual(FileNameSanitizer.collisionSafeName("hello.txt", existing: []), "hello.txt")
+        XCTAssertEqual(
+            FileNameSanitizer.collisionSafeName("hello.txt", existing: ["hello.txt"]),
+            "hello (1).txt"
+        )
+    }
+
+    func testOfferAcceptChunkedTransferAndChecksum() throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source, mimeType: "text/plain")
+        XCTAssertEqual(offer.filename, "hello.txt")
+        XCTAssertEqual(offer.byteLength, 5)
+        XCTAssertEqual(offer.sha256, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+
+        let pending = try receiver.handleOffer(offer, senderName: "My Phone")
+        XCTAssertEqual(pending.sanitizedFilename, "hello.txt")
+        XCTAssertEqual(pending.senderName, "My Phone")
+
+        let accept = try receiver.acceptPending()
+        XCTAssertTrue(accept.accepted)
+        XCTAssertEqual(accept.resumeOffset, 0)
+        try sender.handleAccept(accept)
+
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let complete = try sender.completeMessage()
+        let saved = try receiver.handleComplete(complete)
+        XCTAssertEqual(saved.lastPathComponent, "hello.txt")
+        XCTAssertEqual(try Data(contentsOf: saved), Data("hello".utf8))
+    }
+
+    func testDeclineDoesNotWriteFile() throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        let decline = try receiver.decline()
+        XCTAssertFalse(decline.accepted)
+        XCTAssertEqual(decline.reason, "user_declined")
+        XCTAssertThrowsError(try sender.handleAccept(decline))
+        XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: downloads.path)).isEmpty)
+    }
+
+    func testResumeOffsetContinuesPartialFile() throws {
+        var payload = Data(count: MacroidConstants.fileDropChunkBytes + 16)
+        for index in payload.indices {
+            payload[index] = UInt8(index % 251)
+        }
+        let source = try writeSource(named: "blob.bin", contents: payload)
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        let firstAccept = try receiver.acceptPending()
+        try sender.handleAccept(firstAccept)
+        let first = try XCTUnwrap(try sender.nextChunk())
+        try receiver.handleChunk(first)
+        XCTAssertEqual(receiver.inboundProgress?.bytesTransferred, first.byteLength)
+
+        // Simulate reconnect: new receiver sees the partial temp file.
+        let resumed = FileDropEngine(
+            storage: DirectoryFileDropStorage(downloadsDirectory: downloads, temporaryDirectory: temp)
+        )
+        _ = try resumed.handleOffer(offer, senderName: "My Phone")
+        let resumeAccept = try resumed.acceptPending()
+        XCTAssertEqual(resumeAccept.resumeOffset, first.byteLength)
+
+        let resumedSender = FileDropEngine(
+            storage: DirectoryFileDropStorage(downloadsDirectory: downloads, temporaryDirectory: temp)
+        )
+        _ = try resumedSender.beginSend(fileURL: source, transferId: offer.transferId)
+        try resumedSender.handleAccept(resumeAccept)
+        while let chunk = try resumedSender.nextChunk() {
+            try resumed.handleChunk(chunk)
+        }
+        let saved = try resumed.handleComplete(try resumedSender.completeMessage())
+        XCTAssertEqual(try Data(contentsOf: saved), payload)
+    }
+
+    func testChecksumMismatchRejectsAndCleansTemp() throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let bad = FileDropComplete(
+            transferId: offer.transferId,
+            sha256: String(repeating: "a", count: 64),
+            byteLength: 5
+        )
+        XCTAssertThrowsError(try receiver.handleComplete(bad)) { error in
+            XCTAssertEqual(error as? FileDropError, .hashMismatch)
+        }
+        XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: downloads.path)).isEmpty)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
+        XCTAssertTrue(leftovers.filter { $0.hasSuffix(".part") }.isEmpty)
+    }
+
+    func testPathTraversalOfferIsRejected() throws {
+        let offer = FileDropOffer(
+            filename: "../secret.txt",
+            byteLength: 5,
+            sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        )
+        XCTAssertThrowsError(try receiver.handleOffer(offer, senderName: "My Phone")) { error in
+            XCTAssertEqual(error as? FileDropError, .invalidFilename)
+        }
+        XCTAssertNil(receiver.pendingIncoming)
+    }
+
+    func testCancellationCleansInboundTemp() throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello world!!!!".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        if let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let cancel = try XCTUnwrap(receiver.cancelInbound())
+        XCTAssertEqual(cancel.transferId, offer.transferId)
+        sender.handleCancel(cancel)
+        XCTAssertNil(receiver.inboundProgress)
+        XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: downloads.path)).isEmpty)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
+        XCTAssertTrue(leftovers.filter { $0.hasSuffix(".part") }.isEmpty)
+    }
+
+    func testCollisionSafeSave() throws {
+        try Data("old".utf8).write(to: downloads.appendingPathComponent("hello.txt"))
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let saved = try receiver.handleComplete(try sender.completeMessage())
+        XCTAssertEqual(saved.lastPathComponent, "hello (1).txt")
+    }
+
+    private func writeSource(named: String, contents: Data) throws -> URL {
+        let url = root.appendingPathComponent(named)
+        try contents.write(to: url)
+        return url
+    }
+}
