@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/health.json",
+  "title": "GET /v1/health response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "protocolVersion"],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["ok", "degraded"]
+    },
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "appVersion": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/semver"
+    },
+    "deviceId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "uptimeSeconds": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

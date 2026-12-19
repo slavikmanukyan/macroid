@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/pairing.response.json",
+  "title": "POST /v1/pair success response",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["deviceToken", "peerDeviceId", "peerDeviceName", "protocolVersion", "wsUrl"],
+  "properties": {
+    "deviceToken": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/deviceToken"
+    },
+    "peerDeviceId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "peerDeviceName": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/deviceName"
+    },
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "wsUrl": {
+      "type": "string",
+      "pattern": "^wss?://.+",
+      "maxLength": 512
+    }
+  }
+}

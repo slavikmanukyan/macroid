@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/clipboard.ack.json",
+  "title": "clipboard.ack payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["messageId", "status"],
+  "properties": {
+    "messageId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["applied", "duplicate", "rejected"]
+    },
+    "reason": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    }
+  }
+}

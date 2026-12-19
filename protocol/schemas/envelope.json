@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/envelope.json",
+  "title": "Macroid v1 message envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "type", "timestamp", "sourceDeviceId", "payload"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "id": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "type": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/messageType"
+    },
+    "timestamp": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/iso8601"
+    },
+    "sourceDeviceId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "payload": {
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/pong.json",
+  "title": "pong payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["nonce"],
+  "properties": {
+    "nonce": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "sentAt": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/iso8601"
+    }
+  }
+}
