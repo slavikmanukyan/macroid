@@ -49,11 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
 import dev.macroid.service.ConnectionStatus
@@ -77,6 +75,7 @@ fun StatusScreen(
     onPushClipboard: () -> Unit,
     onSyncEnabledChange: (Boolean) -> Unit,
     onCopyRecent: (SyncedClipboardItem) -> Unit,
+    onCopyHost: (String) -> Boolean = { false },
     onClearRecent: () -> Unit,
     onCancelMedia: () -> Unit = {},
     onSendFile: () -> Unit = {},
@@ -118,7 +117,9 @@ fun StatusScreen(
                 state = state,
                 onRetry = onRetryConnection,
                 onCopyHost = { host ->
-                    scope.launch { snackbarHostState.showSnackbar(hostCopied) }
+                    if (onCopyHost(host)) {
+                        scope.launch { snackbarHostState.showSnackbar(hostCopied) }
+                    }
                 }
             )
             Button(
@@ -250,7 +251,6 @@ private fun ConnectionCard(
     onRetry: () -> Unit,
     onCopyHost: (String) -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
     val tone = connectionTone(state.connection, state.syncEnabled, state.paused)
     val statusColor = connectionToneColor(tone)
     val statusIcon = connectionToneIcon(tone)
@@ -295,10 +295,7 @@ private fun ConnectionCard(
                 val host = state.pairedHost ?: stringResource(R.string.unknown_host)
                 val copyHostLabel = stringResource(R.string.copy_host)
                 AssistChip(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(host))
-                        onCopyHost(host)
-                    },
+                    onClick = { onCopyHost(host) },
                     label = { Text(host) },
                     modifier = Modifier.semantics { contentDescription = copyHostLabel }
                 )

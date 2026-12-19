@@ -7,4 +7,12 @@ object ImageCapLimits {
     const val MIN_DIMENSION = 64
     const val MAX_DIMENSION = 4096
     const val DIMENSION_STEP = 256
+
+    fun canDecreaseBytes(value: Int): Boolean = value > MIN_BYTES
+
+    fun canIncreaseBytes(value: Int): Boolean = value < MAX_BYTES
+
+    fun canDecreaseDimension(value: Int): Boolean = value > MIN_DIMENSION
+
+    fun canIncreaseDimension(value: Int): Boolean = value < MAX_DIMENSION
 }

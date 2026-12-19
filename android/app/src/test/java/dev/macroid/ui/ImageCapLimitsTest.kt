@@ -22,9 +22,26 @@ class ImageCapLimitsTest {
 
     @Test
     fun steppersDisableAtMinAndMax() {
-        assertFalse(ImageCapLimits.MIN_BYTES > ImageCapLimits.MIN_BYTES)
-        assertTrue(ImageCapLimits.MAX_BYTES < ImageCapLimits.MAX_BYTES + ImageCapLimits.BYTE_STEP)
-        assertEquals(8_388_608, ImageCapLimits.MAX_BYTES)
-        assertEquals(4096, ImageCapLimits.MAX_DIMENSION)
+        assertFalse(ImageCapLimits.canDecreaseBytes(ImageCapLimits.MIN_BYTES))
+        assertTrue(ImageCapLimits.canIncreaseBytes(ImageCapLimits.MIN_BYTES))
+        assertTrue(ImageCapLimits.canDecreaseBytes(ImageCapLimits.MAX_BYTES))
+        assertFalse(ImageCapLimits.canIncreaseBytes(ImageCapLimits.MAX_BYTES))
+        assertTrue(ImageCapLimits.canDecreaseBytes(ImageCapLimits.MAX_BYTES - ImageCapLimits.BYTE_STEP))
+        assertTrue(ImageCapLimits.canIncreaseBytes(ImageCapLimits.MIN_BYTES + ImageCapLimits.BYTE_STEP))
+
+        assertFalse(ImageCapLimits.canDecreaseDimension(ImageCapLimits.MIN_DIMENSION))
+        assertTrue(ImageCapLimits.canIncreaseDimension(ImageCapLimits.MIN_DIMENSION))
+        assertTrue(ImageCapLimits.canDecreaseDimension(ImageCapLimits.MAX_DIMENSION))
+        assertFalse(ImageCapLimits.canIncreaseDimension(ImageCapLimits.MAX_DIMENSION))
+        assertTrue(
+            ImageCapLimits.canDecreaseDimension(
+                ImageCapLimits.MAX_DIMENSION - ImageCapLimits.DIMENSION_STEP
+            )
+        )
+        assertTrue(
+            ImageCapLimits.canIncreaseDimension(
+                ImageCapLimits.MIN_DIMENSION + ImageCapLimits.DIMENSION_STEP
+            )
+        )
     }
 }

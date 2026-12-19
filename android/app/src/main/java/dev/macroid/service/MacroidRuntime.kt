@@ -758,6 +758,15 @@ object MacroidRuntime : ClipboardPushTrigger {
         coordinator.noteRemoteApply(ClipboardSnapshot(item.text, item.sha256, item.text.toByteArray().size))
     }
 
+    fun copyHost(host: String): Boolean {
+        if (!initialized) return false
+        return HostClipboardCopy.copy(
+            host = host,
+            write = { snapshot -> AndroidClipboardWriter(appContext).write(snapshot) },
+            coordinator = coordinator
+        )
+    }
+
     fun clearRecent() {
         stateHolder.clearRecent()
         publish()

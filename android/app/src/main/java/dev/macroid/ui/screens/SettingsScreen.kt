@@ -130,8 +130,8 @@ fun SettingsScreen(
                     rangeHint = stringResource(R.string.max_image_size_range),
                     decreaseDescription = stringResource(R.string.decrease_max_image_size),
                     increaseDescription = stringResource(R.string.increase_max_image_size),
-                    canDecrease = state.maxImageBytes > ImageCapLimits.MIN_BYTES,
-                    canIncrease = state.maxImageBytes < ImageCapLimits.MAX_BYTES,
+                    canDecrease = ImageCapLimits.canDecreaseBytes(state.maxImageBytes),
+                    canIncrease = ImageCapLimits.canIncreaseBytes(state.maxImageBytes),
                     onDecrease = { onMaxImageBytesChange(state.maxImageBytes - ImageCapLimits.BYTE_STEP) },
                     onIncrease = { onMaxImageBytesChange(state.maxImageBytes + ImageCapLimits.BYTE_STEP) }
                 )
@@ -140,8 +140,8 @@ fun SettingsScreen(
                     rangeHint = stringResource(R.string.max_image_dimension_range),
                     decreaseDescription = stringResource(R.string.decrease_max_image_dimension),
                     increaseDescription = stringResource(R.string.increase_max_image_dimension),
-                    canDecrease = state.maxImageDimension > ImageCapLimits.MIN_DIMENSION,
-                    canIncrease = state.maxImageDimension < ImageCapLimits.MAX_DIMENSION,
+                    canDecrease = ImageCapLimits.canDecreaseDimension(state.maxImageDimension),
+                    canIncrease = ImageCapLimits.canIncreaseDimension(state.maxImageDimension),
                     onDecrease = { onMaxImageDimensionChange(state.maxImageDimension - ImageCapLimits.DIMENSION_STEP) },
                     onIncrease = { onMaxImageDimensionChange(state.maxImageDimension + ImageCapLimits.DIMENSION_STEP) }
                 )

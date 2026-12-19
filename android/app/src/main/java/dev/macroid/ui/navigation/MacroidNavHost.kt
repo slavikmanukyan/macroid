@@ -42,6 +42,7 @@ fun MacroidNavHost() {
                     scope.launch { MacroidRuntime.setSyncEnabled(enabled) }
                 },
                 onCopyRecent = { item -> MacroidRuntime.copyRecent(item) },
+                onCopyHost = { host -> MacroidRuntime.copyHost(host) },
                 onClearRecent = { MacroidRuntime.clearRecent() },
                 onCancelMedia = { MacroidRuntime.cancelMediaTransfer() },
                 onSendFile = { MacroidRuntime.requestFilePick() },
