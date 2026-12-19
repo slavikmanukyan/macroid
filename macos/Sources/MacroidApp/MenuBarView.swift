@@ -1,0 +1,211 @@
+import AppKit
+import SwiftUI
+
+struct MenuBarView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            StatusBadge(status: model.status)
+            peerRow
+            syncToggle
+            actionRow
+            Divider()
+            historySection
+            Divider()
+            footer
+        }
+        .padding(14)
+        .frame(width: 340)
+        .task {
+            await model.start()
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Macroid")
+                    .font(.headline)
+                Text("Clipboard sync over Tailscale")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            SettingsLink {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.borderless)
+            .help("Settings")
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    private var peerRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Active peer")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let peer = model.activePeer {
+                Text(peer.deviceName)
+                    .font(.body.weight(.medium))
+                Text(peer.displayHost)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            } else {
+                Text("No phone paired")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var syncToggle: some View {
+        Toggle(isOn: Binding(
+            get: { model.autoSync },
+            set: { model.setAutoSync($0) }
+        )) {
+            Text("Sync")
+        }
+        .toggleStyle(.switch)
+        .accessibilityHint("Turns automatic clipboard sync on or off")
+    }
+
+    private var actionRow: some View {
+        VStack(spacing: 8) {
+            Button {
+                Task { await model.pushClipboardNow() }
+            } label: {
+                Label("Push Clipboard Now", systemImage: "arrow.up.doc")
+                    .frame(maxWidth: .infinity)
+            }
+            .keyboardShortcut("p", modifiers: [.command])
+            .disabled(model.status == .tailscaleOffline)
+
+            Button {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: AppWindowID.pairing)
+                Task { await model.beginPairing() }
+            } label: {
+                Label("Pair New Device…", systemImage: "qrcode")
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var historySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Recent")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Clear") {
+                    model.clearHistory()
+                }
+                .buttonStyle(.borderless)
+                .disabled(model.history.isEmpty)
+                .accessibilityLabel("Clear clipboard history")
+            }
+
+            if model.history.isEmpty {
+                Text("Synced items appear here. Sensitive clips are omitted.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(model.history.prefix(8)) { entry in
+                            Button {
+                                model.copyHistoryItem(entry)
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: entry.direction == .remote ? "arrow.down.left" : "arrow.up.right")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 14)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(entry.preview)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                        Text(entry.recordedAt, style: .relative)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Copy \(entry.preview)")
+                        }
+                    }
+                }
+                .frame(maxHeight: 180)
+            }
+
+            if let message = model.lastActionMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let error = model.lastError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Text(model.tailscaleStatusLine)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            Button("Quit") {
+                NSApplication.shared.terminate(nil)
+            }
+            .keyboardShortcut("q", modifiers: [.command])
+        }
+    }
+}
+
+struct StatusBadge: View {
+    let status: SyncStatus
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: status.badgeSymbol)
+                .foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status.title)
+                    .font(.subheadline.weight(.semibold))
+                Text(status.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Status \(status.title). \(status.detail)")
+    }
+
+    private var color: Color {
+        switch status {
+        case .connected: return .green
+        case .waiting: return .orange
+        case .paused: return .secondary
+        case .tailscaleOffline: return .red
+        }
+    }
+}

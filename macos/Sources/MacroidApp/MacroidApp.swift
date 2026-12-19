@@ -1,61 +1,66 @@
 import AppKit
-import SwiftUI
 import MacroidClipboard
 import MacroidDiscovery
-import MacroidProtocol
-import MacroidTransport
+import SwiftUI
 
-/// Menu bar entry point. UI, pairing sheet, and status belong to the app agent.
+/// Menu bar entry point. Pairing and Settings live in dedicated windows.
 @main
 struct MacroidApp: App {
-    @StateObject private var session = AppSession()
+    @NSApplicationDelegateAdaptor(MacroidAppDelegate.self) private var appDelegate
+    @State private var model: AppModel
+
+    init() {
+        let clipboard: any ClipboardSyncing = PasteboardController()
+        let discovery: any TailscaleDiscovering = TailscaleCLIDiscovery()
+        _model = State(
+            initialValue: AppModel(
+                discovery: discovery,
+                clipboard: clipboard,
+                pairing: nil,
+                server: nil,
+                tokenStore: KeychainTokenStore(),
+                metadataStore: UserDefaultsPeerMetadataStore(),
+                settingsStore: UserDefaultsSettingsStore(),
+                launchAtLogin: SMAppLaunchAtLoginController(),
+                pasteboardReader: SystemPasteboardReader()
+            )
+        )
+    }
 
     var body: some Scene {
-        MenuBarExtra("Macroid", systemImage: "rectangle.on.rectangle") {
-            ContentView()
-                .environmentObject(session)
+        MenuBarExtra {
+            MenuBarView()
+                .environment(model)
+        } label: {
+            Label("Macroid", systemImage: model.status.menuBarSymbol)
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView()
+                .environment(model)
+        }
+
+        Window("Pair a Device", id: AppWindowID.pairing) {
+            PairingView()
+                .environment(model)
+        }
+        .windowResizability(.contentSize)
+        .defaultSize(width: 420, height: 560)
     }
 }
 
-@MainActor
-final class AppSession: ObservableObject {
-    @Published var paired: Bool = false
-    @Published var lastClipboardHash: String?
-    @Published var statusLine: String = "Not paired"
-
-    let deviceId = LowercaseUUID()
-    /// Example CGNAT bind target (generic, not a real node).
-    let exampleEndpoint = PeerEndpoint(host: "100.64.0.10")
-    var discovery: any TailscaleDiscovering = TailscaleCLIDiscovery()
-    #if os(macOS)
-    var clipboard: (any ClipboardSyncing)?
-    #endif
+enum AppWindowID {
+    static let pairing = "pairing"
 }
 
-struct ContentView: View {
-    @EnvironmentObject private var session: AppSession
+/// Accessory policy keeps Macroid in the menu bar without a Dock icon.
+final class MacroidAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Macroid")
-                .font(.headline)
-            Text(session.statusLine)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text("Clipboard sync over Tailscale. Pair a phone to get started.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button("Generate pairing code") {
-                session.statusLine = "Pairing UI is owned by the app module."
-            }
-            Divider()
-            Button("Quit Macroid") {
-                NSApplication.shared.terminate(nil)
-            }
-        }
-        .padding()
-        .frame(width: 280)
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 }
