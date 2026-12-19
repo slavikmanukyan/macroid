@@ -20,7 +20,7 @@ class ShareClipboardActivity : Activity() {
         val stream = streamUri()
         if (stream != null) {
             MacroidRuntime.sendSharedFile(stream)
-            Toast.makeText(this, getString(R.string.share_file_sent), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.share_sending), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -30,7 +30,7 @@ class ShareClipboardActivity : Activity() {
             Toast.makeText(this, getString(R.string.share_empty), Toast.LENGTH_SHORT).show()
         } else {
             MacroidRuntime.onExplicitText(text, ClipboardPushReason.SHARE_SHEET)
-            Toast.makeText(this, getString(R.string.share_sent), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.share_sending), Toast.LENGTH_SHORT).show()
         }
         finish()
     }

@@ -46,7 +46,8 @@ fun SettingsScreen(
     onNotificationMirroringChange: (Boolean) -> Unit,
     onNotificationFullTextChange: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
-    onUnpair: () -> Unit
+    onUnpair: () -> Unit,
+    onPair: () -> Unit = {}
 ) {
     val context = LocalContext.current
     Scaffold(
@@ -238,6 +239,9 @@ fun SettingsScreen(
                         )
                         Button(onClick = onUnpair, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.unpair_device))
+                        }
+                        OutlinedButton(onClick = onPair, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.pair_another))
                         }
                     } else {
                         Text(stringResource(R.string.no_paired_devices))
