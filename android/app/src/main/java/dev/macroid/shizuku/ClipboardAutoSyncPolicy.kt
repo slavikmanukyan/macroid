@@ -1,7 +1,6 @@
 package dev.macroid.shizuku
 
 import dev.macroid.clipboard.ClipboardPushReason
-import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.MAX_CLIPBOARD_BYTES
 import dev.macroid.service.ClipboardPushCoordinator
 import dev.macroid.service.PushDecision
@@ -38,7 +37,6 @@ class ClipboardAutoSyncPolicy(
         if (bytes > maxBytes) {
             return PushDecision.Skip(SkipReason.TOO_LARGE)
         }
-        ClipboardDigest.snapshot(text)
         return coordinator.evaluateAutoWatch(text)
     }
 

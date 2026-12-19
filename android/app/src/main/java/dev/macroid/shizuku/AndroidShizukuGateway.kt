@@ -17,7 +17,10 @@ class AndroidShizukuGateway(
     private val onDisconnected: () -> Unit,
 ) : ShizukuGateway, ShizukuUserServiceClient {
     private val binderReceived = Shizuku.OnBinderReceivedListener { binderReceivedSink?.invoke() }
-    private val binderDead = Shizuku.OnBinderDeadListener { binderDeadSink?.invoke() }
+    private val binderDead = Shizuku.OnBinderDeadListener {
+        clearBoundState()
+        binderDeadSink?.invoke()
+    }
     private val permissionResult = Shizuku.OnRequestPermissionResultListener { code, grant ->
         if (code == ShizukuClipboardSession.PERMISSION_REQUEST_CODE) {
             permissionSink?.invoke(grant == PackageManager.PERMISSION_GRANTED)
@@ -34,9 +37,8 @@ class AndroidShizukuGateway(
     @Volatile
     private var callback: IClipboardClipCallback? = null
 
-    @Volatile
-    override var isBound: Boolean = false
-        private set
+    override val isBound: Boolean
+        get() = remote?.asBinder()?.isBinderAlive == true
 
     private val serviceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
@@ -52,19 +54,26 @@ class AndroidShizukuGateway(
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             if (service == null || !service.pingBinder()) {
-                isBound = false
-                remote = null
+                clearBoundState()
                 onDisconnected()
                 return
             }
             remote = IClipboardUserService.Stub.asInterface(service)
-            isBound = remote != null
+            if (!isBound) {
+                clearBoundState()
+                onDisconnected()
+                return
+            }
             onConnected()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            isBound = false
-            remote = null
+            clearBoundState()
+            onDisconnected()
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            clearBoundState()
             onDisconnected()
         }
     }
@@ -98,11 +107,11 @@ class AndroidShizukuGateway(
     }
 
     override fun unbindUserService() {
+        val wasBound = remote != null || isBound
         runCatching { remote?.setCallback(null) }
         runCatching { remote?.stopWatching() }
-        remote = null
-        isBound = false
-        callback = null
+        clearBoundState()
+        if (!wasBound) return
         if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
             runCatching { Shizuku.unbindUserService(serviceArgs, connection, true) }
         }
@@ -132,23 +141,28 @@ class AndroidShizukuGateway(
         runCatching { Shizuku.removeRequestPermissionResultListener(permissionResult) }
     }
 
-    override fun startWatching(onClip: (text: String?, sensitive: Boolean, itemCount: Int) -> Unit) {
-        val service = remote ?: return
+    override fun startWatching(onClip: (text: String?, sensitive: Boolean, itemCount: Int) -> Unit): Boolean {
+        val service = remote ?: return false
         val next = object : IClipboardClipCallback.Stub() {
             override fun onPrimaryClip(text: String?, sensitive: Boolean, itemCount: Int) {
                 onClip(text, sensitive, itemCount)
             }
         }
         callback = next
-        runCatching {
+        return runCatching {
             service.setCallback(next)
             service.startWatching()
-        }
+        }.getOrDefault(false)
     }
 
     override fun stopWatching() {
         runCatching { remote?.setCallback(null) }
         runCatching { remote?.stopWatching() }
+        callback = null
+    }
+
+    private fun clearBoundState() {
+        remote = null
         callback = null
     }
 
@@ -165,6 +179,6 @@ class AndroidShizukuGateway(
 
     companion object {
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
-        const val USER_SERVICE_VERSION = 1
+        const val USER_SERVICE_VERSION = 2
     }
 }

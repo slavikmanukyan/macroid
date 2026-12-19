@@ -3,6 +3,8 @@ package dev.macroid.shizuku
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 
 /**
  * App-process owner of the optional Shizuku clipboard watcher. Starts only
@@ -16,6 +18,7 @@ class ShizukuClipboardController(
 ) {
     private lateinit var gateway: AndroidShizukuGateway
     private lateinit var session: ShizukuClipboardSession
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     var status: ShizukuAutoSyncStatus = ShizukuAutoSyncStatus.DISABLED
@@ -36,14 +39,28 @@ class ShizukuClipboardController(
                 status = next
                 onStatus(next)
             },
+            scheduler = ShizukuRebindScheduler { delayMs, action ->
+                val runnable = Runnable(action)
+                mainHandler.postDelayed(runnable, delayMs)
+                return@ShizukuRebindScheduler { mainHandler.removeCallbacks(runnable) }
+            },
         )
         session.start()
     }
 
     fun setEnabled(enabled: Boolean) {
+        if (!enabled) {
+            if (::session.isInitialized) {
+                session.setEnabled(false)
+            } else {
+                status = ShizukuAutoSyncStatus.DISABLED
+                onStatus(ShizukuAutoSyncStatus.DISABLED)
+            }
+            return
+        }
         attach()
-        session.setEnabled(enabled)
-        if (enabled && session.status == ShizukuAutoSyncStatus.PERMISSION_REQUIRED) {
+        session.setEnabled(true)
+        if (session.status == ShizukuAutoSyncStatus.PERMISSION_REQUIRED) {
             session.requestPermission()
         }
     }
@@ -54,7 +71,7 @@ class ShizukuClipboardController(
     }
 
     fun refresh() {
-        if (::session.isInitialized) session.evaluate()
+        if (::session.isInitialized) session.refresh()
     }
 
     fun stop() {

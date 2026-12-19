@@ -18,6 +18,6 @@ interface ShizukuGateway {
 
 interface ShizukuUserServiceClient {
     val isBound: Boolean
-    fun startWatching(onClip: (text: String?, sensitive: Boolean, itemCount: Int) -> Unit)
+    fun startWatching(onClip: (text: String?, sensitive: Boolean, itemCount: Int) -> Unit): Boolean
     fun stopWatching()
 }

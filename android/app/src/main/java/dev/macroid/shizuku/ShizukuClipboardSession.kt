@@ -4,13 +4,21 @@ package dev.macroid.shizuku
  * Opt-in Shizuku clipboard session. Starts only after the user enables the
  * setting. Binder death, permission loss, and disable all tear the UserService
  * down; a later binder-received event rebinds automatically.
+ *
+ * State transitions are serialized so Shizuku binder-thread callbacks cannot
+ * race Main-thread enable / refresh calls.
  */
 class ShizukuClipboardSession(
     private val gateway: ShizukuGateway,
     private val userService: ShizukuUserServiceClient,
     private val onClip: (text: String?, sensitive: Boolean, itemCount: Int) -> Unit,
     private val onStatus: (ShizukuAutoSyncStatus) -> Unit = {},
+    private val scheduler: ShizukuRebindScheduler = ImmediateShizukuRebindScheduler,
+    private val maxConsecutiveRebinds: Int = MAX_CONSECUTIVE_REBINDS,
+    private val backoffMs: (attempt: Int) -> Long = ::defaultBackoffMs,
 ) {
+    private val lock = Any()
+
     var enabled: Boolean = false
         private set
 
@@ -19,84 +27,138 @@ class ShizukuClipboardSession(
 
     private var binding: Boolean = false
     private var started: Boolean = false
+    private var consecutiveRebindFailures: Int = 0
+    private var listenerRegistrationFailed: Boolean = false
+    private var cancelPendingRebind: (() -> Unit)? = null
 
     fun start() {
-        if (started) return
-        started = true
-        gateway.addBinderReceivedListener { onBinderReceived() }
-        gateway.addBinderDeadListener { onBinderDead() }
-        gateway.addPermissionResultListener { onPermissionResult() }
-        evaluate()
+        synchronized(lock) {
+            if (started) return
+            started = true
+            gateway.addBinderReceivedListener { onBinderReceived() }
+            gateway.addBinderDeadListener { onBinderDead() }
+            gateway.addPermissionResultListener { onPermissionResult() }
+            evaluateLocked()
+        }
     }
 
     fun stop() {
-        if (!started) return
-        started = false
-        teardown(unbind = true)
-        gateway.removeListeners()
-        enabled = false
-        publish(ShizukuAutoSyncStatus.DISABLED)
+        synchronized(lock) {
+            if (!started) return
+            started = false
+            cancelScheduledRebindLocked()
+            teardownLocked(unbind = true)
+            gateway.removeListeners()
+            enabled = false
+            consecutiveRebindFailures = 0
+            listenerRegistrationFailed = false
+            publishLocked(ShizukuAutoSyncStatus.DISABLED)
+        }
     }
 
     fun setEnabled(value: Boolean) {
-        enabled = value
-        if (!started) start()
-        if (!value) {
-            teardown(unbind = true)
-            publish(ShizukuAutoSyncStatus.DISABLED)
-            return
+        synchronized(lock) {
+            enabled = value
+            if (!started) {
+                started = true
+                gateway.addBinderReceivedListener { onBinderReceived() }
+                gateway.addBinderDeadListener { onBinderDead() }
+                gateway.addPermissionResultListener { onPermissionResult() }
+            }
+            if (!value) {
+                cancelScheduledRebindLocked()
+                teardownLocked(unbind = true)
+                consecutiveRebindFailures = 0
+                listenerRegistrationFailed = false
+                publishLocked(ShizukuAutoSyncStatus.DISABLED)
+                return
+            }
+            consecutiveRebindFailures = 0
+            listenerRegistrationFailed = false
+            evaluateLocked()
         }
-        evaluate()
     }
 
     fun requestPermission(requestCode: Int = PERMISSION_REQUEST_CODE) {
-        if (!enabled) return
-        val availability = gateway.availability()
-        if (!availability.binderAlive || availability.permissionGranted) {
-            evaluate()
-            return
+        synchronized(lock) {
+            if (!enabled) return
+            val availability = gateway.availability()
+            if (!availability.binderAlive || availability.permissionGranted) {
+                evaluateLocked()
+                return
+            }
+            runCatching { gateway.requestPermission(requestCode) }
+            publishStatusLocked()
         }
-        runCatching { gateway.requestPermission(requestCode) }
-        publishStatus()
+    }
+
+    fun refresh() {
+        synchronized(lock) {
+            consecutiveRebindFailures = 0
+            listenerRegistrationFailed = false
+            cancelScheduledRebindLocked()
+            evaluateLocked()
+        }
     }
 
     fun onUserServiceConnected() {
-        binding = false
-        if (!enabled) {
-            teardown(unbind = true)
-            publish(ShizukuAutoSyncStatus.DISABLED)
-            return
+        synchronized(lock) {
+            binding = false
+            cancelScheduledRebindLocked()
+            if (!enabled) {
+                teardownLocked(unbind = true)
+                publishLocked(ShizukuAutoSyncStatus.DISABLED)
+                return
+            }
+            val watching = runCatching { userService.startWatching(onClip) }.getOrDefault(false)
+            if (!watching) {
+                listenerRegistrationFailed = true
+                teardownLocked(unbind = true)
+                publishLocked(ShizukuAutoSyncStatus.UNSUPPORTED)
+                return
+            }
+            consecutiveRebindFailures = 0
+            listenerRegistrationFailed = false
+            publishStatusLocked()
         }
-        runCatching { userService.startWatching(onClip) }
-        publishStatus()
     }
 
     fun onUserServiceDisconnected() {
-        binding = false
-        runCatching { userService.stopWatching() }
-        if (!enabled) {
-            publish(ShizukuAutoSyncStatus.DISABLED)
-            return
+        synchronized(lock) {
+            binding = false
+            runCatching { userService.stopWatching() }
+            if (userService.isBound) {
+                runCatching { gateway.unbindUserService() }
+            }
+            if (!enabled) {
+                publishLocked(ShizukuAutoSyncStatus.DISABLED)
+                return
+            }
+            consecutiveRebindFailures += 1
+            publishStatusLocked()
+            scheduleRebindLocked()
         }
-        publishStatus()
-        evaluate()
     }
 
     fun evaluate() {
+        synchronized(lock) {
+            evaluateLocked()
+        }
+    }
+
+    private fun evaluateLocked() {
         if (!started) return
         if (!enabled) {
-            teardown(unbind = true)
-            publish(ShizukuAutoSyncStatus.DISABLED)
+            cancelScheduledRebindLocked()
+            teardownLocked(unbind = true)
+            publishLocked(ShizukuAutoSyncStatus.DISABLED)
             return
         }
-        val availability = runCatching { gateway.availability() }.getOrElse {
-            ShizukuAvailability(
-                installed = false,
-                binderAlive = false,
-                preV11 = false,
-                permissionGranted = false,
-            )
+        if (listenerRegistrationFailed) {
+            publishLocked(ShizukuAutoSyncStatus.UNSUPPORTED)
+            return
         }
+        val availability = availabilityLocked()
         val next = ShizukuStatusResolver.resolve(
             enabled = true,
             availability = availability,
@@ -106,77 +168,136 @@ class ShizukuClipboardSession(
         when (next) {
             ShizukuAutoSyncStatus.ACTIVE,
             ShizukuAutoSyncStatus.CONNECTING,
-            -> publish(next)
-            ShizukuAutoSyncStatus.DISCONNECTED -> {
-                bindIfPossible(availability)
-            }
+            -> publishLocked(next)
+            ShizukuAutoSyncStatus.DISCONNECTED -> bindIfPossibleLocked(availability)
             else -> {
-                teardown(unbind = userService.isBound || binding)
-                publish(next)
+                cancelScheduledRebindLocked()
+                teardownLocked(unbind = userService.isBound || binding)
+                publishLocked(next)
             }
         }
     }
 
-    private fun bindIfPossible(availability: ShizukuAvailability) {
+    private fun bindIfPossibleLocked(availability: ShizukuAvailability) {
         if (!availability.binderAlive || !availability.permissionGranted || availability.preV11) {
-            publishStatus()
+            publishStatusLocked()
             return
         }
         if (userService.isBound || binding) {
-            publishStatus()
+            publishStatusLocked()
+            return
+        }
+        if (consecutiveRebindFailures >= maxConsecutiveRebinds) {
+            publishLocked(ShizukuAutoSyncStatus.DISCONNECTED)
             return
         }
         binding = true
-        publish(ShizukuAutoSyncStatus.CONNECTING)
+        publishLocked(ShizukuAutoSyncStatus.CONNECTING)
         val bound = runCatching { gateway.bindUserService() }.isSuccess
         if (!bound) {
             binding = false
-            publish(ShizukuAutoSyncStatus.DISCONNECTED)
+            consecutiveRebindFailures += 1
+            publishLocked(ShizukuAutoSyncStatus.DISCONNECTED)
+            scheduleRebindLocked()
+        }
+    }
+
+    private fun scheduleRebindLocked() {
+        if (!started || !enabled) return
+        if (listenerRegistrationFailed) return
+        if (consecutiveRebindFailures >= maxConsecutiveRebinds) {
+            publishLocked(ShizukuAutoSyncStatus.DISCONNECTED)
+            return
+        }
+        val availability = availabilityLocked()
+        if (!availability.binderAlive || !availability.permissionGranted || availability.preV11) {
+            return
+        }
+        cancelScheduledRebindLocked()
+        val delay = backoffMs(consecutiveRebindFailures.coerceAtLeast(1))
+        cancelPendingRebind = scheduler.schedule(delay) {
+            synchronized(lock) {
+                cancelPendingRebind = null
+                if (!started || !enabled) return@synchronized
+                evaluateLocked()
+            }
         }
     }
 
     private fun onBinderReceived() {
-        evaluate()
+        synchronized(lock) {
+            consecutiveRebindFailures = 0
+            listenerRegistrationFailed = false
+            cancelScheduledRebindLocked()
+            evaluateLocked()
+        }
     }
 
     private fun onBinderDead() {
-        binding = false
-        runCatching { userService.stopWatching() }
-        publishStatus()
+        synchronized(lock) {
+            cancelScheduledRebindLocked()
+            teardownLocked(unbind = true)
+            publishStatusLocked()
+        }
     }
 
     private fun onPermissionResult() {
-        evaluate()
+        synchronized(lock) {
+            consecutiveRebindFailures = 0
+            listenerRegistrationFailed = false
+            cancelScheduledRebindLocked()
+            evaluateLocked()
+        }
     }
 
-    private fun teardown(unbind: Boolean) {
+    private fun teardownLocked(unbind: Boolean) {
+        val shouldUnbind = unbind && (userService.isBound || binding)
         binding = false
         runCatching { userService.stopWatching() }
-        if (unbind) {
+        if (shouldUnbind) {
             runCatching { gateway.unbindUserService() }
         }
     }
 
-    private fun publishStatus() {
-        val availability = runCatching { gateway.availability() }.getOrElse {
-            ShizukuAvailability(false, false, false, false)
+    private fun cancelScheduledRebindLocked() {
+        cancelPendingRebind?.invoke()
+        cancelPendingRebind = null
+    }
+
+    private fun availabilityLocked(): ShizukuAvailability {
+        return runCatching { gateway.availability() }.getOrElse {
+            ShizukuAvailability(
+                installed = false,
+                binderAlive = false,
+                preV11 = false,
+                permissionGranted = false,
+            )
         }
-        publish(
+    }
+
+    private fun publishStatusLocked() {
+        publishLocked(
             ShizukuStatusResolver.resolve(
                 enabled = enabled,
-                availability = availability,
+                availability = availabilityLocked(),
                 userServiceBound = userService.isBound,
                 binding = binding,
             )
         )
     }
 
-    private fun publish(next: ShizukuAutoSyncStatus) {
+    private fun publishLocked(next: ShizukuAutoSyncStatus) {
         status = next
         onStatus(next)
     }
 
     companion object {
         const val PERMISSION_REQUEST_CODE = 1001
+        const val MAX_CONSECUTIVE_REBINDS = 5
+
+        fun defaultBackoffMs(attempt: Int): Long {
+            val shift = (attempt - 1).coerceIn(0, 4)
+            return (250L shl shift).coerceAtMost(4_000L)
+        }
     }
 }

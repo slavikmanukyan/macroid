@@ -57,9 +57,10 @@ class HiddenClipboardBinder(
             runCatching { invoke(stored, listener, removeArgs) }
             return
         }
+        if (removeCandidates.isEmpty()) return
         runCatching {
             val matched = invokeFirst(
-                removeCandidates.ifEmpty { addCandidates },
+                removeCandidates,
                 listener,
                 HiddenClipboardCompat.listenerArgumentSets(sdkInt, callingPackage, userId, deviceId),
             )
@@ -74,14 +75,16 @@ class HiddenClipboardBinder(
             return invokeGet(preferred, getArgs)
         }
         for (args in HiddenClipboardCompat.clipReadArgumentSets(sdkInt, callingPackage, userId, deviceId)) {
-            val method = getCandidates.firstOrNull {
+            val packed = args.toTypedArray()
+            for (method in getCandidates.filter {
                 HiddenClipboardCompat.matchesArity(it.parameterCount, args.size, hasListener = false)
-            } ?: continue
-            val result = runCatching { invokeGet(method, args.toTypedArray()) }
-            if (result.isSuccess) {
-                getPrimaryClipMethod = method
-                getArgs = args.toTypedArray()
-                return result.getOrNull()
+            }) {
+                val result = runCatching { invokeGet(method, packed) }
+                if (result.isSuccess) {
+                    getPrimaryClipMethod = method
+                    getArgs = packed
+                    return result.getOrNull()
+                }
             }
         }
         return null
@@ -94,15 +97,16 @@ class HiddenClipboardBinder(
     ): Pair<Method, Array<Any?>> {
         var lastError: Throwable? = null
         for (args in argumentSets) {
-            val method = methods.firstOrNull {
-                HiddenClipboardCompat.matchesArity(it.parameterCount, args.size, hasListener = true)
-            } ?: continue
             val packed = args.toTypedArray()
-            val outcome = runCatching { invoke(method, listener, packed) }
-            if (outcome.isSuccess) {
-                return method to packed
+            for (method in methods.filter {
+                HiddenClipboardCompat.matchesArity(it.parameterCount, args.size, hasListener = true)
+            }) {
+                val outcome = runCatching { invoke(method, listener, packed) }
+                if (outcome.isSuccess) {
+                    return method to packed
+                }
+                lastError = outcome.exceptionOrNull()
             }
-            lastError = outcome.exceptionOrNull()
         }
         throw lastError ?: IllegalStateException("No matching IClipboard listener overload")
     }

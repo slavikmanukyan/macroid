@@ -130,14 +130,17 @@ object MacroidRuntime : ClipboardPushTrigger {
             context = appContext,
             onClip = { text, sensitive, itemCount -> onShizukuClip(text, sensitive, itemCount) },
             onStatus = { status ->
-                stateHolder.setShizukuStatus(status)
-                publish()
+                scope.launch {
+                    stateHolder.setShizukuStatus(status)
+                    publish()
+                }
             },
         )
-        shizukuController.attach()
         val shizukuEnabled = prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
         stateHolder.setShizukuAutoSync(shizukuEnabled)
-        shizukuController.setEnabled(shizukuEnabled)
+        if (shizukuEnabled) {
+            shizukuController.setEnabled(true)
+        }
         initialized = true
         publish()
         scope.launch {

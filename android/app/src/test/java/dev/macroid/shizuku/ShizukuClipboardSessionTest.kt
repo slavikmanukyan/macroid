@@ -94,6 +94,31 @@ class ShizukuClipboardSessionTest {
     }
 
     @Test
+    fun binderDeathWithoutServiceDisconnectedStillRebindsOnRestore() {
+        val fake = FakeShizuku()
+        fake.ready()
+        val session = fake.session()
+        session.start()
+        session.setEnabled(true)
+        fake.completeBind()
+        session.onUserServiceConnected()
+        assertEquals(1, fake.bindCount)
+        assertTrue(fake.isBound)
+
+        fake.binderAlive = false
+        fake.killBinderKeepingStaleBoundFlag()
+        assertFalse(fake.isBound)
+        assertEquals(ShizukuAutoSyncStatus.NOT_RUNNING, session.status)
+
+        fake.binderAlive = true
+        fake.restoreBinder()
+        assertEquals(2, fake.bindCount)
+        fake.completeBind()
+        session.onUserServiceConnected()
+        assertEquals(ShizukuAutoSyncStatus.ACTIVE, session.status)
+    }
+
+    @Test
     fun disablingUnbindsAndStopsWatching() {
         val fake = FakeShizuku()
         fake.ready()
@@ -107,6 +132,18 @@ class ShizukuClipboardSessionTest {
         assertFalse(fake.watching)
         assertTrue(fake.unbindCount >= 1)
         assertFalse(fake.userServiceBound)
+    }
+
+    @Test
+    fun disablingWithoutABindDoesNotUnbind() {
+        val fake = FakeShizuku()
+        fake.installed = false
+        fake.binderAlive = false
+        val session = fake.session()
+        session.start()
+        session.setEnabled(false)
+        assertEquals(0, fake.unbindCount)
+        assertEquals(ShizukuAutoSyncStatus.DISABLED, session.status)
     }
 
     @Test
@@ -124,6 +161,127 @@ class ShizukuClipboardSessionTest {
         assertFalse(fake.watching)
     }
 
+    @Test
+    fun failedListenerRegistrationSurfacesUnsupportedInsteadOfActive() {
+        val fake = FakeShizuku()
+        fake.ready()
+        fake.watchSucceeds = false
+        val session = fake.session()
+        session.start()
+        session.setEnabled(true)
+        fake.completeBind()
+        session.onUserServiceConnected()
+        assertEquals(ShizukuAutoSyncStatus.UNSUPPORTED, session.status)
+        assertFalse(fake.watching)
+        assertFalse(fake.isBound)
+    }
+
+    @Test
+    fun automaticRebindWaitsForBackoffAndStopsAtTheFailureCap() {
+        val fake = FakeShizuku()
+        fake.ready()
+        val scheduler = ManualScheduler()
+        val session = fake.session(scheduler = scheduler)
+        session.start()
+        session.setEnabled(true)
+        fake.completeBind()
+        session.onUserServiceConnected()
+        assertEquals(1, fake.bindCount)
+
+        fake.dropUserService()
+        session.onUserServiceDisconnected()
+        assertEquals(1, fake.bindCount)
+        assertEquals(listOf(250L), scheduler.delays)
+        assertEquals(ShizukuAutoSyncStatus.DISCONNECTED, session.status)
+
+        scheduler.runPending()
+        assertEquals(2, fake.bindCount)
+
+        repeat(ShizukuClipboardSession.MAX_CONSECUTIVE_REBINDS - 1) {
+            fake.dropUserService()
+            session.onUserServiceDisconnected()
+            scheduler.runPending()
+        }
+        val bindsAtCap = fake.bindCount
+        fake.dropUserService()
+        session.onUserServiceDisconnected()
+        scheduler.runPending()
+        assertEquals(bindsAtCap, fake.bindCount)
+        assertEquals(ShizukuAutoSyncStatus.DISCONNECTED, session.status)
+
+        session.refresh()
+        assertEquals(bindsAtCap + 1, fake.bindCount)
+    }
+
+    @Test
+    fun successfulReconnectResetsTheFailureCap() {
+        val fake = FakeShizuku()
+        fake.ready()
+        val scheduler = ManualScheduler()
+        val session = fake.session(scheduler = scheduler)
+        session.start()
+        session.setEnabled(true)
+        fake.completeBind()
+        session.onUserServiceConnected()
+
+        fake.dropUserService()
+        session.onUserServiceDisconnected()
+        scheduler.runPending()
+        fake.completeBind()
+        session.onUserServiceConnected()
+        assertEquals(ShizukuAutoSyncStatus.ACTIVE, session.status)
+
+        fake.dropUserService()
+        session.onUserServiceDisconnected()
+        assertEquals(1, scheduler.pendingCount)
+        scheduler.runPending()
+        assertEquals(3, fake.bindCount)
+    }
+
+    @Test
+    fun binderReceivedResetsBackoffAndRebindsImmediately() {
+        val fake = FakeShizuku()
+        fake.ready()
+        val scheduler = ManualScheduler()
+        val session = fake.session(scheduler = scheduler)
+        session.start()
+        session.setEnabled(true)
+        fake.completeBind()
+        session.onUserServiceConnected()
+
+        repeat(ShizukuClipboardSession.MAX_CONSECUTIVE_REBINDS) {
+            fake.dropUserService()
+            session.onUserServiceDisconnected()
+            scheduler.runPending()
+        }
+        val bindsAtCap = fake.bindCount
+        fake.dropUserService()
+        session.onUserServiceDisconnected()
+        scheduler.runPending()
+        assertEquals(bindsAtCap, fake.bindCount)
+
+        fake.restoreBinder()
+        assertEquals(bindsAtCap + 1, fake.bindCount)
+    }
+
+    private class ManualScheduler : ShizukuRebindScheduler {
+        val delays = mutableListOf<Long>()
+        private val pending = mutableListOf<() -> Unit>()
+        val pendingCount: Int get() = pending.size
+
+        override fun schedule(delayMs: Long, action: () -> Unit): () -> Unit {
+            delays += delayMs
+            pending += action
+            return { pending.remove(action) }
+        }
+
+        fun runPending() {
+            val copy = pending.toList()
+            pending.clear()
+            copy.forEach { it() }
+        }
+    }
+
     private class FakeShizuku : ShizukuGateway, ShizukuUserServiceClient {
         var installed = false
         var binderAlive = false
@@ -133,6 +291,7 @@ class ShizukuClipboardSessionTest {
         var permissionRequests = 0
         var watching = false
         var userServiceBound = false
+        var watchSucceeds = true
         private var binderReceived: (() -> Unit)? = null
         private var binderDead: (() -> Unit)? = null
         private var permissionSink: ((Boolean) -> Unit)? = null
@@ -148,8 +307,14 @@ class ShizukuClipboardSessionTest {
         }
 
         fun session(
+            scheduler: ShizukuRebindScheduler = ImmediateShizukuRebindScheduler,
             onClip: (String?, Boolean, Int) -> Unit = { _, _, _ -> },
-        ): ShizukuClipboardSession = ShizukuClipboardSession(this, this, onClip)
+        ): ShizukuClipboardSession = ShizukuClipboardSession(
+            gateway = this,
+            userService = this,
+            onClip = onClip,
+            scheduler = scheduler,
+        )
 
         override fun availability(): ShizukuAvailability = ShizukuAvailability(
             installed = installed,
@@ -190,9 +355,15 @@ class ShizukuClipboardSessionTest {
             permissionSink = null
         }
 
-        override fun startWatching(onClip: (text: String?, sensitive: Boolean, itemCount: Int) -> Unit) {
+        override fun startWatching(onClip: (text: String?, sensitive: Boolean, itemCount: Int) -> Unit): Boolean {
+            if (!watchSucceeds) {
+                watching = false
+                clipSink = null
+                return false
+            }
             watching = true
             clipSink = onClip
+            return true
         }
 
         override fun stopWatching() {
@@ -209,9 +380,18 @@ class ShizukuClipboardSessionTest {
         }
 
         fun killBinder() {
-            userServiceBound = false
             watching = false
             binderDead?.invoke()
+        }
+
+        fun killBinderKeepingStaleBoundFlag() {
+            watching = false
+            binderDead?.invoke()
+        }
+
+        fun dropUserService() {
+            userServiceBound = false
+            watching = false
         }
 
         fun restoreBinder() {

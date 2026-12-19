@@ -47,11 +47,12 @@ class ClipboardUserService : IClipboardUserService.Stub {
         this.callback = callback
     }
 
-    override fun startWatching() {
-        if (watching) return
-        val clipboard = hidden ?: return
-        runCatching { clipboard.addListener(listener) }
+    override fun startWatching(): Boolean {
+        if (watching) return true
+        val clipboard = hidden ?: return false
+        return runCatching { clipboard.addListener(listener) }
             .onSuccess { watching = true }
+            .isSuccess
     }
 
     override fun stopWatching() {
@@ -76,6 +77,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
         }
         val sensitive = isSensitive(clip)
         val text = primaryText(clip)
+        if (!BinderClipPayload.canParcel(text)) return
         runCatching { sink.onPrimaryClip(text, sensitive, itemCount) }
     }
 
