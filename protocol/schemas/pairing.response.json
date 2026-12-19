@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/pairing.response.json",
   "title": "POST /v1/pair success response",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["deviceToken", "peerDeviceId", "peerDeviceName", "protocolVersion", "wsUrl"],
   "properties": {
     "deviceToken": {
@@ -20,9 +20,7 @@
       "const": 1
     },
     "wsUrl": {
-      "type": "string",
-      "pattern": "^wss?://.+",
-      "maxLength": 512
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/tailscaleWsUrl"
     }
   }
 }

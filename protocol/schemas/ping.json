@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/ping.json",
   "title": "ping payload",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["nonce"],
   "properties": {
     "nonce": {

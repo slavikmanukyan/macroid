@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/clipboard.ack.json",
   "title": "clipboard.ack payload",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["messageId", "status"],
   "properties": {
     "messageId": {

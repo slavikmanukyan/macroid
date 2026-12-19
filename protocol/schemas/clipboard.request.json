@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/clipboard.request.json",
   "title": "clipboard.request payload",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "properties": {
     "mimeTypes": {
       "type": "array",

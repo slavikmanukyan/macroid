@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/pong.json",
   "title": "pong payload",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["nonce"],
   "properties": {
     "nonce": {

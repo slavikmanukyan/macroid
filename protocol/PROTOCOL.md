@@ -97,7 +97,11 @@ Errors:
 | 409 | `already_paired` | This `deviceId` is paired; caller should unpair first |
 | 429 | `pairing_rate_limited` | Too many failed attempts |
 
-Failed attempts for a given code MUST be rate-limited: **5** failures per **300s** (`pairingMaxAttempts` / `pairingTtlSeconds`).
+Pairing failure policy (normative):
+
+1. The **5**-attempt limit (`pairingMaxAttempts`) is **global** on the host, not per code and not per source IP. After 5 failed `POST /v1/pair` attempts in a **300s** window (`pairingTtlSeconds`), further attempts MUST return **429** `pairing_rate_limited` until the window elapses.
+2. **Any** failed pairing attempt (wrong code, expired code, or schema-valid body with a bad code) MUST **invalidate** the current pairing code immediately. The host MUST generate a new code (and QR) before another pair can succeed. Successful pairing also consumes the code.
+3. Schema failures (**400**) count toward the global limit and also invalidate the current code.
 
 #### `GET /v1/capabilities`
 
@@ -113,7 +117,7 @@ Revokes the token presented in `Authorization`. **204** on success. **401** if u
 2. After upgrade, **both** peers MUST send `device.hello` as their first envelope within **10 seconds**.
 3. If capability negotiation fails (see [§5](#5-capability-negotiation)), the socket is closed with code `4403`.
 4. Subsequent messages are JSON text frames, one envelope per frame.
-5. Binary frames are reserved; v1 peers MUST close with `4400` if they receive one.
+5. Binary frames are **reserved** for a future `file.drop.chunk` transport (see [§9](#9-extensibility)). v1 peers MUST close with `4400` if they receive a binary frame. Do not send binary in v1.
 6. Maximum frame size: **1,114,112** bytes (`1 MiB` clipboard + envelope overhead). Larger frames → close `4420`.
 
 Close codes (v1):
@@ -149,7 +153,7 @@ Every WebSocket text frame is a JSON object:
 | `version` | integer | MUST be `1` for this document. Unknown versions → close `4400`. |
 | `id` | UUID string | Unique per message. Receivers use it for `clipboard.ack` correlation and duplicate detection. Lowercase 8-4-4-4-12. |
 | `type` | string | `ping`, `pong`, or `namespace.action` (see below). |
-| `timestamp` | string | RFC 3339 / ISO-8601 in UTC with `Z`. Fractional seconds allowed. |
+| `timestamp` | string | RFC 3339 / ISO-8601. Senders MUST emit UTC with a `Z` suffix; fractional seconds are allowed and used in golden vectors (e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds, and MUST accept `+00:00` as equivalent to `Z`. |
 | `sourceDeviceId` | UUID string | Stable identity of the sender. |
 | `payload` | object | Type-specific. MUST be present (empty object `{}` is valid). |
 
@@ -175,9 +179,13 @@ v1 registered types:
 | `ping` | both | [`ping.json`](schemas/ping.json) |
 | `pong` | both | [`pong.json`](schemas/pong.json) |
 
-Unknown `type` values: if the namespace is ignored via capabilities, send no payload side effect and optionally `clipboard.ack`-style ignore is **not** used — instead the receiver MUST ignore the envelope (do not close). This is how v1 peers stay compatible when a v1.1 peer sends `clipboard.image`.
+Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dispatch is by **namespace** (`clipboard`, `device`, `file`, …) so feature modules can register independently. This is how v1 peers stay compatible when a v1.1 peer sends `clipboard.image` or `file.drop.offer`.
 
-Additional properties on the envelope are **forbidden**. Additional properties on payloads are **forbidden** in v1 schemas so contract drift is caught in CI.
+**Envelope vs payload extensibility (normative):**
+
+- Unknown **top-level envelope** fields MUST be rejected (close `4400` / HTTP 400). Envelope `additionalProperties` is `false`.
+- Unknown fields **inside `payload`** MUST be ignored by receivers. Payload schemas allow additional properties so a v1.1 sender can add optional keys without breaking v1. v1 senders MUST still emit only the fields defined for that type.
+- CI golden vectors pin the v1 field set; extra payload keys are a runtime compatibility rule, not a license to skip schema updates when adding official fields.
 
 ---
 
@@ -261,14 +269,16 @@ Reject (do not apply, send `clipboard.ack` with `rejected`) when:
 
 Clipboard watchers fire on **our own writes**. Without a guard, A→B→A loops until the socket melts.
 
+A ring buffer of recently sent/applied hashes is **not** allowed: it drops a legitimate re-copy of an earlier string (`A` copies `hello`, later copies `hello` again) and it cannot resolve two devices copying at once.
+
 **Algorithm (both platforms):**
 
-1. Maintain `lastAppliedHashes`: an in-memory set (bounded, e.g. last 16) of SHA-256 hex digests.
-2. **On local clipboard change:** compute `h = sha256(utf8(text))`. If `h` is in `lastAppliedHashes`, **do not** send `clipboard.update`.
-3. **On inbound `clipboard.update`:** if `h` equals the current local clipboard hash, send `clipboard.ack` with `status: "duplicate"` and do not write. Otherwise write to the system clipboard, then **insert `h` into `lastAppliedHashes` before** the OS watcher can observe the write (or ignore the next N watcher events that match `h`).
-4. **On outbound send:** also remember `h` so the remote echo (if any) is dropped.
+1. Keep a single optional digest: `lastRemoteAppliedHash` — the SHA-256 of the snapshot **most recently written because of an inbound** `clipboard.update`. Do **not** record hashes of local copies or outbound sends.
+2. **On inbound `clipboard.update`:** if `h` equals the current local clipboard hash, ack `duplicate` and do not write. Otherwise run [LWW](#65-last-writer-wins-conflict-resolution). If this update wins, write to the system clipboard and set `lastRemoteAppliedHash = h` **before** the OS watcher can observe the write.
+3. **On local clipboard change:** compute `h`. If `h == lastRemoteAppliedHash`, this is the echo of our own remote-apply write — **do not send**. If `h` is any other value, this is a **distinct local change**: clear `lastRemoteAppliedHash` and send `clipboard.update`.
+4. Re-copy of an earlier string after a distinct intervening copy MUST be sent. Example: local `hello` → remote applied `world` (suppression = `world`) → local `hello` again (distinct, emit).
 
-`sha256` is the only identity for a clipboard snapshot in v1. Do not use `id` for loop prevention — each hop has a new envelope `id`.
+`sha256` is the identity of clipboard *content*. Loop prevention uses only `lastRemoteAppliedHash`. Conflict resolution uses envelope `timestamp` and `sourceDeviceId` (see §6.5). Do not use envelope `id` for either — each hop mints a new `id`.
 
 ### 6.3 `clipboard.ack`
 
@@ -284,7 +294,7 @@ Clipboard watchers fire on **our own writes**. Without a guard, A→B→A loops 
 | --- | --- |
 | `applied` | Wrote to the local clipboard. |
 | `duplicate` | Hash matched current/recent clipboard; no write. |
-| `rejected` | Schema, size, hash, or policy failure. `reason` SHOULD be a stable snake_case token (`hash_mismatch`, `too_large`, `unsupported_mime`, `sensitive_blocked`). |
+| `rejected` | Schema, size, hash, policy, or LWW failure. `reason` SHOULD be a stable snake_case token (`hash_mismatch`, `too_large`, `unsupported_mime`, `sensitive_blocked`, `stale`). |
 
 Receivers of `clipboard.update` SHOULD ack within **5 seconds**. Missing acks are not retried in v1 (the next local change will send a new update).
 
@@ -296,9 +306,37 @@ Receivers of `clipboard.update` SHOULD ack within **5 seconds**. Missing acks ar
 }
 ```
 
-The receiver SHOULD respond with a `clipboard.update` of the current clipboard if it is non-empty and allowed, otherwise a `clipboard.ack` of a synthetic kind is **not** used — send nothing if empty. `mimeTypes` omitted means “any v1 type” (`text/plain`).
+The receiver SHOULD respond with a `clipboard.update` of the current clipboard if it is non-empty and allowed, otherwise send nothing if empty. `mimeTypes` omitted means “any v1 type” (`text/plain`).
 
-Used after reconnect so the phone/Mac can catch up without waiting for the next copy.
+**Reconnect resolution (normative):**
+
+1. After `device.hello` succeeds, **both** peers SHOULD send `clipboard.request`.
+2. Each peer that has a non-empty allowed clipboard replies with `clipboard.update` stamped with the **original** local-copy timestamp (not “now”), so LWW still reflects when the user copied.
+3. Each receiver applies §6.5 against its current stamp. The later timestamp wins; equal timestamps use lexicographic `sourceDeviceId`.
+4. If both replies carry the same `sha256`, both sides ack `duplicate` and stay converged.
+5. Do not treat the reconnect exchange as a local copy (do not clear `lastRemoteAppliedHash` except via the normal inbound-apply path).
+
+### 6.5 Last-writer-wins conflict resolution
+
+Each peer tracks the stamp of the clipboard snapshot it currently believes is authoritative:
+
+```
+stamp = { timestamp, sourceDeviceId, sha256 }
+```
+
+- Local copies stamp `timestamp = now` (UTC) and `sourceDeviceId = local device id`.
+- Inbound updates use the envelope `timestamp` and `sourceDeviceId`.
+
+**Compare `incoming` vs `current`:**
+
+1. If `incoming.sha256 == current.sha256` → duplicate; do not write.
+2. Else if `incoming.timestamp > current.timestamp` → incoming wins.
+3. Else if `incoming.timestamp < current.timestamp` → incoming loses; ack `rejected` with `reason: "stale"`.
+4. Else timestamps are equal: the lexicographically **greater** `sourceDeviceId` wins. The loser acks `rejected` / `stale`.
+
+Apply the winner, then set `current` to the winner’s stamp. Simultaneous copies on Mac and Android therefore converge on one string instead of remaining split.
+
+Clock skew: stamps use the sender’s clock. Pairing and Tailscale do not sync clocks; LWW is best-effort. A badly skewed clock can delay a write until a later copy; it MUST NOT create a loop.
 
 ---
 
@@ -329,7 +367,7 @@ URI form (optional, same data):
 macroid://pair?v=1&host=my-mac.tailnet.ts.net&port=17490&code=482917&deviceId=11111111-1111-4111-8111-111111111111
 ```
 
-`host` MUST be a MagicDNS name (`*.ts.net`) or a CGNAT literal (`100.64.0.0/10`). LAN hostnames and public IPs are invalid in v1.
+`host` MUST be a MagicDNS name (`*.ts.net`), a CGNAT IPv4 literal (`100.64.0.0/10`), or a Tailscale IPv6 ULA (`fd7a:115c:a1e0::/48`). LAN hostnames and public IPs are invalid in v1.
 
 ### 7.2 Pairing request
 
@@ -356,6 +394,8 @@ macroid://pair?v=1&host=my-mac.tailnet.ts.net&port=17490&code=482917&deviceId=11
   "wsUrl": "ws://my-mac.tailnet.ts.net:17490/v1/ws"
 }
 ```
+
+`wsUrl` MUST target a Tailscale host: MagicDNS `*.ts.net`, IPv4 in `100.64.0.0/10`, or IPv6 in `fd7a:115c:a1e0::/48` (bracketed in the URL). Public DNS names, LAN IPs, and non-Tailscale hosts are invalid. Path MUST be `/v1/ws`.
 
 `deviceToken` is an opaque, high-entropy (≥128 bits) secret. Prefix `macroid_` is recommended so log scanners can redact it. Store it in the platform keystore / Keychain, **never** in source control, screenshots, or issue trackers.
 
@@ -422,10 +462,21 @@ New features MUST:
 
 1. Use a new `type` under a dedicated namespace (`file.drop.offer`, `notification.post`, …).
 2. Advertise a new capability token in `device.hello`.
-3. Add a JSON Schema under `protocol/schemas/` and golden vectors under `tests/protocol/vectors/`.
-4. Bump `protocolVersion` only for **breaking** envelope changes. Additive types keep `version: 1`.
+3. Register a namespace handler on the shared `MessageRouter` (see [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)); do not add a second socket or a single global `onEnvelope` closure.
+4. Add a JSON Schema under `protocol/schemas/` and golden vectors under `tests/protocol/vectors/`.
+5. Bump `protocolVersion` only for **breaking** envelope changes. Additive types keep `version: 1`.
 
-v1 peers ignore unknown types and unknown capabilities.
+v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields.
+
+### 9.1 Reserved binary / chunk framing
+
+v1 uses JSON **text** frames only. Binary WebSocket frames are reserved for `file.drop.chunk` (and similar bulk transfers). When that feature lands it MUST:
+
+- Keep control messages (`file.drop.offer`, `file.drop.accept`, `file.drop.complete`) as JSON envelopes on text frames.
+- Put chunk bytes on binary frames whose metadata (`transferId`, `index`, `sha256`, `byteLength`) is defined in a new schema — do not overload `clipboard.update`.
+- Negotiate capability `file.drop` before sending binary.
+
+Until then, receiving a binary frame is a protocol error (`4400`).
 
 ---
 
@@ -433,7 +484,7 @@ v1 peers ignore unknown types and unknown capabilities.
 
 - JSON: UTF-8, no BOM, `application/json` for HTTP.
 - UUID: lowercase, RFC 4122 variant; version 4 recommended.
-- Timestamps: UTC `Z` suffix required (not `+00:00` in v1 test vectors; receivers SHOULD accept `+00:00`).
+- Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
 - Logging: NEVER log `text`, `deviceToken`, or `pairingCode`. Log `sha256`, `byteLength`, `id`, and `type` only.

@@ -1,0 +1,13 @@
+{
+  "id": "pairing-response-public-wsurl",
+  "description": "wsUrl must target a Tailscale host, not public DNS.",
+  "schema": "pairing.response",
+  "expect": "schema_invalid",
+  "document": {
+    "deviceToken": "macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldA",
+    "peerDeviceId": "11111111-1111-4111-8111-111111111111",
+    "peerDeviceName": "My Mac",
+    "protocolVersion": 1,
+    "wsUrl": "ws://example.com:17490/v1/ws"
+  }
+}

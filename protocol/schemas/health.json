@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/health.json",
   "title": "GET /v1/health response",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["status", "protocolVersion"],
   "properties": {
     "status": {

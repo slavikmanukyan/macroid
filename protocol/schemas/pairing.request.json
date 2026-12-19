@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/pairing.request.json",
   "title": "POST /v1/pair request",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["pairingCode", "deviceId", "deviceName", "platform", "appVersion"],
   "properties": {
     "pairingCode": {

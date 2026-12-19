@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/device.hello.json",
   "title": "device.hello payload",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": [
     "deviceId",
     "deviceName",

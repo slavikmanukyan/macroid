@@ -1,6 +1,6 @@
 {
   "id": "clipboard-ack-duplicate",
-  "description": "Peer dropped an update because the hash matched lastAppliedHashes.",
+  "description": "Peer dropped an update because the hash matched the current local clipboard.",
   "schema": "clipboard.ack",
   "expect": "valid",
   "document": {

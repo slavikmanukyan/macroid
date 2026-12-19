@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/pairing.qr.json",
   "title": "Pairing QR / bootstrap payload",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["version", "host", "port", "pairingCode", "deviceId"],
   "properties": {
     "version": {

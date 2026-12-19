@@ -3,7 +3,7 @@
   "$id": "https://macroid.dev/protocol/schemas/clipboard.update.json",
   "title": "clipboard.update payload",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": ["mimeType", "text", "sha256", "byteLength"],
   "properties": {
     "mimeType": {
