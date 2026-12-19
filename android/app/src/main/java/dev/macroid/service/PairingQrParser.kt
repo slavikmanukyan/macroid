@@ -1,6 +1,7 @@
 package dev.macroid.service
 
 import dev.macroid.protocol.DEFAULT_PORT
+import dev.macroid.protocol.JsonLimits
 import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.PROTOCOL_VERSION
 import dev.macroid.protocol.PairingQr
@@ -24,6 +25,7 @@ class PairingQrParser : QrParser {
     }
 
     private fun parseJson(raw: String): PairingQr {
+        JsonLimits.assertSafe(raw)
         val qr = MacroidJson.format.decodeFromString(PairingQr.serializer(), raw)
         require(qr.version == PROTOCOL_VERSION) { "unsupported pairing version" }
         require(qr.pairingCode.matches(CODE)) { "pairing code must be 6 digits" }

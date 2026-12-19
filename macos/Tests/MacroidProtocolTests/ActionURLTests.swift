@@ -13,6 +13,11 @@ final class ActionURLTests: XCTestCase {
         XCTAssertFalse(ActionURL.isAllowed("ssh://example.com"))
         XCTAssertFalse(ActionURL.isAllowed("macroid://pair"))
         XCTAssertFalse(ActionURL.isAllowed("ftp://example.com"))
+        XCTAssertFalse(ActionURL.isAllowed("smb://example.com/share"))
+        XCTAssertFalse(ActionURL.isAllowed("tel:+15555550100"))
+        XCTAssertFalse(ActionURL.isAllowed("data:text/html,hi"))
+        XCTAssertFalse(ActionURL.isAllowed("about:blank"))
+        XCTAssertFalse(ActionURL.isAllowed("http://example.com/\u{0000}"))
     }
 
     func testRejectsMissingHostAndWhitespace() {

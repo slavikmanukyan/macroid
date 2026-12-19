@@ -31,6 +31,9 @@ data class FileDropStorage(
 class FileDropEngine(
     private val storage: FileDropStorage
 ) {
+    init {
+        cleanupStaleTemps()
+    }
     private val lock = Any()
     private var pendingOffer: PendingFileDrop? = null
     private var inbound: InboundTransfer? = null
@@ -171,9 +174,14 @@ class FileDropEngine(
     fun acceptPending(): FileDropAccept = synchronized(lock) {
         val pending = pendingOffer ?: throw FileDropException(FileDropError.UNKNOWN_TRANSFER)
         pendingOffer = null
+        // Reject planted links before stale-temp cleanup can unlink them and
+        // before any write that would follow the link.
+        rejectSymlinkTemp(pending.offer.transferId)
         prepareDirectories()
         val part = partFile(pending.offer.transferId)
         val meta = metaFile(pending.offer.transferId)
+        assertSafeFile(part, storage.temporaryDirectory)
+        assertSafeFile(meta, storage.temporaryDirectory)
         var resume = 0
         val stored = loadMeta(meta)
         if (part.exists() && stored != null &&
@@ -188,7 +196,14 @@ class FileDropEngine(
         } else {
             part.delete()
         }
-        if (!part.exists()) part.writeBytes(ByteArray(0))
+        if (!java.nio.file.Files.exists(part.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            java.nio.file.Files.write(
+                part.toPath(),
+                ByteArray(0),
+                java.nio.file.StandardOpenOption.CREATE_NEW,
+                java.nio.file.StandardOpenOption.WRITE
+            )
+        }
         saveMeta(meta, TransferMeta(pending.offer.transferId, pending.sanitizedFilename, pending.offer.sha256, pending.offer.byteLength))
         inbound = InboundTransfer(pending.offer, pending.sanitizedFilename, part, meta, resume)
         FileDropAccept(pending.offer.transferId, accepted = true, resumeOffset = resume)
@@ -199,8 +214,11 @@ class FileDropEngine(
         if (current.offer.transferId != chunk.transferId) {
             throw FileDropException(FileDropError.UNKNOWN_TRANSFER)
         }
-        assertContained(current.partFile, storage.temporaryDirectory)
+        assertSafeFile(current.partFile, storage.temporaryDirectory)
         val bytes = chunk.decodedBytes()
+        if (bytes.size > MAX_FILE_DROP_CHUNK_BYTES || bytes.size > current.offer.chunkSize) {
+            throw FileDropException(FileDropError.INVALID_CHUNK)
+        }
         if (chunk.offset != current.bytesReceived) {
             throw FileDropException(FileDropError.UNEXPECTED_OFFSET)
         }
@@ -227,7 +245,7 @@ class FileDropEngine(
             ) {
                 throw FileDropException(FileDropError.HASH_MISMATCH)
             }
-            assertContained(current.partFile, storage.temporaryDirectory)
+            assertSafeFile(current.partFile, storage.temporaryDirectory)
             val (hash, length) = FileDropDigest.sha256(current.partFile)
             if (length != current.offer.byteLength || hash != current.offer.sha256) {
                 throw FileDropException(FileDropError.HASH_MISMATCH)
@@ -236,7 +254,7 @@ class FileDropEngine(
             val existing = storage.downloadsDirectory.list()?.toSet() ?: emptySet()
             val finalName = FileNameSanitizer.collisionSafeName(current.sanitizedFilename, existing)
             val destination = File(storage.downloadsDirectory, finalName)
-            assertContained(destination, storage.downloadsDirectory)
+            assertSafeFile(destination, storage.downloadsDirectory)
             if (destination.exists()) throw FileDropException(FileDropError.IO_FAILURE)
             if (!current.partFile.renameTo(destination)) {
                 current.partFile.copyTo(destination, overwrite = false)
@@ -286,30 +304,58 @@ class FileDropEngine(
     private fun prepareDirectories() {
         storage.temporaryDirectory.mkdirs()
         storage.downloadsDirectory.mkdirs()
+        cleanupStaleTemps()
+    }
+
+    fun cleanupStaleTemps(maxAgeMs: Long = STALE_TEMP_AGE_MS) {
+        val files = storage.temporaryDirectory.listFiles() ?: return
+        val cutoff = System.currentTimeMillis() - maxAgeMs
+        for (file in files) {
+            val name = file.name
+            if (!name.endsWith(".part") && !name.endsWith(".json")) continue
+            if (java.nio.file.Files.isSymbolicLink(file.toPath())) {
+                file.delete()
+                continue
+            }
+            if (file.lastModified() in 1 until cutoff) {
+                file.delete()
+            }
+        }
+    }
+
+    private fun rejectSymlinkTemp(transferId: String) {
+        requireTransferId(transferId)
+        val part = File(storage.temporaryDirectory, "$transferId.part")
+        val meta = File(storage.temporaryDirectory, "$transferId.json")
+        if (java.nio.file.Files.isSymbolicLink(part.toPath()) ||
+            java.nio.file.Files.isSymbolicLink(meta.toPath())
+        ) {
+            throw FileDropException(FileDropError.IO_FAILURE)
+        }
     }
 
     private fun partFile(transferId: String): File {
         requireTransferId(transferId)
         val file = File(storage.temporaryDirectory, "$transferId.part")
-        assertContained(file, storage.temporaryDirectory)
+        assertSafeFile(file, storage.temporaryDirectory)
         return file
     }
 
     private fun metaFile(transferId: String): File {
         requireTransferId(transferId)
         val file = File(storage.temporaryDirectory, "$transferId.json")
-        assertContained(file, storage.temporaryDirectory)
+        assertSafeFile(file, storage.temporaryDirectory)
         return file
     }
 
     private fun saveMeta(file: File, meta: TransferMeta) {
-        assertContained(file, storage.temporaryDirectory)
+        assertSafeFile(file, storage.temporaryDirectory)
         file.writeText(MacroidJson.format.encodeToString(TransferMeta.serializer(), meta))
     }
 
     private fun loadMeta(file: File): TransferMeta? {
         if (!file.exists()) return null
-        assertContained(file, storage.temporaryDirectory)
+        assertSafeFile(file, storage.temporaryDirectory)
         return runCatching {
             MacroidJson.format.decodeFromString(TransferMeta.serializer(), file.readText())
         }.getOrNull()
@@ -332,6 +378,13 @@ class FileDropEngine(
         if (!filePath.startsWith(rootPath) || filePath == rootPath) {
             throw FileDropException(FileDropError.IO_FAILURE)
         }
+    }
+
+    private fun assertSafeFile(file: File, root: File) {
+        if (java.nio.file.Files.isSymbolicLink(file.toPath())) {
+            throw FileDropException(FileDropError.IO_FAILURE)
+        }
+        assertContained(file, root)
     }
 
     private data class OutboundTransfer(
@@ -360,5 +413,6 @@ class FileDropEngine(
     companion object {
         private val TRANSFER_ID_PATTERN =
             Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        private const val STALE_TEMP_AGE_MS = 86_400_000L
     }
 }

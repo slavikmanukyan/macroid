@@ -30,4 +30,7 @@ public enum MacroidConstants: Sendable {
     public static let tailscaleIPv6Prefix = "fd7a:115c:a1e0::/48"
     public static let maxOpenURLBytes = 2_048
     public static let quickActionCapability = "action.invoke"
+    public static let maxJSONDepth = 32
+    public static let maxConcurrentConnections = 32
+    public static let staleFileDropTempAgeSeconds: TimeInterval = 86_400
 }

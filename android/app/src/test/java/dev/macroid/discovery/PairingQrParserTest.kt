@@ -116,6 +116,8 @@ class PairingQrParserTest {
         assertRejected("macroid://pair?host=my-mac.tailnet.ts.net&code=482917#fragment")
         assertRejected("""{"version":1,"host":"example.com","port":17490,"pairingCode":"482917"}""")
         assertRejected("""{"version":2,"host":"my-mac.tailnet.ts.net","port":17490,"pairingCode":"482917"}""")
+        val nested = "{\"a\":".repeat(40) + "1" + "}".repeat(40)
+        assertRejected(nested)
     }
 
     private fun assertRejected(raw: String) {

@@ -1,7 +1,10 @@
 package dev.macroid.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,14 +13,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -33,17 +46,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
 import dev.macroid.service.ConnectionStatus
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
+import dev.macroid.ui.ConnectionTone
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.SyncedClipboardItem
 import dev.macroid.ui.TailscaleHint
+import dev.macroid.ui.canRetryConnection
+import dev.macroid.ui.connectionTone
+import dev.macroid.ui.theme.MacroidSpacing
+import dev.macroid.ui.theme.StatusConnectingDark
+import dev.macroid.ui.theme.StatusConnectingLight
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +79,7 @@ fun StatusScreen(
     onPushClipboard: () -> Unit,
     onSyncEnabledChange: (Boolean) -> Unit,
     onCopyRecent: (SyncedClipboardItem) -> Unit,
+    onCopyHost: (String) -> Boolean = { false },
     onClearRecent: () -> Unit,
     onCancelMedia: () -> Unit = {},
     onSendFile: () -> Unit = {},
@@ -62,9 +88,12 @@ fun StatusScreen(
     onCancelFileDrop: () -> Unit = {},
     onQuickAction: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    onRetryConnection: () -> Unit = {},
     onFeedbackShown: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val hostCopied = stringResource(R.string.host_copied)
     LaunchedEffect(state.feedbackNonce) {
         val message = state.feedback
         if (!message.isNullOrBlank()) {
@@ -72,30 +101,42 @@ fun StatusScreen(
             onFeedbackShown()
         }
     }
-
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    TextButton(onClick = onSettings) { Text(stringResource(R.string.settings)) }
+                    IconButton(onClick = onSettings) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.settings)
+                        )
+                    }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(MacroidSpacing.screen)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
             if (!state.isPaired) {
                 PairHeroCard(onPair = onPair)
             }
-            ConnectionCard(state)
+            ConnectionCard(
+                state = state,
+                onRetry = onRetryConnection,
+                onCopyHost = { host ->
+                    if (onCopyHost(host)) {
+                        scope.launch { snackbarHostState.showSnackbar(hostCopied) }
+                    }
+                }
+            )
             if (state.isPaired) {
                 PrimaryActionRow(
                     enabled = state.syncEnabled && !state.paused,
@@ -142,7 +183,10 @@ fun StatusScreen(
 @Composable
 private fun PairHeroCard(onPair: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(MacroidSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
+        ) {
             Text(stringResource(R.string.pair_with_mac), style = MaterialTheme.typography.headlineSmall)
             Text(
                 stringResource(R.string.not_paired_body),
@@ -164,7 +208,7 @@ private fun PrimaryActionRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
     ) {
         Button(
             onClick = onPushClipboard,
@@ -184,11 +228,44 @@ private fun PrimaryActionRow(
 }
 
 @Composable
-private fun ConnectionCard(state: MacroidUiState) {
+private fun ConnectionCard(
+    state: MacroidUiState,
+    onRetry: () -> Unit,
+    onCopyHost: (String) -> Unit
+) {
+    val tone = connectionTone(state.connection, state.syncEnabled, state.paused)
+    val statusColor = connectionToneColor(tone)
+    val statusIcon = connectionToneIcon(tone)
+    val statusDescription = connectionToneDescription(tone)
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.padding(MacroidSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+        ) {
             Text(stringResource(R.string.connection_status), style = MaterialTheme.typography.titleMedium)
-            Text(connectionLabel(state), style = MaterialTheme.typography.headlineSmall)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .background(statusColor, CircleShape)
+                        .semantics { contentDescription = statusDescription }
+                )
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = statusDescription,
+                    tint = statusColor,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(connectionLabel(state), style = MaterialTheme.typography.headlineSmall)
+            }
+            if (canRetryConnection(state.connection, state.isPaired, state.syncEnabled, state.paused)) {
+                OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.retry_connection))
+                }
+            }
             if (state.shizukuAutoSync && state.shizukuStatus == ShizukuAutoSyncStatus.ACTIVE) {
                 Text(
                     stringResource(R.string.status_auto_sync_active),
@@ -197,11 +274,12 @@ private fun ConnectionCard(state: MacroidUiState) {
                 )
             }
             if (state.isPaired) {
+                val host = state.pairedHost ?: stringResource(R.string.unknown_host)
+                val copyHostLabel = stringResource(R.string.copy_host)
                 AssistChip(
-                    onClick = {},
-                    label = {
-                        Text(state.pairedHost ?: stringResource(R.string.unknown_host))
-                    }
+                    onClick = { onCopyHost(host) },
+                    label = { Text(host) },
+                    modifier = Modifier.semantics { contentDescription = copyHostLabel }
                 )
                 Text(
                     text = state.peerName ?: stringResource(R.string.paired_mac),
@@ -218,6 +296,32 @@ private fun ConnectionCard(state: MacroidUiState) {
 }
 
 @Composable
+private fun connectionToneColor(tone: ConnectionTone): Color {
+    val dark = isSystemInDarkTheme()
+    return when (tone) {
+        ConnectionTone.CONNECTED -> MaterialTheme.colorScheme.primary
+        ConnectionTone.CONNECTING -> if (dark) StatusConnectingDark else StatusConnectingLight
+        ConnectionTone.ERROR -> MaterialTheme.colorScheme.error
+        ConnectionTone.DISCONNECTED -> MaterialTheme.colorScheme.outline
+    }
+}
+
+private fun connectionToneIcon(tone: ConnectionTone): ImageVector = when (tone) {
+    ConnectionTone.CONNECTED -> Icons.Filled.CheckCircle
+    ConnectionTone.CONNECTING -> Icons.Filled.Sync
+    ConnectionTone.ERROR -> Icons.Filled.Error
+    ConnectionTone.DISCONNECTED -> Icons.Outlined.CloudOff
+}
+
+@Composable
+private fun connectionToneDescription(tone: ConnectionTone): String = when (tone) {
+    ConnectionTone.CONNECTED -> stringResource(R.string.connection_status_connected)
+    ConnectionTone.CONNECTING -> stringResource(R.string.connection_status_connecting)
+    ConnectionTone.ERROR -> stringResource(R.string.connection_status_error)
+    ConnectionTone.DISCONNECTED -> stringResource(R.string.connection_status_disconnected)
+}
+
+@Composable
 private fun QuickActionsCard(
     enabled: Boolean,
     onQuickAction: (String) -> Unit,
@@ -227,7 +331,10 @@ private fun QuickActionsCard(
     var urlExpanded by remember { mutableStateOf(false) }
     var confirmLock by remember { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.padding(MacroidSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+        ) {
             Text(stringResource(R.string.quick_actions), style = MaterialTheme.typography.titleMedium)
             Text(
                 stringResource(R.string.quick_actions_body),
@@ -236,7 +343,7 @@ private fun QuickActionsCard(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
             ) {
                 CompactActionChip(
                     label = stringResource(R.string.action_lock_mac),
@@ -348,7 +455,7 @@ private fun RecentList(
                     .fillMaxWidth()
                     .clickable { onCopy(item) }
             ) {
-                Column(Modifier.padding(12.dp)) {
+                Column(Modifier.padding(MacroidSpacing.section)) {
                     Text(item.preview.ifBlank { stringResource(R.string.empty_clipboard) })
                     Spacer(Modifier.height(4.dp))
                     Text(

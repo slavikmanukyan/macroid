@@ -1,6 +1,7 @@
 package dev.macroid.discovery
 
 import dev.macroid.protocol.DEFAULT_PORT
+import dev.macroid.protocol.JsonLimits
 import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.PROTOCOL_VERSION
 import dev.macroid.protocol.PairingQr
@@ -96,6 +97,7 @@ class PairingQrParser {
 
     fun parseJson(raw: String): PairingPayload {
         val element = try {
+            JsonLimits.assertSafe(raw)
             MacroidJson.format.parseToJsonElement(raw)
         } catch (_: Exception) {
             throw DiscoveryException("Pairing JSON is not valid")

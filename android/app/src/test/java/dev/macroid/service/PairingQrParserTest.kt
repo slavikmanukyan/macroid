@@ -32,4 +32,15 @@ class PairingQrParserTest {
         assertEquals("my-mac.tailnet.ts.net", qr.host)
         assertEquals("482917", qr.pairingCode)
     }
+
+    @Test
+    fun rejectsDeeplyNestedJsonQr() {
+        val nested = "{\"a\":".repeat(40) + "1" + "}".repeat(40)
+        try {
+            parser.parse(nested)
+            throw AssertionError("expected nested JSON to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+    }
 }

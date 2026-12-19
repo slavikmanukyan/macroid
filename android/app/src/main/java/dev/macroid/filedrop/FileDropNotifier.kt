@@ -34,7 +34,7 @@ object FileDropNotifier {
         val size = Formatter.formatShortFileSize(context, byteLength.toLong())
         val body = context.getString(R.string.file_drop_notification_body, filename, size, senderName)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_macroid)
             .setContentTitle(context.getString(R.string.file_drop_incoming_title))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

@@ -121,7 +121,7 @@
         <service
             android:name=".service.QuickActionTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@drawable/ic_stat_macroid"
             android:label="@string/quick_action_tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -132,7 +132,7 @@
         <service
             android:name=".service.ClipboardPushTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@drawable/ic_stat_macroid"
             android:label="@string/tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

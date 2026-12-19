@@ -108,8 +108,20 @@ object FileNameSanitizer {
         base = base.trimStart('.')
         if (base.isEmpty() || base == "." || base == "..") return null
         if (utf8ByteCount(base) > NAME_MAX_BYTES) return null
+        if (isReservedName(base)) return null
         return base
     }
+
+    fun isReservedName(filename: String): Boolean {
+        val stem = filename.substringBefore('.').uppercase()
+        return stem in RESERVED_NAMES
+    }
+
+    private val RESERVED_NAMES = setOf(
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    )
 
     fun collisionSafeName(filename: String, existing: Set<String>): String {
         val fitted = fitToNameMax(filename)
