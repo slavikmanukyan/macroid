@@ -175,7 +175,19 @@ flowchart TB
 | --- | --- |
 | Mac → Android | Automatic. Foreground service writes the clipboard. |
 | Android → Mac (default) | One-tap QS tile (transparent focus activity), persistent notification action, Share sheet target, auto-push when Macroid is focused. |
-| Optional later | `ClipboardPushTrigger` seam for an opt-in auto-send watcher. Not enabled by default; must not require invasive permissions in the default build. |
+| Android → Mac (optional) | Opt-in Shizuku UserService (shell UID 2000) listens to `IClipboard` and forwards primary-clip text through the same `clipboard.update` path. Disabled by default. See [Shizuku background sync](#optional-shizuku-background-sync). |
+
+## Optional Shizuku background sync
+
+Android 10+ blocks background `ClipboardManager` reads. Users who already run [Shizuku](https://shizuku.rikka.app/) can opt in to automatic phone → Mac sync:
+
+1. Install Shizuku and start it (Wireless Debugging on Android 11+, or root / Sui).
+2. In Macroid Settings, enable **Automatic Background Sync (Shizuku)** (off by default).
+3. Grant Macroid the Shizuku permission when prompted.
+
+Macroid then binds a Shizuku UserService that runs as shell UID 2000, which holds `READ_CLIPBOARD_IN_BACKGROUND`. The UserService registers a hidden `IOnPrimaryClipChangedListener` and returns clip text plus `ClipDescription.EXTRA_IS_SENSITIVE` over AIDL. Hidden `IClipboard` signatures differ across Android 10–16 and some One UI builds (`callingPackage`, `userId`, `attributionTag`, `deviceId`); Macroid tries those overloads defensively.
+
+The captured clip still goes through the existing loop guard, sensitive-clip filter, UTF-8 `clipboard.update` payload, and 1 MiB size cap. Clips Macroid just wrote from the Mac are not re-broadcast. If Shizuku is missing, stopped, or the permission is revoked, Macroid tears the UserService down and the tile / notification / share / focus paths keep working. After a reboot, start Shizuku again unless the device uses root or Sui.
 
 ## Message router
 

@@ -46,6 +46,20 @@ class ClipboardPushCoordinator(
         return evaluateOutbound(snapshot, ClipboardPushReason.APP_FOCUS, explicit = false)
     }
 
+    /**
+     * Background Shizuku watcher. Unchanged hashes are skipped so a later
+     * classification callback does not mint a new copy timestamp.
+     */
+    fun evaluateAutoWatch(text: String?): PushDecision {
+        if (text == null) return PushDecision.Skip(SkipReason.EMPTY)
+        val snapshot = ClipboardDigest.snapshot(text)
+        if (snapshot.sha256 == lastFocusHash) {
+            return PushDecision.Skip(SkipReason.UNCHANGED)
+        }
+        lastFocusHash = snapshot.sha256
+        return evaluateOutbound(snapshot, ClipboardPushReason.AUTO_WATCH, explicit = false)
+    }
+
     fun evaluateExplicit(text: String?, reason: ClipboardPushReason): PushDecision {
         if (text == null) return PushDecision.Skip(SkipReason.EMPTY)
         val snapshot = ClipboardDigest.snapshot(text)
@@ -96,5 +110,6 @@ enum class SkipReason {
     DUPLICATE_TRIGGER,
     NOT_PAIRED,
     PAUSED,
-    SYNC_OFF
+    SYNC_OFF,
+    SENSITIVE
 }

@@ -30,7 +30,7 @@ enum class ClipboardPushReason {
     NOTIFICATION_ACTION,
     SHARE_SHEET,
     APP_FOCUS,
-    /** Opt-in power-user watcher; not enabled by default. */
+    /** Opt-in Shizuku background watcher; not enabled by default. */
     AUTO_WATCH
 }
 

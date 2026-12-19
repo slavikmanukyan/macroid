@@ -6,6 +6,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+        <intent>
+            <action android:name="moe.shizuku.manager.action.REQUEST_PERMISSION" />
+        </intent>
+    </queries>
+
     <application
         android:name=".MacroidApplication"
         android:allowBackup="false"
@@ -16,6 +23,17 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Macroid"
         android:usesCleartextTraffic="false">
+
+        <!-- Shizuku delivers its binder through this provider. exported=true is required
+             so the privileged Shizuku server can reach the app; INTERACT_ACROSS_USERS_FULL
+             keeps ordinary apps from calling it. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <activity
             android:name=".ui.MainActivity"

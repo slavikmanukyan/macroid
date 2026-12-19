@@ -27,6 +27,9 @@ import dev.macroid.ui.MacroidStateHolder
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
 import dev.macroid.ui.PairingFormState
+import dev.macroid.shizuku.ClipboardAutoSyncPolicy
+import dev.macroid.shizuku.ShizukuAutoSyncStatus
+import dev.macroid.shizuku.ShizukuClipboardController
 import dev.macroid.ui.SyncedClipboardItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +58,11 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var clipboardEngine: ClipboardEngine
     private lateinit var transport: MacroidTransport
     private lateinit var localDeviceId: String
+    private lateinit var shizukuController: ShizukuClipboardController
+    private val autoSyncPolicy = ClipboardAutoSyncPolicy(
+        coordinator = coordinator,
+        syncSensitive = { ::clipboardEngine.isInitialized && clipboardEngine.syncSensitive },
+    )
 
     private val _uiState = MutableStateFlow(MacroidUiState())
     val uiState: StateFlow<MacroidUiState> = _uiState.asStateFlow()
@@ -118,6 +126,18 @@ object MacroidRuntime : ClipboardPushTrigger {
             scope.launch { handleSnapshot(snapshot, reason) }
         }
         restoreSession()
+        shizukuController = ShizukuClipboardController(
+            context = appContext,
+            onClip = { text, sensitive, itemCount -> onShizukuClip(text, sensitive, itemCount) },
+            onStatus = { status ->
+                stateHolder.setShizukuStatus(status)
+                publish()
+            },
+        )
+        shizukuController.attach()
+        val shizukuEnabled = prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
+        stateHolder.setShizukuAutoSync(shizukuEnabled)
+        shizukuController.setEnabled(shizukuEnabled)
         initialized = true
         publish()
         scope.launch {
@@ -168,14 +188,76 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     suspend fun handleSnapshot(snapshot: ClipboardSnapshot, reason: ClipboardPushReason) {
-        val decision = if (reason == ClipboardPushReason.APP_FOCUS) {
-            coordinator.evaluateFocus(snapshot.text, stateHolder.state.value.autoSyncOnFocus)
-        } else {
-            coordinator.evaluateExplicit(snapshot.text, reason)
+        val decision = when (reason) {
+            ClipboardPushReason.APP_FOCUS ->
+                coordinator.evaluateFocus(snapshot.text, stateHolder.state.value.autoSyncOnFocus)
+            ClipboardPushReason.AUTO_WATCH ->
+                coordinator.evaluateAutoWatch(snapshot.text)
+            else ->
+                coordinator.evaluateExplicit(snapshot.text, reason)
         }
         when (decision) {
-            is PushDecision.Send -> send(decision, sensitive = clipboardEngine.lastOutbound?.update?.sensitive == true)
-            is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
+            is PushDecision.Send -> send(
+                decision,
+                sensitive = clipboardEngine.lastOutbound?.update?.sensitive == true,
+                quiet = reason == ClipboardPushReason.AUTO_WATCH,
+            )
+            is PushDecision.Skip -> if (reason != ClipboardPushReason.AUTO_WATCH) {
+                publish(feedback = skipMessage(decision.reason))
+            }
+        }
+    }
+
+    fun onShizukuClip(text: String?, sensitive: Boolean, itemCount: Int) {
+        if (!initialized) return
+        scope.launch {
+            if (!stateHolder.state.value.shizukuAutoSync) return@launch
+            val decision = autoSyncPolicy.evaluate(
+                dev.macroid.shizuku.AutoSyncClip(
+                    text = text,
+                    sensitive = sensitive,
+                    itemCount = itemCount,
+                )
+            )
+            when (decision) {
+                is PushDecision.Skip -> Unit
+                is PushDecision.Send -> {
+                    val accepted = clipboardEngine.tryAcceptCapturedText(
+                        text = decision.snapshot.text,
+                        reason = ClipboardPushReason.AUTO_WATCH,
+                        sensitive = sensitive,
+                    )
+                    if (!accepted) return@launch
+                    send(decision, sensitive = sensitive, quiet = true)
+                }
+            }
+        }
+    }
+
+    fun setShizukuAutoSync(enabled: Boolean) {
+        stateHolder.setShizukuAutoSync(enabled)
+        prefs.edit().putBoolean(KEY_SHIZUKU_AUTO_SYNC, enabled).apply()
+        if (::shizukuController.isInitialized) {
+            shizukuController.setEnabled(enabled)
+        }
+        publish()
+    }
+
+    fun requestShizukuPermission() {
+        if (::shizukuController.isInitialized) {
+            shizukuController.requestPermission()
+        }
+    }
+
+    fun openShizukuManager() {
+        if (::shizukuController.isInitialized) {
+            shizukuController.launchShizukuManager()
+        }
+    }
+
+    fun refreshShizuku() {
+        if (::shizukuController.isInitialized) {
+            shizukuController.refresh()
         }
     }
 
@@ -316,8 +398,14 @@ object MacroidRuntime : ClipboardPushTrigger {
         return when {
             !state.syncEnabled -> "Sync off"
             state.paused -> "Paused"
-            state.connection == ConnectionStatus.CONNECTED ->
-                "Connected to ${state.peerName ?: state.pairedHost ?: "Mac"}"
+            state.connection == ConnectionStatus.CONNECTED -> {
+                val peer = state.peerName ?: state.pairedHost ?: "Mac"
+                if (state.shizukuStatus == ShizukuAutoSyncStatus.ACTIVE) {
+                    "Connected to $peer · Auto-sync"
+                } else {
+                    "Connected to $peer"
+                }
+            }
             state.connection == ConnectionStatus.CONNECTING -> "Connecting…"
             state.connection == ConnectionStatus.UNREACHABLE -> "Tailnet unreachable"
             state.pairedHost != null -> "Waiting for ${state.pairedHost}"
@@ -333,17 +421,17 @@ object MacroidRuntime : ClipboardPushTrigger {
         capabilities = DeviceHello.V1_CAPABILITIES
     )
 
-    private suspend fun send(decision: PushDecision.Send, sensitive: Boolean) {
+    private suspend fun send(decision: PushDecision.Send, sensitive: Boolean, quiet: Boolean = false) {
         if (orchestrator.session == null) {
-            publish(feedback = "Pair with a Mac before pushing")
+            if (!quiet) publish(feedback = "Pair with a Mac before pushing")
             return
         }
         if (!stateHolder.state.value.syncEnabled) {
-            publish(feedback = "Sync is off")
+            if (!quiet) publish(feedback = "Sync is off")
             return
         }
         if (stateHolder.state.value.paused) {
-            publish(feedback = "Sync is paused")
+            if (!quiet) publish(feedback = "Sync is paused")
             return
         }
         val outbound = stampOutbound(decision, sensitive)
@@ -362,8 +450,8 @@ object MacroidRuntime : ClipboardPushTrigger {
                     direction = "out"
                 )
             )
-            publish(feedback = "Clipboard pushed")
-        } else {
+            if (!quiet) publish(feedback = "Clipboard pushed") else publish()
+        } else if (!quiet) {
             publish(feedback = "Could not reach the paired Mac")
         }
     }
@@ -392,9 +480,11 @@ object MacroidRuntime : ClipboardPushTrigger {
         val syncEnabled = prefs.getBoolean(KEY_SYNC_ENABLED, true)
         val autoSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
         val syncSensitive = prefs.getBoolean(KEY_SYNC_SENSITIVE, false)
+        val shizukuAutoSync = prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
         stateHolder.setSyncEnabled(syncEnabled)
         stateHolder.setAutoSyncOnFocus(autoSync)
         stateHolder.setSyncSensitive(syncSensitive)
+        stateHolder.setShizukuAutoSync(shizukuAutoSync)
         if (::clipboardEngine.isInitialized) {
             clipboardEngine.syncSensitive = syncSensitive
         }
@@ -506,4 +596,5 @@ object MacroidRuntime : ClipboardPushTrigger {
     private const val KEY_SYNC_ENABLED = "sync_enabled"
     private const val KEY_AUTO_SYNC = "auto_sync_on_focus"
     private const val KEY_SYNC_SENSITIVE = "sync_sensitive"
+    private const val KEY_SHIZUKU_AUTO_SYNC = "shizuku_auto_sync"
 }

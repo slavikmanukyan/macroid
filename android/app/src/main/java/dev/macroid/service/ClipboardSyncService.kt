@@ -37,6 +37,7 @@ class ClipboardSyncService : Service() {
     override fun onCreate() {
         super.onCreate()
         MacroidRuntime.ensureInitialized(this)
+        MacroidRuntime.refreshShizuku()
         ensureChannel()
         startInForeground()
         scope.launch {

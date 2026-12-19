@@ -116,7 +116,12 @@ class ClipboardEngine(
     ): Boolean {
         emittedOnLastPush = false
         val live = runCatching { clipboard.read() }.getOrNull()
-        if (reason != ClipboardPushReason.SHARE_SHEET) {
+        // Share sheet and Shizuku AUTO_WATCH already captured the clip. Background
+        // ClipboardManager reads are empty on Android 10+, so they must not veto
+        // that captured text.
+        val trustCaptured = reason == ClipboardPushReason.SHARE_SHEET ||
+            reason == ClipboardPushReason.AUTO_WATCH
+        if (!trustCaptured) {
             if (live != null && live.itemCount <= 0) return false
             if (live != null && live.sensitive && !syncSensitive) return false
         }
@@ -124,7 +129,7 @@ class ClipboardEngine(
             text = text,
             reason = reason,
             sensitive = sensitive || (
-                reason != ClipboardPushReason.SHARE_SHEET && live?.sensitive == true
+                !trustCaptured && live?.sensitive == true
             ),
             originPackage = originPackage ?: live?.originPackage,
         )

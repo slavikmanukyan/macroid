@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
+import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import dev.macroid.ui.MacroidUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,6 +37,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onAutoSyncChange: (Boolean) -> Unit,
     onSyncSensitiveChange: (Boolean) -> Unit,
+    onShizukuAutoSyncChange: (Boolean) -> Unit,
+    onRequestShizukuPermission: () -> Unit,
+    onOpenShizuku: () -> Unit,
     onUnpair: () -> Unit
 ) {
     val context = LocalContext.current
@@ -87,6 +91,47 @@ fun SettingsScreen(
                 }
                 Switch(checked = state.syncSensitive, onCheckedChange = onSyncSensitiveChange)
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.shizuku_auto_sync), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.shizuku_auto_sync_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.shizukuAutoSync, onCheckedChange = onShizukuAutoSyncChange)
+            }
+            if (state.shizukuAutoSync) {
+                Text(
+                    stringResource(
+                        R.string.shizuku_status_label,
+                        shizukuStatusLabel(state.shizukuStatus)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    stringResource(R.string.shizuku_setup_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (state.shizukuStatus == ShizukuAutoSyncStatus.PERMISSION_REQUIRED) {
+                    Button(onClick = onRequestShizukuPermission, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.shizuku_grant_permission))
+                    }
+                }
+                if (state.shizukuStatus == ShizukuAutoSyncStatus.NOT_INSTALLED ||
+                    state.shizukuStatus == ShizukuAutoSyncStatus.NOT_RUNNING
+                ) {
+                    OutlinedButton(onClick = onOpenShizuku, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.shizuku_open_manager))
+                    }
+                }
+            }
             OutlinedButton(
                 onClick = {
                     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -125,4 +170,19 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun shizukuStatusLabel(status: ShizukuAutoSyncStatus): String {
+    val res = when (status) {
+        ShizukuAutoSyncStatus.DISABLED -> R.string.shizuku_status_disabled
+        ShizukuAutoSyncStatus.NOT_INSTALLED -> R.string.shizuku_status_not_installed
+        ShizukuAutoSyncStatus.NOT_RUNNING -> R.string.shizuku_status_not_running
+        ShizukuAutoSyncStatus.UNSUPPORTED -> R.string.shizuku_status_unsupported
+        ShizukuAutoSyncStatus.PERMISSION_REQUIRED -> R.string.shizuku_status_permission
+        ShizukuAutoSyncStatus.CONNECTING -> R.string.shizuku_status_connecting
+        ShizukuAutoSyncStatus.ACTIVE -> R.string.shizuku_status_active
+        ShizukuAutoSyncStatus.DISCONNECTED -> R.string.shizuku_status_disconnected
+    }
+    return stringResource(res)
 }

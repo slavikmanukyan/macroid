@@ -17,6 +17,7 @@ v1 is **bidirectional UTF-8 clipboard sync** plus the pairing, capability, and t
 - [x] Android ClipboardManager + foreground service (`clipboard` / `service`)
 - [x] Android OkHttp client (`transport`)
 - [x] Android discovery, QR parsing, and Compose UI
+- [x] Optional Shizuku background Android → Mac clipboard watcher (opt-in; manual push remains the default)
 
 ## v1.1 — Clipboard media
 

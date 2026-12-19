@@ -73,6 +73,9 @@ fun MacroidNavHost() {
                 onBack = { navController.popBackStack() },
                 onAutoSyncChange = { MacroidRuntime.setAutoSyncOnFocus(it) },
                 onSyncSensitiveChange = { MacroidRuntime.setSyncSensitive(it) },
+                onShizukuAutoSyncChange = { MacroidRuntime.setShizukuAutoSync(it) },
+                onRequestShizukuPermission = { MacroidRuntime.requestShizukuPermission() },
+                onOpenShizuku = { MacroidRuntime.openShizukuManager() },
                 onUnpair = {
                     scope.launch { MacroidRuntime.unpair() }
                 }
