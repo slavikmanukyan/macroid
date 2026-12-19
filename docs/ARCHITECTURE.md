@@ -47,8 +47,8 @@ flowchart TB
 **Client (Android)**
 
 - Does not listen. Dials the host over MagicDNS or CGNAT.
-- Runs a **foreground `dataSync` service** so clipboard callbacks survive backgrounding (Android 10+ restrictions).
-- Optional Quick Settings tile toggles the service.
+- Runs a **foreground `dataSync` service** that keeps the WebSocket alive and **writes** inbound Mac clipboard text. On Android 10+, a foreground service **cannot read** `ClipboardManager.getPrimaryClip()` unless the app is focused or is the default IME.
+- Android → Mac therefore uses explicit, focused push paths (see [Android clipboard](#android-10-clipboard)).
 
 Shared language is JSON envelopes defined in `protocol/schemas/`. Swift `MacroidProtocol` and Kotlin `dev.macroid.protocol` MUST stay field-compatible with those schemas.
 
@@ -115,16 +115,16 @@ sequenceDiagram
 
   User->>A: copy "hello"
   A->>PA: snapshot sha256=2cf24dba… byteLength=5
-  PA->>PA: not in lastAppliedHashes
+  PA->>PA: lastRemoteAppliedHash is unset — emit
   PA->>WS: clipboard.update
   WS->>PM: clipboard.update
-  PM->>PM: hash ≠ current Mac clipboard
+  PM->>PM: LWW accepts; hash ≠ current Mac clipboard
   PM->>B: write "hello"
-  PM->>PM: remember 2cf24dba…
+  PM->>PM: lastRemoteAppliedHash = 2cf24dba…
   B->>PM: watcher fires on our write
-  PM->>PM: hash in lastAppliedHashes — drop
+  PM->>PM: hash equals lastRemoteAppliedHash — drop echo
   PM->>WS: clipboard.ack status=applied
-  Note over A,B: If Mac later echoes the same bytes, phone LoopGuard drops too
+  Note over A,B: A later distinct local copy clears suppression so re-copying hello is allowed
 ```
 
 Golden hashes live in `tests/protocol/vectors/valid/clipboard.update.*.json`. Implementations in Swift (`ClipboardDigest` / `LoopGuard`) and Kotlin (`ClipboardDigest` / `LoopGuard`) share the same fixtures:
@@ -136,6 +136,49 @@ Golden hashes live in `tests/protocol/vectors/valid/clipboard.update.*.json`. Im
 | `café ☕` | 9 | `a7e46d54289812af2aa5b08c2fbab5d24bccfc6586df55b187272c8a2a31c85f` |
 
 Inbound updates whose hash or byteLength does not match UTF-8(text) are **rejected** (`clipboard.ack` `reason=hash_mismatch`) and never written.
+
+### Concurrent copies
+
+If Mac and phone copy different strings at the same time, both send `clipboard.update`. Each side applies [PROTOCOL.md §6.5](../protocol/PROTOCOL.md): later envelope `timestamp` wins; equal timestamps use lexicographically greater `sourceDeviceId`. The loser acks `rejected` / `stale`. Both devices converge on one string.
+
+### Reconnect
+
+After hello, both peers send `clipboard.request`. Replies carry the **original** copy timestamp. LWW picks a winner. Matching hashes ack `duplicate`.
+
+## Android 10+ clipboard
+
+```mermaid
+flowchart TB
+  subgraph inbound [Mac to Android]
+    WS1[WebSocket clipboard.update]
+    Svc[Foreground dataSync service]
+    Write[setPrimaryClip]
+    WS1 --> Svc --> Write
+  end
+  subgraph outbound [Android to Mac — default, no special permission]
+    Tile[Quick Settings tile]
+    Notif[Notification Push clipboard]
+    Share[Share sheet]
+    Focus[App focus / onResume]
+    Act[Transparent ClipboardPushActivity]
+    Tile --> Act
+    Notif --> Act
+    Focus --> Read[getPrimaryClip while focused]
+    Act --> Read
+    Share --> Push[clipboard.update]
+    Read --> Push
+  end
+```
+
+| Direction | Mechanism |
+| --- | --- |
+| Mac → Android | Automatic. Foreground service writes the clipboard. |
+| Android → Mac (default) | One-tap QS tile (transparent focus activity), persistent notification action, Share sheet target, auto-push when Macroid is focused. |
+| Optional later | `ClipboardPushTrigger` seam for an opt-in auto-send watcher. Not enabled by default; must not require invasive permissions in the default build. |
+
+## Message router
+
+Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, `device`, `file`, `notification`, `action`, `ping`, `pong`). Feature agents register a `MessageHandling` implementation. Unknown namespaces are ignored. Do not add a second socket or a process-wide `onEnvelope` closure.
 
 ## Capability negotiation
 
@@ -162,6 +205,6 @@ New features add:
 1. A `namespace.action` type and payload schema
 2. A capability token
 3. Golden vectors
-4. A platform implementation behind the existing transport — **do not** open a second socket
+4. A `MessageHandling` registration on the shared router — **do not** open a second socket
 
 Keep `version: 1` for additive types. See [ROADMAP.md](ROADMAP.md).

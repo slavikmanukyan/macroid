@@ -8,7 +8,7 @@
 [![macOS](https://img.shields.io/badge/macOS-14%2B-black.svg)](macos/)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84.svg)](android/)
 
-Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on one device, paste on the other. The wire protocol is intentionally small, versioned, and extensible so file drop, notification mirroring, and quick actions can land as new message types — not as a rewrite.
+Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. The wire protocol is intentionally small, versioned, and extensible so file drop, notification mirroring, and quick actions can land as new message types — not as a rewrite.
 
 Traffic stays on [Tailscale](https://tailscale.com/) WireGuard. There is **no Macroid cloud**, no account, and no clipboard content leaving your tailnet.
 

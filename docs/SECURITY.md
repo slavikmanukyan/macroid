@@ -29,7 +29,7 @@ The host MUST bind port **17490** to the Tailscale interface (or loopback in dev
 
 Pairing QR `host` values that are not MagicDNS (`*.ts.net`) or CGNAT literals are schema-invalid. Example legal values: `my-mac.tailnet.ts.net`, `100.64.0.10`.
 
-HTTP inside the tailnet is cleartext **on purpose** in v1: WireGuard already encrypts. Android `usesCleartextTraffic` is enabled for that reason. Do not port-forward 17490 through a home router.
+HTTP inside the tailnet is cleartext **on purpose** in v1: WireGuard already encrypts. Android denies app-wide cleartext (`usesCleartextTraffic=false`) and permits it only through `network_security_config.xml` for `*.ts.net`. CGNAT / ULA literals are accepted only after runtime Tailscale-host checks; prefer MagicDNS. Pairing `wsUrl` MUST target `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, or `*.ts.net`. Do not port-forward 17490 through a home router.
 
 ## Pairing and authentication
 
@@ -39,7 +39,7 @@ HTTP inside the tailnet is cleartext **on purpose** in v1: WireGuard already enc
 4. Subsequent HTTP and the WebSocket upgrade use `Authorization: Bearer <deviceToken>`.
 5. `DELETE /v1/pair` revokes that token.
 
-Failed pairing attempts are rate-limited (5 per 300s per code). Codes are single-use once redeemed.
+The pairing failure limit is **global**: 5 failed attempts per 300s on the host, not per code. **Any** failed attempt invalidates the current pairing code; the user must generate a new one. Successful pairing also consumes the code.
 
 Store tokens in:
 
@@ -56,13 +56,14 @@ Clipboard data is **sensitive by default**. Controls:
 
 | Control | Behavior |
 | --- | --- |
-| Password-manager exclusions | Watchers skip outbound sync when `originApp` / package is in a denylist (1Password, Bitwarden, LastPass, KeePassXC, …). Users can extend the set. |
+| Password-manager exclusions | macOS can often attribute `originApp` via the frontmost app. **Android cannot reliably verify `originApp`**: clipboard reads do not expose a trustworthy source package to third-party apps. Treat Android `originApp` as optional and untrusted. Prefer the `sensitive` flag and user-initiated push. |
 | `sensitive` flag | Sender MAY mark an update. Receivers SHOULD skip the system clipboard unless the user enabled “sync sensitive content”. |
 | Size cap | 1 MiB UTF-8. Larger payloads are not sent. |
 | Empty clipboard | Allowed, but implementations MAY debounce clears (300ms) to avoid wipe storms. |
-| No cloud history | Macroid does not persist clipboard bodies. `lastAppliedHashes` is in-memory only (ring of 16). |
+| No cloud history | Macroid does not persist clipboard bodies. Loop prevention keeps only `lastRemoteAppliedHash` in memory. |
+| Android 10+ read restriction | Background services cannot read the clipboard. Default Android → Mac paths require a focused activity, share sheet, or app focus. |
 
-v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is the primary filter.
+v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
 
 ## Threat scenarios
 
@@ -71,7 +72,7 @@ v1 does not inspect *content* for password-shaped strings (too many false positi
 | Attacker on the LAN sniffs HTTP | Bind Tailscale-only; LAN sources 403 |
 | Random Internet host hits :17490 | Port is not on a public interface |
 | Tailnet member who is not the paired phone | No valid `deviceToken`; 401 on `/v1/ws` and `/v1/pair` without the code |
-| Shoulder-surfs the pairing code | 300s TTL, 5 attempts, single use |
+| Shoulder-surfs the pairing code | 300s TTL; any failure invalidates the code; global 5-attempt window |
 | Compromised GitHub PR adds a webhook exfil | Code review + no network except Tailscale in the app allowlist (future) |
 | Infinite clipboard loop DoS | SHA-256 `LoopGuard` on both sides |
 | Token leaked in a screenshot / log | `macroid_` prefix for secret scanning; rotate via unpair + pair |

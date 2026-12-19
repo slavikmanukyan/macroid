@@ -21,7 +21,7 @@ Thanks for helping build an Android ↔ macOS companion that stays on the tailne
 | MagicDNS | `my-mac.tailnet.ts.net` | your real `*.ts.net` name |
 | Token | `macroid_` + obviously fake payload | a token that ever authenticated |
 
-CI runs `scripts/hygiene_check.py` and will fail the PR if env files or private-key blocks show up.
+CI runs `scripts/hygiene_check.py` and will fail the PR if env files, private-key blocks, non-example `100.x.y.z` addresses, non-example `*.ts.net` names, real emails, or common secret prefixes show up.
 
 ## Conventional Commits
 
@@ -70,6 +70,23 @@ Each directory is an independent seam. Prefer PRs that touch **one** module plus
 | Android UI | `android/.../ui` | Compose navigation and screens |
 
 Do not reach into another module’s internals. Talk across boundaries through the protocols/interfaces already stubbed.
+
+### Single-owner shared files
+
+These files are merge-conflict hotspots. **One owner per PR**; other agents request a change instead of editing in parallel.
+
+| File | Owner | Notes |
+| --- | --- | --- |
+| `protocol/PROTOCOL.md`, `protocol/schemas/*`, `protocol/constants.json` | protocol | Wire changes land here first |
+| `macos/Package.swift` | macos/app (architect for target graph) | Adding a target is a coordinated change |
+| `android/app/src/main/AndroidManifest.xml` | android/app | Activities, services, NSC |
+| `android/app/build.gradle.kts` | android/app | Dependencies and SDK levels |
+| `android/gradle/libs.versions.toml` | android/app | Version catalog |
+| `android/app/src/main/res/values/strings.xml` | android/ui | User-visible strings |
+| `android/app/src/main/res/xml/network_security_config.xml` | android/transport | Cleartext policy |
+| `.github/workflows/ci.yml` | ci | |
+
+Android UI screens live one-per-file under `android/.../ui/screens/` (`StatusScreen.kt`, `PairingScreen.kt`, `SettingsScreen.kt`).
 
 ## Protocol changes
 
