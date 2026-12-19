@@ -31,11 +31,12 @@ Capability tokens: `clipboard.image`, `clipboard.html`.
 
 AirDrop-like send from Finder / Sharesheet to the paired peer:
 
-- `file.drop.offer` / `file.drop.accept` / `file.drop.chunk` / `file.drop.complete`
-- Resume, checksums, user confirmation on the receiver
-- Default save locations (Downloads on Mac, Downloads/MediaStore on Android)
+- [x] `file.drop.offer` / `file.drop.accept` / `file.drop.chunk` / `file.drop.complete` / `file.drop.cancel`
+- [x] Resume, checksums, user confirmation on the receiver
+- [x] Default save locations (Downloads on Mac, Downloads/MediaStore on Android)
+- [x] Capability token `file.drop` in `device.hello`
 
-Stay on the existing WebSocket **or** open a second Tailscale TCP stream negotiated in-band. Do not introduce a cloud bucket.
+Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Funnel.
 
 ## v1.3 — Notification mirroring
 

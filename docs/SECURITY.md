@@ -66,6 +66,10 @@ Clipboard data is **sensitive by default**. Controls:
 
 v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
 
+## File drop
+
+Incoming files are not written until the user confirms filename, size, and sender. Filenames are sanitized to a single path segment; traversal (`..`) and control characters are rejected. Transfers are verified with a full-file SHA-256; a mismatch deletes the temporary file. Saves go to Downloads (macOS) or MediaStore Downloads (Android). Chunk bytes are never logged.
+
 ## Threat scenarios
 
 | Threat | Mitigation |
