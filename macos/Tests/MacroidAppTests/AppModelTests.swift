@@ -99,9 +99,90 @@ final class AppModelTests: XCTestCase {
         let clipboard = MockClipboard()
         let model = makeModel(discovery: OnlineDiscovery(), clipboard: clipboard)
         let update = try ClipboardUpdate.utf8Text("from-phone")
-        model.handleInboundClipboard(update)
+        model.handleInboundClipboard(
+            update,
+            envelopeId: LowercaseUUID(),
+            timestamp: Date(),
+            sourceDeviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        )
         XCTAssertEqual(clipboard.applied.last?.update.text, "from-phone")
         XCTAssertEqual(model.history.first?.text, "from-phone")
+    }
+
+    func testUnpairWithoutRunningHostDeletesHostTokenAndStaysGone() async throws {
+        let hostTokens = MacroidTransport.InMemoryTokenStore()
+        let phoneId = LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!
+        try await hostTokens.save(
+            PairedDevice(
+                deviceId: phoneId,
+                deviceName: "My Phone",
+                platform: .android,
+                appVersion: "0.1.0",
+                token: "macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldA",
+                pairedAt: Date()
+            )
+        )
+        let metadata = InMemoryPeerMetadataStore()
+        metadata.save([
+            PairedPeer(
+                id: phoneId.description,
+                deviceName: "My Phone",
+                magicDNS: "my-phone.tailnet.ts.net",
+                pairedAt: Date()
+            )
+        ])
+        let model = AppModel(
+            discovery: FailingDiscovery(),
+            clipboard: MockClipboard(),
+            pairing: nil,
+            server: nil,
+            tokenStore: HostOwnedTokenStore(),
+            metadataStore: metadata,
+            settingsStore: InMemorySettingsStore(),
+            launchAtLogin: NoOpLaunchAtLoginController(),
+            pasteboardReader: StaticPasteboardReader(text: nil),
+            hostTokenStore: hostTokens,
+            deviceName: "Mac"
+        )
+        XCTAssertEqual(model.pairedPeers.count, 1)
+        let before = try await hostTokens.device(id: phoneId)
+        XCTAssertNotNil(before)
+
+        await model.unpair(model.pairedPeers[0])
+        XCTAssertTrue(model.pairedPeers.isEmpty)
+        let afterUnpair = try await hostTokens.device(id: phoneId)
+        XCTAssertNil(afterUnpair)
+        let remainingDevices = try await hostTokens.allDevices()
+        XCTAssertTrue(remainingDevices.isEmpty)
+        XCTAssertNil(model.lastError)
+
+        // A later host start must not resurrect the pairing from leftover tokens.
+        let identity = HostIdentity(
+            deviceId: LowercaseUUID(string: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")!,
+            deviceName: "My Mac"
+        )
+        let server = try MacroidServer(
+            configuration: .loopbackForTesting(identity: identity),
+            tokenStore: hostTokens
+        )
+        let reloaded = AppModel(
+            discovery: OnlineDiscovery(),
+            clipboard: MockClipboard(),
+            pairing: server,
+            server: server,
+            tokenStore: HostOwnedTokenStore(),
+            metadataStore: metadata,
+            settingsStore: InMemorySettingsStore(),
+            launchAtLogin: NoOpLaunchAtLoginController(),
+            pasteboardReader: StaticPasteboardReader(text: nil),
+            hostTokenStore: hostTokens,
+            deviceName: "Mac"
+        )
+        await reloaded.start()
+        XCTAssertTrue(reloaded.pairedPeers.isEmpty)
+        let afterReload = try await hostTokens.device(id: phoneId)
+        XCTAssertNil(afterReload)
+        try await server.stop()
     }
 
     private func makeModel(

@@ -35,6 +35,7 @@ final class AppModel {
     private var server: (any TailscaleBoundServer)?
     private var sender: (any SessionSending)?
     private let tokenStore: any TokenStoring
+    private let hostTokenStore: (any TokenStore)?
     private let metadataStore: any PeerMetadataStoring
     private let settingsStore: any SettingsStoring
     private let launchAtLoginController: any LaunchAtLoginControlling
@@ -62,6 +63,7 @@ final class AppModel {
         pasteboardReader: any PasteboardReading,
         sender: (any SessionSending)? = nil,
         hostBuilder: (any HostBuilding)? = nil,
+        hostTokenStore: (any TokenStore)? = nil,
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
@@ -75,6 +77,7 @@ final class AppModel {
         self.launchAtLoginController = launchAtLogin
         self.pasteboardReader = pasteboardReader
         self.hostBuilder = hostBuilder
+        self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
         self.liveHost = server as? MacroidServer
@@ -305,14 +308,12 @@ final class AppModel {
     func unpair(_ peer: PairedPeer) async {
         isBusy = true
         defer { isBusy = false }
-        if let token = try? tokenStore.token(for: peer.id) {
-            try? await pairing?.revoke(token: token)
-        } else if let liveHost,
-                  let deviceId = LowercaseUUID(string: peer.id),
-                  let device = try? await liveHost.tokenStore.device(id: deviceId) {
-            try? await pairing?.revoke(token: DeviceToken(device.token))
+        do {
+            try await revokePairing(for: peer)
+        } catch {
+            lastError = "Could not revoke pairing for \(peer.deviceName)."
+            return
         }
-        try? tokenStore.delete(deviceId: peer.id)
         let remaining = metadataStore.load().filter { $0.id != peer.id }
         metadataStore.save(remaining)
         reloadPairedPeers()
@@ -320,6 +321,7 @@ final class AppModel {
             peerSessionActive = false
         }
         recomputeStatus()
+        lastError = nil
         lastActionMessage = "Unpaired \(peer.deviceName)."
     }
 
@@ -333,15 +335,6 @@ final class AppModel {
         publishHistory()
         guard autoSync else { return }
         Task { try? await sendClipboardUpdate(snapshot) }
-    }
-
-    func handleInboundClipboard(_ update: ClipboardUpdate) {
-        handleInboundClipboard(
-            update,
-            envelopeId: LowercaseUUID(),
-            timestamp: Date(),
-            sourceDeviceId: ""
-        )
     }
 
     func handleInboundClipboard(
@@ -394,6 +387,42 @@ final class AppModel {
         Task {
             await sendClipboardAck(result, messageId: envelopeId, to: sourceDeviceId)
         }
+    }
+
+    /// Revokes the peer token. When the host is running this also closes the
+    /// live WebSocket with `4401`. When the host is down, the Keychain entry
+    /// is deleted directly so a later server start cannot resurrect the pairing.
+    private func revokePairing(for peer: PairedPeer) async throws {
+        if liveHost != nil {
+            guard let deviceUUID = LowercaseUUID(string: peer.id) else {
+                throw TransportError.unauthorized
+            }
+            let store = hostTokenStore ?? liveHost?.tokenStore
+            if let device = try await store?.device(id: deviceUUID) {
+                guard let pairing else {
+                    throw TransportError.unauthorized
+                }
+                try await pairing.revoke(token: DeviceToken(device.token))
+            } else if let store {
+                try await store.revoke(deviceId: deviceUUID)
+            } else {
+                throw TransportError.unauthorized
+            }
+            return
+        }
+
+        if let hostTokenStore {
+            guard let deviceUUID = LowercaseUUID(string: peer.id) else {
+                throw TransportError.unauthorized
+            }
+            try await hostTokenStore.revoke(deviceId: deviceUUID)
+            return
+        }
+
+        if let token = try tokenStore.token(for: peer.id) {
+            try await pairing?.revoke(token: token)
+        }
+        try tokenStore.delete(deviceId: peer.id)
     }
 
     private func allowedClipboardSnapshot() -> ClipboardSnapshot? {

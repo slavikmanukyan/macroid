@@ -59,6 +59,7 @@ final class AppIntegrationTests: XCTestCase {
             launchAtLogin: NoOpLaunchAtLoginController(),
             pasteboardReader: StaticPasteboardReader(text: nil),
             sender: server,
+            hostTokenStore: tokenStore,
             deviceName: "My Mac"
         )
 
@@ -162,9 +163,10 @@ final class AppIntegrationTests: XCTestCase {
         let identity = HostIdentity(deviceId: hostId, deviceName: "My Mac")
         var configuration = TransportConfiguration.loopbackForTesting(identity: identity)
         configuration.pairingCodeTTL = 0.2
+        let tokenStore = MacroidTransport.InMemoryTokenStore()
         let server = try MacroidServer(
             configuration: configuration,
-            tokenStore: MacroidTransport.InMemoryTokenStore()
+            tokenStore: tokenStore
         )
         self.server = server
 
@@ -179,6 +181,7 @@ final class AppIntegrationTests: XCTestCase {
             launchAtLogin: NoOpLaunchAtLoginController(),
             pasteboardReader: StaticPasteboardReader(text: nil),
             sender: server,
+            hostTokenStore: tokenStore,
             deviceName: "My Mac"
         )
         await model.start()

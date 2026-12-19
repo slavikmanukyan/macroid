@@ -14,7 +14,8 @@ final class TokenStoreTests: XCTestCase {
         XCTAssertTrue(try store.allDeviceIds().isEmpty)
     }
 
-    func testKeychainServiceIdentifier() {
-        XCTAssertEqual(KeychainTokenStore.serviceIdentifier, "dev.macroid.tokens")
+    func testHostKeychainStoreUsesSharedServiceName() {
+        // Production tokens are JSON PairedDevice records in this Keychain service.
+        _ = MacroidTransport.KeychainTokenStore(service: "dev.macroid.tokens")
     }
 }

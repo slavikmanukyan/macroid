@@ -31,6 +31,7 @@ struct MacroidApp: App {
                 launchAtLogin: SMAppLaunchAtLoginController(),
                 pasteboardReader: SystemPasteboardReader(),
                 hostBuilder: LiveHostBuilder(tokenStore: hostTokens),
+                hostTokenStore: hostTokens,
                 deviceName: deviceName
             )
         )
