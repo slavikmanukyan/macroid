@@ -1,0 +1,14 @@
+{
+  "id": "file-drop-chunk-wrong-hash",
+  "description": "Schema-valid chunk whose SHA-256 does not match the decoded bytes.",
+  "schema": "file.drop.chunk",
+  "expect": "invariant_invalid",
+  "document": {
+    "transferId": "11111111-1111-4111-8111-111111111101",
+    "index": 0,
+    "offset": 0,
+    "byteLength": 5,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "data": "aGVsbG8="
+  }
+}

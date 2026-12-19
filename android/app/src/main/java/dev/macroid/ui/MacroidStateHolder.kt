@@ -147,6 +147,18 @@ class MacroidStateHolder(
         replace(_state.value.copy(feedback = message))
     }
 
+    fun setPendingFileDrop(pending: IncomingFileDropUi?) {
+        replace(_state.value.copy(pendingFileDrop = pending))
+    }
+
+    fun setFileDropProgress(progress: FileDropProgressUi?) {
+        replace(_state.value.copy(fileDropProgress = progress))
+    }
+
+    fun setLastReceivedFile(name: String?) {
+        replace(_state.value.copy(lastReceivedFile = name))
+    }
+
     companion object {
         const val MAX_RECENT = 20
     }

@@ -88,6 +88,7 @@ final class NotificationMirrorTests: XCTestCase {
         XCTAssertTrue(DeviceHello.v1Capabilities.contains(DeviceHello.notificationMirror))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("clipboard.text"))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("action.invoke"))
+        XCTAssertTrue(DeviceHello.v1Capabilities.contains("file.drop"))
     }
 
     private func samplePost(redacted: Bool = true, key: String = "0|com.example.chat|1|null|10001") -> NotificationPost {

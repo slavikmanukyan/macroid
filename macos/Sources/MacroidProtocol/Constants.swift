@@ -9,6 +9,9 @@ public enum MacroidConstants: Sendable {
     public static let maxNotificationActions = 8
     public static let redactedNotificationText = "Notification content hidden"
     public static let maxFrameBytes = 2_621_440
+    public static let maxFileDropBytes = 268_435_456
+    public static let fileDropChunkBytes = 262_144
+    public static let maxFileDropChunkBytes = 524_288
     public static let heartbeatIntervalSeconds: TimeInterval = 15
     public static let heartbeatTimeoutSeconds: TimeInterval = 45
     public static let pairingCodeDigits = 6

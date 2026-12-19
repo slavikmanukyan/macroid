@@ -46,7 +46,7 @@ Store tokens in:
 - macOS: Keychain (this device, not iCloud unless the user opts in later)
 - Android: Encrypted SharedPreferences / Keystore
 
-Never log `deviceToken`, `pairingCode`, clipboard `text`, or notification bodies. Log `type`, envelope `id`, `sha256`, `byteLength`, notification `key`, and `packageName` only.
+Never log `deviceToken`, `pairingCode`, clipboard `text`, notification bodies, or file chunk `data`. Log `type`, envelope `id`, `sha256`, `byteLength`, notification `key`, `packageName`, and `transferId` only.
 
 Optional v1 HMAC (`X-Macroid-Signature`) is specified in PROTOCOL.md §7.5 so we can require it later without a new envelope version.
 
@@ -73,6 +73,10 @@ Clipboard data is **sensitive by default**. Controls:
 Notification mirroring is **off by default**. The Android listener stays disabled until the user opts in and grants Notification Access. Message bodies are redacted unless the user enables **Full notification text**. Macroid never forwards its own notifications, ongoing / foreground-service noise, lock-screen-secret alerts, local-only notifications, or group summaries. Logs may include notification `key` and `packageName`, never `title`, `text`, or `replyText`.
 
 v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
+
+## File drop
+
+Incoming files are not written until the user confirms filename, size, and sender. Filenames are sanitized to a single path segment; traversal (`..`), leading dots, control characters, and names longer than 255 UTF-8 bytes are rejected. Temporary files are named from a validated lowercase UUID `transferId` and must resolve inside the transfer temp directory. Transfers are verified with a full-file SHA-256; a mismatch deletes the temporary file. Saves go to Downloads (macOS) or MediaStore Downloads (Android). Chunk bytes are never logged.
 
 ## Threat scenarios
 

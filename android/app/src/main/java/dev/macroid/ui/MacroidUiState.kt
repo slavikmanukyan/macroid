@@ -31,6 +31,22 @@ enum class PairingError {
     UNREACHABLE
 }
 
+data class IncomingFileDropUi(
+    val filename: String,
+    val byteLength: Int,
+    val senderName: String
+)
+
+data class FileDropProgressUi(
+    val filename: String,
+    val bytesTransferred: Int,
+    val byteLength: Int,
+    val direction: String
+) {
+    val fraction: Float
+        get() = if (byteLength <= 0) 1f else (bytesTransferred.toFloat() / byteLength.toFloat()).coerceAtMost(1f)
+}
+
 data class MacroidUiState(
     val connection: ConnectionStatus = ConnectionStatus.UNPAIRED,
     val pairedHost: String? = null,
@@ -51,7 +67,10 @@ data class MacroidUiState(
     val pairingInProgress: Boolean = false,
     val feedback: String? = null,
     val appVersion: String = "0.1.0",
-    val protocolVersion: Int = PROTOCOL_VERSION
+    val protocolVersion: Int = PROTOCOL_VERSION,
+    val pendingFileDrop: IncomingFileDropUi? = null,
+    val fileDropProgress: FileDropProgressUi? = null,
+    val lastReceivedFile: String? = null
 ) {
     val isPaired: Boolean get() = !pairedHost.isNullOrBlank()
 }

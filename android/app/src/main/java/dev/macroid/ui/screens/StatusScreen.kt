@@ -15,6 +15,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +49,10 @@ fun StatusScreen(
     onSyncEnabledChange: (Boolean) -> Unit,
     onCopyRecent: (SyncedClipboardItem) -> Unit,
     onClearRecent: () -> Unit,
+    onSendFile: () -> Unit = {},
+    onAcceptFileDrop: () -> Unit = {},
+    onDeclineFileDrop: () -> Unit = {},
+    onCancelFileDrop: () -> Unit = {},
     onQuickAction: (String) -> Unit,
     onOpenUrl: (String) -> Unit
 ) {
@@ -77,6 +82,19 @@ fun StatusScreen(
             ) {
                 Text(stringResource(R.string.push_clipboard))
             }
+            OutlinedButton(
+                onClick = onSendFile,
+                enabled = state.isPaired && state.syncEnabled && !state.paused,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.send_file))
+            }
+            FileDropSection(
+                state = state,
+                onAccept = onAcceptFileDrop,
+                onDecline = onDeclineFileDrop,
+                onCancel = onCancelFileDrop
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -113,6 +131,54 @@ fun StatusScreen(
                 onClear = onClearRecent
             )
         }
+    }
+}
+
+@Composable
+private fun FileDropSection(
+    state: MacroidUiState,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+    onCancel: () -> Unit
+) {
+    state.pendingFileDrop?.let { pending ->
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.file_drop_incoming_title), style = MaterialTheme.typography.titleMedium)
+                Text(pending.filename, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.file_drop_incoming_body, pending.byteLength, pending.senderName),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onAccept) { Text(stringResource(R.string.file_drop_accept)) }
+                    OutlinedButton(onClick = onDecline) { Text(stringResource(R.string.file_drop_decline)) }
+                }
+            }
+        }
+    }
+    state.fileDropProgress?.let { progress ->
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (progress.direction == "in") {
+                        stringResource(R.string.file_drop_receiving, progress.filename)
+                    } else {
+                        stringResource(R.string.file_drop_sending, progress.filename)
+                    }
+                )
+                LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth())
+                Text("${progress.bytesTransferred} / ${progress.byteLength}")
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.file_drop_cancel)) }
+            }
+        }
+    }
+    state.lastReceivedFile?.let { name ->
+        Text(
+            stringResource(R.string.file_drop_saved, name),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

@@ -28,6 +28,7 @@ INVARIANT_INVALID = "invariant_invalid"
 ALLOWED_EXPECT = {VALID_EXPECT, SCHEMA_INVALID, INVARIANT_INVALID}
 
 CLIPBOARD_UPDATE = "clipboard.update"
+FILE_DROP_CHUNK = "file.drop.chunk"
 
 
 def _eprint(msg: str) -> None:
@@ -194,12 +195,54 @@ def extract_clipboard_payloads(schema_name: str, document: Any) -> list[dict[str
     return payloads
 
 
+def file_drop_chunk_invariants(payload: dict[str, Any]) -> list[str]:
+    import base64
+
+    errors: list[str] = []
+    data = payload.get("data")
+    if not isinstance(data, str):
+        return ["file.drop.chunk: 'data' must be a Base64 string for invariant checks"]
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except Exception:
+        return ["file.drop.chunk: 'data' is not valid Base64"]
+    expected_len = len(raw)
+    expected_hash = hashlib.sha256(raw).hexdigest()
+    actual_len = payload.get("byteLength")
+    actual_hash = payload.get("sha256")
+    if actual_len != expected_len:
+        errors.append(
+            f"byteLength {actual_len!r} != len(base64decode(data)) {expected_len}"
+        )
+    if actual_hash != expected_hash:
+        errors.append(
+            f"sha256 {actual_hash!r} != sha256(base64decode(data)) {expected_hash}"
+        )
+    return errors
+
+
+def extract_file_drop_chunk_payloads(schema_name: str, document: Any) -> list[dict[str, Any]]:
+    payloads: list[dict[str, Any]] = []
+    if not isinstance(document, dict):
+        return payloads
+    if schema_name in {FILE_DROP_CHUNK, "file.drop.chunk.json"}:
+        payloads.append(document)
+        return payloads
+    if schema_name in {"envelope", "envelope.json"}:
+        if document.get("type") == FILE_DROP_CHUNK and isinstance(document.get("payload"), dict):
+            payloads.append(document["payload"])
+    return payloads
+
+
 def validate_constants(constants: dict[str, Any]) -> list[str]:
     required = {
         "protocolVersion": 1,
         "defaultPort": 17490,
         "maxClipboardBytes": 1048576,
         "maxFrameBytes": 2621440,
+        "maxFileDropBytes": 268435456,
+        "fileDropChunkBytes": 262144,
+        "maxFileDropChunkBytes": 524288,
         "wsPath": "/v1/ws",
         "healthPath": "/v1/health",
         "pairPath": "/v1/pair",
@@ -290,6 +333,8 @@ def main() -> int:
         invariant_errors: list[str] = []
         for payload in extract_clipboard_payloads(schema_name, document):
             invariant_errors.extend(clipboard_invariants(payload))
+        for payload in extract_file_drop_chunk_payloads(schema_name, document):
+            invariant_errors.extend(file_drop_chunk_invariants(payload))
 
         # Nested envelope payloads should also match their type schema.
         nested_errors: list[str] = []

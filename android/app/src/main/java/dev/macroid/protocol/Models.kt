@@ -6,6 +6,9 @@ const val PROTOCOL_VERSION = 1
 const val DEFAULT_PORT = 17_490
 const val MAX_CLIPBOARD_BYTES = 1_048_576
 const val MAX_FRAME_BYTES = 2_621_440
+const val MAX_FILE_DROP_BYTES = 268_435_456
+const val FILE_DROP_CHUNK_BYTES = 262_144
+const val MAX_FILE_DROP_CHUNK_BYTES = 524_288
 const val WS_PATH = "/v1/ws"
 const val HEALTH_PATH = "/v1/health"
 const val PAIR_PATH = "/v1/pair"
@@ -23,6 +26,11 @@ object MessageTypes {
     const val ACTION_RESULT = "action.result"
     const val PING = "ping"
     const val PONG = "pong"
+    const val FILE_DROP_OFFER = "file.drop.offer"
+    const val FILE_DROP_ACCEPT = "file.drop.accept"
+    const val FILE_DROP_CHUNK = "file.drop.chunk"
+    const val FILE_DROP_COMPLETE = "file.drop.complete"
+    const val FILE_DROP_CANCEL = "file.drop.cancel"
 }
 
 object Capabilities {
@@ -30,6 +38,7 @@ object Capabilities {
     const val CLIPBOARD_REQUEST = "clipboard.request"
     const val CLIPBOARD_SENSITIVE = "clipboard.sensitive"
     const val NOTIFICATION_MIRROR = "notification.mirror"
+    const val FILE_DROP = "file.drop"
 }
 
 const val MAX_NOTIFICATION_TEXT_CHARS = 4096
@@ -57,7 +66,10 @@ data class DeviceHello(
     val limits: Limits? = Limits()
 ) {
     @Serializable
-    data class Limits(val maxClipboardBytes: Int = MAX_CLIPBOARD_BYTES)
+    data class Limits(
+        val maxClipboardBytes: Int = MAX_CLIPBOARD_BYTES,
+        val maxFileDropBytes: Int? = MAX_FILE_DROP_BYTES
+    )
 
     companion object {
         val V1_CAPABILITIES = listOf(
@@ -65,6 +77,7 @@ data class DeviceHello(
             Capabilities.CLIPBOARD_REQUEST,
             Capabilities.CLIPBOARD_SENSITIVE,
             Capabilities.CLIPBOARD_TEXT,
+            Capabilities.FILE_DROP,
             Capabilities.NOTIFICATION_MIRROR
         )
     }

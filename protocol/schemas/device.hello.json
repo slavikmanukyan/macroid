@@ -45,6 +45,11 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1048576
+        },
+        "maxFileDropBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 268435456
         }
       }
     }

@@ -8,7 +8,7 @@
 [![macOS](https://img.shields.io/badge/macOS-14%2B-black.svg)](macos/)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84.svg)](android/)
 
-Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. The wire protocol is intentionally small, versioned, and extensible so file drop, notification mirroring, and quick actions can land as new message types — not as a rewrite.
+Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. File drop sends a user-confirmed file over the same WebSocket. The wire protocol is intentionally small, versioned, and extensible so notification mirroring and quick actions can land as new message types — not as a rewrite.
 
 Traffic stays on [Tailscale](https://tailscale.com/) WireGuard. There is **no Macroid cloud**, no account, and no clipboard content leaving your tailnet.
 
@@ -63,12 +63,13 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 | Now | Next |
 | --- | --- |
 | Bidirectional UTF-8 clipboard sync | Image / rich clipboard |
-| Optional Shizuku background Android → Mac sync | File drop / AirDrop-style send |
+| Optional Shizuku background Android → Mac sync | Multi-peer (more than one phone) |
 | Device pairing (6-digit code + QR) | |
-| Capability negotiation (`device.hello`) | Multi-peer (more than one phone) |
-| SHA-256 loop prevention | |
+| File drop / AirDrop-style send | |
 | Notification mirroring (Android → Mac, redacted by default) | |
 | Allowlisted quick actions | |
+| Capability negotiation (`device.hello`) | |
+| SHA-256 loop prevention | |
 | Heartbeats, health, Tailscale bind policy | |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.

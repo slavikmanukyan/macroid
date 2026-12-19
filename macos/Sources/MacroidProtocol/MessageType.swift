@@ -13,6 +13,11 @@ public enum MessageType: Hashable, Sendable, Codable {
     case actionResult
     case ping
     case pong
+    case fileDropOffer
+    case fileDropAccept
+    case fileDropChunk
+    case fileDropComplete
+    case fileDropCancel
     case custom(String)
 
     public var rawValue: String {
@@ -28,6 +33,11 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .actionResult: return "action.result"
         case .ping: return "ping"
         case .pong: return "pong"
+        case .fileDropOffer: return "file.drop.offer"
+        case .fileDropAccept: return "file.drop.accept"
+        case .fileDropChunk: return "file.drop.chunk"
+        case .fileDropComplete: return "file.drop.complete"
+        case .fileDropCancel: return "file.drop.cancel"
         case .custom(let value): return value
         }
     }
@@ -45,6 +55,11 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "action.result": self = .actionResult
         case "ping": self = .ping
         case "pong": self = .pong
+        case "file.drop.offer": self = .fileDropOffer
+        case "file.drop.accept": self = .fileDropAccept
+        case "file.drop.chunk": self = .fileDropChunk
+        case "file.drop.complete": self = .fileDropComplete
+        case "file.drop.cancel": self = .fileDropCancel
         default: self = .custom(rawValue)
         }
     }

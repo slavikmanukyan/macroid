@@ -195,7 +195,7 @@ Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, 
 
 ## Capability negotiation
 
-First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Unknown future types (`file.drop.offer`) are ignored by peers that do not implement them.
+First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Unknown future types are ignored by peers that do not implement them.
 
 ## Notification mirroring (Android → Mac)
 

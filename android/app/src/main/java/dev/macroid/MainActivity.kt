@@ -26,6 +26,14 @@ open class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { /* The foreground service still starts; the notification may be hidden. */ }
 
+    private val openDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            MacroidRuntime.sendFile(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MacroidRuntime.ensureInitialized(this)
@@ -34,6 +42,7 @@ open class MainActivity : ComponentActivity() {
         MacroidRuntime.startSyncService()
         MacroidRuntime.refreshShizuku()
         MacroidRuntime.refreshNotificationAccess()
+        MacroidRuntime.filePickLauncher = { openDocument.launch(arrayOf("*/*")) }
         enableEdgeToEdge()
         setContent {
             MacroidTheme {
