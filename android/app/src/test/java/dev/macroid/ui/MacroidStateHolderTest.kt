@@ -131,4 +131,25 @@ class MacroidStateHolderTest {
         holder.setPairingError(PairingError.UNREACHABLE)
         assertEquals(PairingError.UNREACHABLE, holder.state.value.pairingError)
     }
+
+    @Test
+    fun applyQrFillsHostPortAndCodeFromPastedPayload() {
+        val holder = MacroidStateHolder()
+        holder.updatePairing { it.copy(qrPayload = "macroid://pair?host=my-mac.tailnet.ts.net") }
+        holder.applyQr(
+            PairingFormState(
+                host = "my-mac.tailnet.ts.net",
+                port = "17490",
+                pairingCode = "482917",
+                qrPayload = "macroid://pair?host=my-mac.tailnet.ts.net&port=17490&code=482917",
+                useTls = false
+            )
+        )
+        val pairing = holder.state.value.pairing
+        assertEquals("my-mac.tailnet.ts.net", pairing.host)
+        assertEquals("17490", pairing.port)
+        assertEquals("482917", pairing.pairingCode)
+        assertNull(holder.state.value.pairingError)
+        assertNull(PairingValidator.validate(pairing))
+    }
 }

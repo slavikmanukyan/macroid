@@ -1,15 +1,40 @@
-import AppKit
 import SwiftUI
 
 struct PairingView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Pair a Device")
+            if let deviceName = model.justPairedDeviceName {
+                successBody(deviceName)
+            } else {
+                pairingChrome
+            }
+        }
+        .padding(24)
+        .frame(width: 420)
+        .task {
+            await model.start()
+            if model.pairingSession == nil, model.justPairedDeviceName == nil {
+                await model.beginPairing()
+            }
+        }
+        .task(id: model.justPairedDeviceName) {
+            guard model.justPairedDeviceName != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, model.justPairedDeviceName != nil else { return }
+            model.acknowledgePairingSuccess()
+            closePairingWindow()
+        }
+    }
+
+    private var pairingChrome: some View {
+        VStack(spacing: 16) {
+            Text("Pair a Phone")
                 .font(.title2.weight(.semibold))
 
-            Text("Scan the QR code with Macroid on Android, or type the MagicDNS name and 6-digit code.")
+            Text("Scan this QR code with Macroid on Android, or paste the pairing link on the phone.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -34,43 +59,41 @@ struct PairingView: View {
                     .padding(.vertical, 40)
             }
 
-            magicDNSHint
-
-            HStack {
-                Button("Regenerate Code") {
-                    Task { await model.regeneratePairingCode() }
-                }
-                .disabled(model.isBusy)
-                .keyboardShortcut("r", modifiers: [.command])
-
-                Spacer()
-
-                Button("Done") {
-                    model.cancelPairing()
-                    NSApp.keyWindow?.close()
-                }
-                .keyboardShortcut(.cancelAction)
-            }
+            pairingActions
         }
-        .padding(24)
-        .frame(width: 420)
-        .task {
-            await model.start()
-            if model.pairingSession == nil {
-                await model.beginPairing()
-            }
+    }
+
+    private func successBody(_ deviceName: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 48))
+                .foregroundStyle(.green)
+                .accessibilityHidden(true)
+            Text("Paired with \(deviceName)")
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+            Text("This window will close automatically.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
+        .padding(.vertical, 48)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Paired with \(deviceName)")
     }
 
     @ViewBuilder
     private func pairingBody(_ session: PairingSession) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = session.remainingSeconds(at: context.date)
-            let expired = session.isExpired(at: context.date)
+            let expired = model.pairingSessionExpired || session.isExpired(at: context.date)
 
             VStack(spacing: 12) {
+                QRCodeView(payload: session.uri, dimension: 240)
+                    .opacity(expired ? 0.35 : 1)
+
                 Text(session.code)
-                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                    .font(.system(size: 36, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .textSelection(.enabled)
                     .accessibilityLabel("Pairing code \(session.code)")
@@ -84,33 +107,62 @@ struct PairingView: View {
                 .foregroundStyle(expired ? Color.red : Color.secondary)
                 .accessibilityLabel(expired ? "Pairing code expired" : "Pairing code expires in \(remaining) seconds")
 
-                QRCodeView(payload: session.uri)
-                    .opacity(expired ? 0.35 : 1)
-
-                VStack(spacing: 4) {
-                    labeledValue("Host", session.host)
-                    labeledValue("Port", String(session.port))
-                    labeledValue("Device", session.deviceName)
+                DisclosureGroup("Manual details") {
+                    VStack(spacing: 4) {
+                        labeledValue("Host", session.host)
+                        labeledValue("Port", String(session.port))
+                        labeledValue("Device", session.deviceName)
+                    }
+                    .font(.caption)
+                    .padding(.top, 4)
                 }
-                .font(.caption)
+
+                if !session.hostIsMagicDNS {
+                    magicDNSWarning(session)
+                }
             }
         }
     }
 
-    private var magicDNSHint: some View {
+    private var pairingActions: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let expired = model.pairingSession != nil
+                && (model.pairingSessionExpired || model.pairingSession?.isExpired(at: context.date) == true)
+            HStack {
+                if expired {
+                    Button("Regenerate Code") {
+                        Task { await model.regeneratePairingCode() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isBusy)
+                    .keyboardShortcut("r", modifiers: [.command])
+                } else {
+                    Button("Regenerate Code") {
+                        Task { await model.regeneratePairingCode() }
+                    }
+                    .disabled(model.isBusy)
+                    .keyboardShortcut("r", modifiers: [.command])
+                }
+
+                Spacer()
+
+                Button("Done") {
+                    model.cancelPairing()
+                    closePairingWindow()
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+
+    private func magicDNSWarning(_ session: PairingSession) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Use MagicDNS", systemImage: "network")
                 .font(.subheadline.weight(.medium))
-            Text("Android cleartext pairing requires a MagicDNS name ending in .ts.net, for example my-mac.tailnet.ts.net. Keep Tailscale connected on both devices.")
+            Text("This Mac is advertising \(session.host). Enable MagicDNS so the phone can dial a *.ts.net name.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
-            if let session = model.pairingSession, !session.hostIsMagicDNS {
-                Text("This Mac is advertising \(session.host). Enable MagicDNS so the phone can dial a *.ts.net name.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,5 +177,9 @@ struct PairingView: View {
             Text(value)
                 .textSelection(.enabled)
         }
+    }
+
+    private func closePairingWindow() {
+        dismissWindow(id: AppWindowID.pairing)
     }
 }

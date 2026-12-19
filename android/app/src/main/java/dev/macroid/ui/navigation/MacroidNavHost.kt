@@ -22,7 +22,11 @@ object Routes {
 }
 
 @Composable
-fun MacroidNavHost() {
+fun MacroidNavHost(
+    showNotificationRationale: Boolean = false,
+    onAllowNotifications: () -> Unit = {},
+    onDismissNotificationRationale: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val holder = remember { MacroidRuntime.stateHolder }
     val state by MacroidRuntime.uiState.collectAsState()
@@ -32,6 +36,9 @@ fun MacroidNavHost() {
         composable(Routes.STATUS) {
             StatusScreen(
                 state = state,
+                showNotificationRationale = showNotificationRationale,
+                onAllowNotifications = onAllowNotifications,
+                onDismissNotificationRationale = onDismissNotificationRationale,
                 onPair = { navController.navigate(Routes.PAIRING) },
                 onSettings = { navController.navigate(Routes.SETTINGS) },
                 onRetryConnection = { MacroidRuntime.retryConnection() },
@@ -63,8 +70,7 @@ fun MacroidNavHost() {
                 onCodeChange = { code -> holder.updatePairing { it.copy(pairingCode = code.filter(Char::isDigit).take(6)) } },
                 onTlsChange = { tls -> holder.updatePairing { it.copy(useTls = tls) } },
                 onQrPayloadChange = { payload -> holder.updatePairing { it.copy(qrPayload = payload) } },
-                onApplyQr = { MacroidRuntime.applyQrPayload(state.pairing.qrPayload) },
-                onScanQr = { MacroidRuntime.applyQrPayload(state.pairing.qrPayload) },
+                onFillFromPaste = { MacroidRuntime.applyQrPayload(state.pairing.qrPayload) },
                 onSubmit = {
                     scope.launch {
                         MacroidRuntime.pairFromForm()

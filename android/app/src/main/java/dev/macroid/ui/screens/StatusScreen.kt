@@ -74,6 +74,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun StatusScreen(
     state: MacroidUiState,
+    showNotificationRationale: Boolean = false,
+    onAllowNotifications: () -> Unit = {},
+    onDismissNotificationRationale: () -> Unit = {},
     onPair: () -> Unit,
     onSettings: () -> Unit,
     onPushClipboard: () -> Unit,
@@ -127,6 +130,12 @@ fun StatusScreen(
         ) {
             if (!state.isPaired) {
                 PairHeroCard(onPair = onPair)
+            }
+            if (showNotificationRationale) {
+                NotificationPermissionBanner(
+                    onAllow = onAllowNotifications,
+                    onDismiss = onDismissNotificationRationale
+                )
             }
             ConnectionCard(
                 state = state,
@@ -223,6 +232,37 @@ private fun PrimaryActionRow(
             modifier = Modifier.weight(1f)
         ) {
             Text(stringResource(R.string.send_file))
+        }
+    }
+}
+
+@Composable
+private fun NotificationPermissionBanner(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(MacroidSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+        ) {
+            Text(
+                stringResource(R.string.notification_permission_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                stringResource(R.string.notification_permission_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
+                Button(onClick = onAllow) {
+                    Text(stringResource(R.string.notification_permission_allow))
+                }
+                OutlinedButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.notification_permission_later))
+                }
+            }
         }
     }
 }

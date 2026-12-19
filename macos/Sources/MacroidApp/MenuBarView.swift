@@ -11,6 +11,9 @@ struct MenuBarView: View {
             VStack(alignment: .leading, spacing: 10) {
                 headerBar
                 statusHeaderCard
+                if model.pairedPeers.isEmpty {
+                    onboardingCard
+                }
                 TransferSection()
                 controlsCard
                 quickActionsSummary
@@ -39,6 +42,42 @@ struct MenuBarView: View {
             .help("Settings")
             .accessibilityLabel("Settings")
             .keyboardShortcut(",", modifiers: .command)
+        }
+    }
+
+    private var onboardingCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Connect your Android phone")
+                .font(.subheadline.weight(.semibold))
+            VStack(alignment: .leading, spacing: 6) {
+                onboardingStep(1, "Install Tailscale on this Mac and your phone.")
+                onboardingStep(2, "Open Macroid on your phone.")
+                onboardingStep(3, "Scan the QR code or paste the pairing link.")
+            }
+            Button {
+                beginPairing()
+            } label: {
+                Label("Pair a Phone…", systemImage: "qrcode")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint("Opens the pairing window with a QR code")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func onboardingStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("\(number).")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 16, alignment: .trailing)
+            Text(text)
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -87,16 +126,8 @@ struct MenuBarView: View {
             .toggleStyle(.switch)
             .accessibilityHint("Turns automatic clipboard sync on or off")
 
-            primaryActions
-
-            if MenuBarPresentation.pairingIsPrimaryAction(hasPairedPeer: model.activePeer != nil) {
-                Button {
-                    beginPairing()
-                } label: {
-                    Label("Pair New Device…", systemImage: "qrcode")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
+            if !model.pairedPeers.isEmpty {
+                primaryActions
             }
         }
         .padding(10)

@@ -22,7 +22,7 @@ class RuntimeCopyTest {
             "Incoming file notes.txt needs confirmation.",
             RuntimeCopy.incomingFileNeedsConfirmation(strings, "notes.txt")
         )
-        assertEquals("Saved photo.png to Downloads", RuntimeCopy.savedToDownloads(strings, "photo.png"))
+        assertEquals("Saved photo.png", RuntimeCopy.savedToDownloads(strings, "photo.png"))
     }
 
     @Test
