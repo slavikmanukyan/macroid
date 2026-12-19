@@ -122,6 +122,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.pairingSession)
         await model.expirePairingSession()
         XCTAssertNotNil(model.pairingSession)
+        XCTAssertTrue(model.pairingSessionExpired)
         XCTAssertEqual(model.lastActionMessage, "Pairing code expired. Generate a new one.")
     }
 
@@ -148,13 +149,14 @@ final class AppModelTests: XCTestCase {
         await model.beginPairing()
         await model.expirePairingSession()
         XCTAssertNotNil(model.pairingSession)
-        XCTAssertTrue(model.pairingSession?.isExpired() == true)
+        XCTAssertTrue(model.pairingSessionExpired)
 
         await model.handleSessionEvent(
             .reconnected(deviceId: LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!)
         )
         XCTAssertNil(model.justPairedDeviceName)
         XCTAssertNotNil(model.pairingSession)
+        XCTAssertTrue(model.pairingSessionExpired)
     }
 
     func testUnpairClearsJustPairedDeviceName() async {

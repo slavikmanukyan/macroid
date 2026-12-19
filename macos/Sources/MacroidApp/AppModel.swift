@@ -17,6 +17,9 @@ final class AppModel {
     private(set) var tailscaleSelf: TailscaleSelf?
     private(set) var discoveredPeers: [TailscalePeer] = []
     private(set) var pairingSession: PairingSession?
+    /// True after the current pairing code has been invalidated, even if the
+    /// session is kept on screen so the QR can dim and Regenerate stays available.
+    private(set) var pairingSessionExpired = false
     /// Device name shown in the pairing window after a successful pair.
     private(set) var justPairedDeviceName: String?
     private(set) var lastError: String?
@@ -365,7 +368,7 @@ final class AppModel {
         justPairedDeviceName = nil
         await refreshTailscale()
         guard let host = pairingHost else {
-            pairingSession = nil
+            clearPairingSession()
             lastError = lastError ?? "Tailscale status unavailable"
             return
         }
@@ -386,6 +389,7 @@ final class AppModel {
                     deviceName: deviceName
                 )
             }
+            pairingSessionExpired = false
             lastError = nil
             schedulePairingExpiry()
         } catch {
@@ -400,7 +404,7 @@ final class AppModel {
     func cancelPairing() {
         pairingExpiryTask?.cancel()
         pairingExpiryTask = nil
-        pairingSession = nil
+        clearPairingSession()
         justPairedDeviceName = nil
         Task { await pairing?.invalidateActivePairing() }
     }
@@ -435,7 +439,7 @@ final class AppModel {
         metadataStore.save(peers)
         reloadPairedPeers()
         peerSessionActive = true
-        pairingSession = nil
+        clearPairingSession()
         recordPairingSuccess(deviceName: deviceName)
         recomputeStatus()
     }
@@ -750,7 +754,7 @@ final class AppModel {
         peerSessionActive = true
         let celebratingPairing = hasActiveUnexpiredPairingSession
         if celebratingPairing {
-            pairingSession = nil
+            clearPairingSession()
         }
         notePeerCapabilities(hello.capabilities)
         if let index = pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) {
@@ -1078,7 +1082,7 @@ final class AppModel {
             peerSessionActive = true
             let celebratingPairing = hasActiveUnexpiredPairingSession
             if celebratingPairing {
-                pairingSession = nil
+                clearPairingSession()
             }
             await reloadPairedPeersFromHost()
             if celebratingPairing {
@@ -1118,6 +1122,7 @@ final class AppModel {
     func expirePairingSession() async {
         // Keep the expired session so the pairing window can dim the QR and
         // promote Regenerate Code instead of dropping back to a blank state.
+        pairingSessionExpired = pairingSession != nil
         lastActionMessage = "Pairing code expired. Generate a new one."
         await pairing?.invalidateActivePairing()
     }
@@ -1132,7 +1137,14 @@ final class AppModel {
     /// True only while a pairing code is still valid. An expired session stays
     /// on screen for regenerate, but must not count as a successful pair.
     private var hasActiveUnexpiredPairingSession: Bool {
-        pairingSession.map { !$0.isExpired(at: Date()) } ?? false
+        pairingSession != nil
+            && !pairingSessionExpired
+            && !(pairingSession?.isExpired(at: Date()) ?? true)
+    }
+
+    private func clearPairingSession() {
+        pairingSession = nil
+        pairingSessionExpired = false
     }
 
     private func recordPairingSuccess(deviceName: String) {

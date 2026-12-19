@@ -86,7 +86,7 @@ struct PairingView: View {
     private func pairingBody(_ session: PairingSession) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = session.remainingSeconds(at: context.date)
-            let expired = session.isExpired(at: context.date)
+            let expired = model.pairingSessionExpired || session.isExpired(at: context.date)
 
             VStack(spacing: 12) {
                 QRCodeView(payload: session.uri, dimension: 240)
@@ -126,7 +126,8 @@ struct PairingView: View {
 
     private var pairingActions: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let expired = model.pairingSession?.isExpired(at: context.date) == true
+            let expired = model.pairingSession != nil
+                && (model.pairingSessionExpired || model.pairingSession?.isExpired(at: context.date) == true)
             HStack {
                 if expired {
                     Button("Regenerate Code") {
