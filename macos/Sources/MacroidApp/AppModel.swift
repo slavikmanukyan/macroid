@@ -17,6 +17,8 @@ final class AppModel {
     private(set) var tailscaleSelf: TailscaleSelf?
     private(set) var discoveredPeers: [TailscalePeer] = []
     private(set) var pairingSession: PairingSession?
+    /// Device name shown in the pairing window after a successful pair.
+    private(set) var justPairedDeviceName: String?
     private(set) var lastError: String?
     private(set) var lastActionMessage: String?
     private(set) var isBusy = false
@@ -184,9 +186,7 @@ final class AppModel {
         startPeriodicRefresh()
         applyLaunchAtLoginPreference()
         await reloadPairedPeersFromHost()
-        if showMirroredNotifications {
-            await notificationPresenter.requestAuthorization()
-        }
+        await requestNotificationAuthorizationIfNeeded()
     }
 
     func refreshTailscale() async {
@@ -253,7 +253,7 @@ final class AppModel {
         notificationMirror.showBannersEnabled = enabled
         persistSettings()
         if enabled {
-            Task { await notificationPresenter.requestAuthorization() }
+            Task { await requestNotificationAuthorizationIfNeeded() }
         }
     }
 
@@ -362,6 +362,7 @@ final class AppModel {
     func beginPairing() async {
         isBusy = true
         defer { isBusy = false }
+        justPairedDeviceName = nil
         await refreshTailscale()
         guard let host = pairingHost else {
             pairingSession = nil
@@ -400,7 +401,12 @@ final class AppModel {
         pairingExpiryTask?.cancel()
         pairingExpiryTask = nil
         pairingSession = nil
+        justPairedDeviceName = nil
         Task { await pairing?.invalidateActivePairing() }
+    }
+
+    func acknowledgePairingSuccess() {
+        justPairedDeviceName = nil
     }
 
     /// Records a completed pairing. Transport calls this after `POST /v1/pair`.
@@ -430,6 +436,7 @@ final class AppModel {
         reloadPairedPeers()
         peerSessionActive = true
         pairingSession = nil
+        recordPairingSuccess(deviceName: deviceName)
         recomputeStatus()
     }
 
@@ -740,6 +747,7 @@ final class AppModel {
             return
         }
         peerSessionActive = true
+        let celebratingPairing = pairingSession != nil
         pairingSession = nil
         notePeerCapabilities(hello.capabilities)
         if let index = pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) {
@@ -763,6 +771,9 @@ final class AppModel {
                 metadataStore.save(peers)
                 pairedPeers = peers
             }
+        }
+        if celebratingPairing {
+            recordPairingSuccess(deviceName: hello.deviceName)
         }
         recomputeStatus()
     }
@@ -1062,8 +1073,12 @@ final class AppModel {
         switch event {
         case .connected, .reconnected:
             peerSessionActive = true
+            let celebratingPairing = pairingSession != nil
             pairingSession = nil
             await reloadPairedPeersFromHost()
+            if celebratingPairing {
+                recordPairingSuccess(deviceName: pairedPeers.first?.deviceName ?? "Android phone")
+            }
             await resumeOutboundFileDropIfNeeded()
         case .disconnected:
             peerSessionActive = false
@@ -1095,10 +1110,23 @@ final class AppModel {
         }
     }
 
-    private func expirePairingSession() async {
-        pairingSession = nil
+    func expirePairingSession() async {
+        // Keep the expired session so the pairing window can dim the QR and
+        // promote Regenerate Code instead of dropping back to a blank state.
         lastActionMessage = "Pairing code expired. Generate a new one."
         await pairing?.invalidateActivePairing()
+    }
+
+    /// Notification permission is requested only after a phone is paired, or
+    /// when mirroring is turned on while already paired. First launch stays quiet.
+    func requestNotificationAuthorizationIfNeeded() async {
+        guard showMirroredNotifications, !pairedPeers.isEmpty else { return }
+        await notificationPresenter.requestAuthorization()
+    }
+
+    private func recordPairingSuccess(deviceName: String) {
+        justPairedDeviceName = deviceName
+        Task { await requestNotificationAuthorizationIfNeeded() }
     }
 
     private func reloadPairedPeers() {

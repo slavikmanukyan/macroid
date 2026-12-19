@@ -43,6 +43,9 @@ import dev.macroid.ui.SyncedClipboardItem
 @Composable
 fun StatusScreen(
     state: MacroidUiState,
+    showNotificationRationale: Boolean = false,
+    onAllowNotifications: () -> Unit = {},
+    onDismissNotificationRationale: () -> Unit = {},
     onPair: () -> Unit,
     onSettings: () -> Unit,
     onPushClipboard: () -> Unit,
@@ -76,6 +79,12 @@ fun StatusScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ConnectionCard(state)
+            if (showNotificationRationale) {
+                NotificationPermissionBanner(
+                    onAllow = onAllowNotifications,
+                    onDismiss = onDismissNotificationRationale
+                )
+            }
             Button(
                 onClick = onPushClipboard,
                 enabled = state.isPaired && state.syncEnabled && !state.paused,
@@ -190,6 +199,34 @@ private fun FileDropSection(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun NotificationPermissionBanner(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(R.string.notification_permission_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                stringResource(R.string.notification_permission_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onAllow) {
+                    Text(stringResource(R.string.notification_permission_allow))
+                }
+                OutlinedButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.notification_permission_later))
+                }
+            }
+        }
     }
 }
 

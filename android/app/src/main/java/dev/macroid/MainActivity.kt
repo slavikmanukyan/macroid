@@ -10,9 +10,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import dev.macroid.service.FocusedClipboardCapture
 import dev.macroid.service.MacroidRuntime
+import dev.macroid.ui.NotificationPermissionPolicy
 import dev.macroid.ui.navigation.MacroidNavHost
 import dev.macroid.ui.theme.MacroidTheme
 
@@ -22,6 +26,8 @@ import dev.macroid.ui.theme.MacroidTheme
  * second APP_FOCUS push when the SHA-256 matches the last observed hash.
  */
 open class MainActivity : ComponentActivity() {
+    private var showNotificationRationale by mutableStateOf(false)
+
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* The foreground service still starts; the notification may be hidden. */ }
@@ -37,7 +43,7 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MacroidRuntime.ensureInitialized(this)
-        maybeRequestNotificationPermission()
+        refreshNotificationRationale()
         handlePairingIntent(intent)
         MacroidRuntime.startSyncService()
         MacroidRuntime.refreshShizuku()
@@ -46,7 +52,11 @@ open class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MacroidTheme {
-                MacroidNavHost()
+                MacroidNavHost(
+                    showNotificationRationale = showNotificationRationale,
+                    onAllowNotifications = { requestNotificationPermissionAfterRationale() },
+                    onDismissNotificationRationale = { dismissNotificationRationale() }
+                )
             }
         }
     }
@@ -63,6 +73,7 @@ open class MainActivity : ComponentActivity() {
         }
         MacroidRuntime.refreshShizuku()
         MacroidRuntime.refreshNotificationAccess()
+        refreshNotificationRationale()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -90,12 +101,48 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun maybeRequestNotificationPermission() {
+    private fun refreshNotificationRationale() {
+        val granted = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            true
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        showNotificationRationale = NotificationPermissionPolicy.shouldShowRationale(
+            sdkInt = Build.VERSION.SDK_INT,
+            permissionGranted = granted,
+            rationaleHandled = notificationRationaleHandled()
+        )
+    }
+
+    private fun requestNotificationPermissionAfterRationale() {
+        markNotificationRationaleHandled()
+        showNotificationRationale = false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         if (!granted) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    private fun dismissNotificationRationale() {
+        markNotificationRationaleHandled()
+        showNotificationRationale = false
+    }
+
+    private fun notificationRationaleHandled(): Boolean =
+        getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_NOTIFICATION_RATIONALE, false)
+
+    private fun markNotificationRationaleHandled() {
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_NOTIFICATION_RATIONALE, true)
+            .apply()
+    }
+
+    companion object {
+        private const val PREFS = "macroid.ui"
+        private const val KEY_NOTIFICATION_RATIONALE = "notification_rationale_handled"
     }
 }

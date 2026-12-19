@@ -10,7 +10,11 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             StatusBadge(status: model.status)
-            peerRow
+            if model.pairedPeers.isEmpty {
+                onboardingCard
+            } else {
+                peerRow
+            }
             syncToggle
             mediaProgressRow
             actionRow
@@ -44,6 +48,44 @@ struct MenuBarView: View {
             .buttonStyle(.borderless)
             .help("Settings")
             .accessibilityLabel("Settings")
+        }
+    }
+
+    private var onboardingCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Connect your Android phone")
+                .font(.subheadline.weight(.semibold))
+            VStack(alignment: .leading, spacing: 6) {
+                onboardingStep(1, "Install Tailscale on this Mac and your phone.")
+                onboardingStep(2, "Open Macroid on your phone.")
+                onboardingStep(3, "Scan the QR code or paste the pairing link.")
+            }
+            Button {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: AppWindowID.pairing)
+                Task { await model.beginPairing() }
+            } label: {
+                Label("Pair a Phone…", systemImage: "qrcode")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint("Opens the pairing window with a QR code")
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func onboardingStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("\(number).")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 16, alignment: .trailing)
+            Text(text)
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -96,31 +138,33 @@ struct MenuBarView: View {
 
     private var actionRow: some View {
         VStack(spacing: 8) {
-            Button {
-                Task { await model.pushClipboardNow() }
-            } label: {
-                Label("Push Clipboard Now", systemImage: "arrow.up.doc")
-                    .frame(maxWidth: .infinity)
-            }
-            .keyboardShortcut("p", modifiers: [.command])
-            .disabled(model.status == .tailscaleOffline)
+            if !model.pairedPeers.isEmpty {
+                Button {
+                    Task { await model.pushClipboardNow() }
+                } label: {
+                    Label("Push Clipboard Now", systemImage: "arrow.up.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .keyboardShortcut("p", modifiers: [.command])
+                .disabled(model.status == .tailscaleOffline)
 
-            Button {
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: AppWindowID.pairing)
-                Task { await model.beginPairing() }
-            } label: {
-                Label("Pair New Device…", systemImage: "qrcode")
-                    .frame(maxWidth: .infinity)
-            }
+                Button {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: AppWindowID.pairing)
+                    Task { await model.beginPairing() }
+                } label: {
+                    Label("Pair New Device…", systemImage: "qrcode")
+                        .frame(maxWidth: .infinity)
+                }
 
-            Button {
-                model.chooseAndSendFile()
-            } label: {
-                Label("Send File…", systemImage: "arrow.up.doc.fill")
-                    .frame(maxWidth: .infinity)
+                Button {
+                    model.chooseAndSendFile()
+                } label: {
+                    Label("Send File…", systemImage: "arrow.up.doc.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
             }
-            .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
         }
         .buttonStyle(.bordered)
     }
