@@ -19,6 +19,11 @@ class ShareClipboardActivity : Activity() {
         MacroidRuntime.ensureInitialized(this)
         val stream = streamUri()
         if (stream != null) {
+            if (!dev.macroid.filedrop.SharedUriPolicy.isAllowed(stream.scheme, stream.path)) {
+                Toast.makeText(this, getString(R.string.share_empty), Toast.LENGTH_SHORT).show()
+                finish()
+                return
+            }
             MacroidRuntime.sendSharedFile(stream)
             Toast.makeText(this, getString(R.string.share_file_sent), Toast.LENGTH_SHORT).show()
             finish()

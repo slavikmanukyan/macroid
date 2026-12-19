@@ -40,6 +40,7 @@ public final class FileDropEngine: @unchecked Sendable {
     public init(storage: FileDropStorage = DirectoryFileDropStorage.systemDefault(), fileManager: FileManager = .default) {
         self.storage = storage
         self.fileManager = fileManager
+        cleanupStaleTemps()
     }
 
     public var pendingIncoming: PendingFileDrop? {
@@ -225,9 +226,14 @@ public final class FileDropEngine: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard let pending = pendingOffer else { throw FileDropError.unknownTransfer }
         pendingOffer = nil
+        // Reject planted links before stale-temp cleanup can unlink them and
+        // before any write that would follow the link.
+        try rejectSymlinkTemp(for: pending.offer.transferId)
         try prepareDirectories()
         let partURL = try partFileURL(for: pending.offer.transferId)
         let metaURL = try metaFileURL(for: pending.offer.transferId)
+        try assertSafeFile(partURL, in: storage.temporaryDirectory)
+        try assertSafeFile(metaURL, in: storage.temporaryDirectory)
         var resume = 0
         if fileManager.fileExists(atPath: partURL.path),
            let meta = loadMeta(metaURL),
@@ -242,8 +248,10 @@ public final class FileDropEngine: @unchecked Sendable {
         } else {
             try? fileManager.removeItem(at: partURL)
         }
+        try assertSafeFile(partURL, in: storage.temporaryDirectory)
+        try assertSafeFile(metaURL, in: storage.temporaryDirectory)
         if !fileManager.fileExists(atPath: partURL.path) {
-            fileManager.createFile(atPath: partURL.path, contents: Data())
+            try Data().write(to: partURL, options: .withoutOverwriting)
         }
         try saveMeta(
             TransferMeta(
@@ -273,8 +281,12 @@ public final class FileDropEngine: @unchecked Sendable {
         guard var current = inbound, current.offer.transferId == chunk.transferId else {
             throw FileDropError.unknownTransfer
         }
-        try assertContained(current.partURL, in: storage.temporaryDirectory)
+        try assertSafeFile(current.partURL, in: storage.temporaryDirectory)
         let bytes = try chunk.decodedBytes()
+        guard bytes.count <= MacroidConstants.maxFileDropChunkBytes,
+              bytes.count <= current.offer.chunkSize else {
+            throw FileDropError.invalidChunk
+        }
         guard chunk.offset == current.bytesReceived else {
             throw FileDropError.unexpectedOffset
         }
@@ -282,8 +294,9 @@ public final class FileDropEngine: @unchecked Sendable {
             throw FileDropError.tooLarge
         }
         if !fileManager.fileExists(atPath: current.partURL.path) {
-            fileManager.createFile(atPath: current.partURL.path, contents: Data())
+            try Data().write(to: current.partURL, options: .withoutOverwriting)
         }
+        try rejectSymlink(current.partURL)
         let handle = try FileHandle(forWritingTo: current.partURL)
         defer { try? handle.close() }
         try handle.seek(toOffset: UInt64(current.bytesReceived))
@@ -341,8 +354,8 @@ public final class FileDropEngine: @unchecked Sendable {
                   current.bytesReceived == current.offer.byteLength else {
                 throw FileDropError.hashMismatch
             }
-            try assertContained(current.partURL, in: storage.temporaryDirectory)
-            try assertContained(current.metaURL, in: storage.temporaryDirectory)
+            try assertSafeFile(current.partURL, in: storage.temporaryDirectory)
+            try assertSafeFile(current.metaURL, in: storage.temporaryDirectory)
             return InboundCompletionWork(
                 transferId: current.offer.transferId,
                 partURL: current.partURL,
@@ -361,7 +374,7 @@ public final class FileDropEngine: @unchecked Sendable {
     /// Full-file SHA-256 of the temp file. Safe to call off the engine lock and off `@MainActor`.
     func verifyInboundCompletion(_ work: InboundCompletionWork) throws {
         try throwIfCompletionAborted(work)
-        try assertContained(work.partURL, in: storage.temporaryDirectory)
+        try assertSafeFile(work.partURL, in: storage.temporaryDirectory)
         let digest = try FileDropDigest.sha256(ofFile: work.partURL)
         guard digest.byteLength == work.expectedByteLength, digest.hash == work.expectedSHA256 else {
             throw FileDropError.hashMismatch
@@ -382,11 +395,12 @@ public final class FileDropEngine: @unchecked Sendable {
         }
         do {
             try prepareDirectories()
-            try assertContained(current.transfer.partURL, in: storage.temporaryDirectory)
+            try assertSafeFile(current.transfer.partURL, in: storage.temporaryDirectory)
             let existing = Set((try? fileManager.contentsOfDirectory(atPath: storage.downloadsDirectory.path)) ?? [])
             let finalName = FileNameSanitizer.collisionSafeName(current.transfer.sanitizedFilename, existing: existing)
             let destination = storage.downloadsDirectory.appendingPathComponent(finalName)
             try assertContained(destination, in: storage.downloadsDirectory)
+            try rejectSymlink(destination)
             if fileManager.fileExists(atPath: destination.path) {
                 throw FileDropError.ioFailure
             }
@@ -466,17 +480,49 @@ public final class FileDropEngine: @unchecked Sendable {
     private func prepareDirectories() throws {
         try fileManager.createDirectory(at: storage.temporaryDirectory, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: storage.downloadsDirectory, withIntermediateDirectories: true)
+        cleanupStaleTemps()
+    }
+
+    /// Drops abandoned `.part` / `.json` files so a cancelled transfer cannot fill the disk.
+    func cleanupStaleTemps(maxAge: TimeInterval = MacroidConstants.staleFileDropTempAgeSeconds) {
+        guard let items = try? fileManager.contentsOfDirectory(
+            at: storage.temporaryDirectory,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+        let cutoff = Date().addingTimeInterval(-maxAge)
+        for url in items {
+            let name = url.lastPathComponent
+            guard name.hasSuffix(".part") || name.hasSuffix(".json") else { continue }
+            if (try? rejectSymlink(url)) == nil {
+                try? fileManager.removeItem(at: url)
+                continue
+            }
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let modified, modified < cutoff {
+                try? fileManager.removeItem(at: url)
+            }
+        }
+    }
+
+    private func rejectSymlinkTemp(for transferId: LowercaseUUID) throws {
+        let part = storage.temporaryDirectory.appendingPathComponent("\(transferId.description).part")
+        let meta = storage.temporaryDirectory.appendingPathComponent("\(transferId.description).json")
+        try rejectSymlink(part)
+        try rejectSymlink(meta)
     }
 
     private func partFileURL(for transferId: LowercaseUUID) throws -> URL {
         let url = storage.temporaryDirectory.appendingPathComponent("\(transferId.description).part")
-        try assertContained(url, in: storage.temporaryDirectory)
+        try assertSafeFile(url, in: storage.temporaryDirectory)
         return url
     }
 
     private func metaFileURL(for transferId: LowercaseUUID) throws -> URL {
         let url = storage.temporaryDirectory.appendingPathComponent("\(transferId.description).json")
-        try assertContained(url, in: storage.temporaryDirectory)
+        try assertSafeFile(url, in: storage.temporaryDirectory)
         return url
     }
 
@@ -495,19 +541,34 @@ public final class FileDropEngine: @unchecked Sendable {
         }
     }
 
+    private func rejectSymlink(_ url: URL) throws {
+        let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey])
+        if values?.isSymbolicLink == true {
+            throw FileDropError.ioFailure
+        }
+        if (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) != nil {
+            throw FileDropError.ioFailure
+        }
+    }
+
+    private func assertSafeFile(_ url: URL, in directory: URL) throws {
+        try rejectSymlink(url)
+        try assertContained(url, in: directory)
+    }
+
     private func cleanup(part: URL, meta: URL) {
         try? fileManager.removeItem(at: part)
         try? fileManager.removeItem(at: meta)
     }
 
     private func saveMeta(_ meta: TransferMeta, to url: URL) throws {
-        try assertContained(url, in: storage.temporaryDirectory)
+        try assertSafeFile(url, in: storage.temporaryDirectory)
         let data = try JSONEncoder().encode(meta)
         try data.write(to: url, options: .atomic)
     }
 
     private func loadMeta(_ url: URL) -> TransferMeta? {
-        guard (try? assertContained(url, in: storage.temporaryDirectory)) != nil else { return nil }
+        guard (try? assertSafeFile(url, in: storage.temporaryDirectory)) != nil else { return nil }
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(TransferMeta.self, from: data)
     }

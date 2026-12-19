@@ -43,7 +43,7 @@ public actor SessionManager {
         }
     }
 
-    func attach(io: NWConnectionIO, device: PairedDevice) async {
+    func attach(io: NWConnectionIO, device: PairedDevice, onClose: (@Sendable () -> Void)? = nil) async {
         if let existing = sessions[device.deviceId] {
             await close(session: existing, reason: .replaced, notify: true)
         }
@@ -53,7 +53,8 @@ public actor SessionManager {
             io: io,
             assembler: WebSocketAssembler(maxFrameBytes: maxFrameBytes),
             lastActivity: clock.now(),
-            helloReceived: false
+            helloReceived: false,
+            onClose: onClose
         )
         sessions[device.deviceId] = session
         do {
@@ -69,6 +70,7 @@ public actor SessionManager {
             session.helloTask?.cancel()
             session.heartbeatTask?.cancel()
             session.io.cancel()
+            session.onClose?()
             return
         }
         sessions[device.deviceId] = session
@@ -166,6 +168,11 @@ public actor SessionManager {
         touch(deviceId, sessionId: sessionId)
         guard let live = sessions[deviceId], live.id == sessionId else { return }
         session = live
+
+        if envelope.sourceDeviceId != session.device.deviceId {
+            await close(session: session, reason: .unauthorized, notify: true)
+            return
+        }
 
         if !session.helloReceived {
             guard envelope.type == .deviceHello else {
@@ -339,6 +346,7 @@ public actor SessionManager {
         }
         try? await session.io.send(WebSocketCodec.encodeClose(code: code))
         session.io.cancel()
+        session.onClose?()
         if sessions[session.device.deviceId]?.id == session.id {
             sessions.removeValue(forKey: session.device.deviceId)
         }
@@ -369,6 +377,7 @@ private struct LiveSession {
     var peerHello: DeviceHello?
     var helloTask: Task<Void, Never>?
     var heartbeatTask: Task<Void, Never>?
+    var onClose: (@Sendable () -> Void)?
 }
 
 func encodePayload<T: Encodable>(_ value: T) throws -> JSONValue {
