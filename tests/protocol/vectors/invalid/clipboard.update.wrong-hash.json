@@ -1,0 +1,12 @@
+{
+  "id": "clipboard-update-wrong-hash",
+  "description": "Schema-valid 64-hex digest that does not match sha256(utf8('hello')); loop-prevention invariant must fail.",
+  "schema": "clipboard.update",
+  "expect": "invariant_invalid",
+  "document": {
+    "mimeType": "text/plain",
+    "text": "hello",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "byteLength": 5
+  }
+}

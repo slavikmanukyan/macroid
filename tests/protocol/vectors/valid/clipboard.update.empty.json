@@ -1,0 +1,12 @@
+{
+  "id": "clipboard-update-empty-text",
+  "description": "Empty clipboard is a valid snapshot; SHA-256 of empty UTF-8 is the well-known empty digest.",
+  "schema": "clipboard.update",
+  "expect": "valid",
+  "document": {
+    "mimeType": "text/plain",
+    "text": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "byteLength": 0
+  }
+}

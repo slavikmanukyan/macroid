@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/pairing.qr.json",
+  "title": "Pairing QR / bootstrap payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["version", "host", "port", "pairingCode", "deviceId"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "host": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/tailscaleHost"
+    },
+    "port": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/port"
+    },
+    "pairingCode": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/pairingCode"
+    },
+    "deviceId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "expiresAt": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/iso8601"
+    }
+  }
+}

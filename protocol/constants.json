@@ -1,0 +1,23 @@
+{
+  "$comment": "Machine-readable v1 constants. Keep in sync with PROTOCOL.md.",
+  "protocolVersion": 1,
+  "defaultPort": 17490,
+  "bindPolicy": "tailscale-only",
+  "cgnatPrefix": "100.64.0.0/10",
+  "tailscaleIPv6Prefix": "fd7a:115c:a1e0::/48",
+  "pairingRateLimitScope": "global",
+  "pairingInvalidateCodeOnFailure": true,
+  "maxClipboardBytes": 1048576,
+  "maxFrameBytes": 1114112,
+  "heartbeatIntervalSeconds": 15,
+  "heartbeatTimeoutSeconds": 45,
+  "pairingCodeDigits": 6,
+  "pairingTtlSeconds": 300,
+  "pairingMaxAttempts": 5,
+  "wsPath": "/v1/ws",
+  "healthPath": "/v1/health",
+  "pairPath": "/v1/pair",
+  "capabilitiesPath": "/v1/capabilities",
+  "authScheme": "Bearer",
+  "hmacScheme": "HMAC-SHA256"
+}

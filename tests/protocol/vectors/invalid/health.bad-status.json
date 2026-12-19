@@ -1,0 +1,10 @@
+{
+  "id": "health-bad-status",
+  "description": "Health status is ok or degraded.",
+  "schema": "health",
+  "expect": "schema_invalid",
+  "document": {
+    "status": "fine",
+    "protocolVersion": 1
+  }
+}

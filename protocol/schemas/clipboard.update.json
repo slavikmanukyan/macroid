@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/clipboard.update.json",
+  "title": "clipboard.update payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["mimeType", "text", "sha256", "byteLength"],
+  "properties": {
+    "mimeType": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/mimeType"
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 1048576
+    },
+    "sha256": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/sha256"
+    },
+    "byteLength": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1048576
+    },
+    "originApp": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sensitive": {
+      "type": "boolean"
+    }
+  }
+}

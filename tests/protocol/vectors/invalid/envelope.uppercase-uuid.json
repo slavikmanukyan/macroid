@@ -1,0 +1,16 @@
+{
+  "id": "envelope-uppercase-uuid",
+  "description": "UUIDs must be lowercase canonical form.",
+  "schema": "envelope",
+  "expect": "schema_invalid",
+  "document": {
+    "version": 1,
+    "id": "550E8400-E29B-41D4-A716-446655440000",
+    "type": "ping",
+    "timestamp": "2026-12-19T13:00:00.000Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {
+      "nonce": "33333333-3333-4333-8333-333333333333"
+    }
+  }
+}

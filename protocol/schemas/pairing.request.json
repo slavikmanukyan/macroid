@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/pairing.request.json",
+  "title": "POST /v1/pair request",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["pairingCode", "deviceId", "deviceName", "platform", "appVersion"],
+  "properties": {
+    "pairingCode": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/pairingCode"
+    },
+    "deviceId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "deviceName": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/deviceName"
+    },
+    "platform": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/platform"
+    },
+    "appVersion": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/semver"
+    }
+  }
+}

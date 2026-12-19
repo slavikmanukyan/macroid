@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/clipboard.request.json",
+  "title": "clipboard.request payload",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "mimeTypes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/mimeType"
+      }
+    }
+  }
+}

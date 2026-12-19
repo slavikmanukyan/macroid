@@ -1,0 +1,14 @@
+{
+  "id": "envelope-bad-type-case",
+  "description": "Message types are lowercase namespace.action (or ping/pong).",
+  "schema": "envelope",
+  "expect": "schema_invalid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "type": "Clipboard.Update",
+    "timestamp": "2026-12-19T13:00:00.000Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {}
+  }
+}

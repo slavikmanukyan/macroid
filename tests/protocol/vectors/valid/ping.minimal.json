@@ -1,0 +1,9 @@
+{
+  "id": "ping-nonce-only",
+  "description": "Heartbeat ping with required nonce only.",
+  "schema": "ping",
+  "expect": "valid",
+  "document": {
+    "nonce": "33333333-3333-4333-8333-333333333333"
+  }
+}

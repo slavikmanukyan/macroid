@@ -1,0 +1,11 @@
+{
+  "id": "clipboard-ack-rejected-hash",
+  "description": "Peer rejected an update whose sha256 did not match utf-8(text).",
+  "schema": "clipboard.ack",
+  "expect": "valid",
+  "document": {
+    "messageId": "550e8400-e29b-41d4-a716-446655440099",
+    "status": "rejected",
+    "reason": "hash_mismatch"
+  }
+}

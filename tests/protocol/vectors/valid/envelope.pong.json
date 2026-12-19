@@ -1,0 +1,17 @@
+{
+  "id": "envelope-pong-valid",
+  "description": "Valid envelope wrapping a pong that echoes the ping nonce.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440001",
+    "type": "pong",
+    "timestamp": "2026-12-19T13:00:00.015Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "nonce": "33333333-3333-4333-8333-333333333333",
+      "sentAt": "2026-12-19T13:00:00.015Z"
+    }
+  }
+}

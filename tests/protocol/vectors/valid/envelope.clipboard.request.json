@@ -1,0 +1,16 @@
+{
+  "id": "envelope-clipboard-request-valid",
+  "description": "Request the peer's current text clipboard after reconnect.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440022",
+    "type": "clipboard.request",
+    "timestamp": "2026-12-19T13:00:02.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "mimeTypes": ["text/plain"]
+    }
+  }
+}

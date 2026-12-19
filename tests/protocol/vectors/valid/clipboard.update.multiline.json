@@ -1,0 +1,12 @@
+{
+  "id": "clipboard-update-multiline",
+  "description": "Newlines are included in the hashed UTF-8 payload.",
+  "schema": "clipboard.update",
+  "expect": "valid",
+  "document": {
+    "mimeType": "text/plain",
+    "text": "line1\nline2",
+    "sha256": "683376e290829b482c2655745caffa7a1dccfa10afaa62dac2b42dd6c68d0f83",
+    "byteLength": 11
+  }
+}
