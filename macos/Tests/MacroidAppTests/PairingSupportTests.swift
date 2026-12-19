@@ -27,7 +27,15 @@ final class PairingSupportTests: XCTestCase {
         XCTAssertTrue(uri.contains("port=17490"))
         XCTAssertTrue(uri.contains("code=482917"))
         XCTAssertTrue(uri.contains("deviceId=11111111-1111-4111-8111-111111111111"))
-        XCTAssertTrue(uri.contains("deviceName=Studio%20Mac") || uri.contains("deviceName=Studio+Mac"))
+        XCTAssertTrue(uri.contains("name=Studio%20Mac") || uri.contains("name=Studio+Mac"))
+        XCTAssertFalse(uri.contains("deviceName="))
+        XCTAssertEqual(PairingSupport.deviceName(from: uri), "Studio Mac")
+        XCTAssertEqual(
+            PairingSupport.deviceName(
+                from: "macroid://pair?v=1&host=my-mac.tailnet.ts.net&port=17490&code=482917&deviceId=11111111-1111-4111-8111-111111111111&deviceName=Studio%20Mac"
+            ),
+            "Studio Mac"
+        )
     }
 
     func testSessionUsesProtocolTTL() {

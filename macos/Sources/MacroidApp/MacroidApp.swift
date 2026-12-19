@@ -1,6 +1,7 @@
 import AppKit
 import MacroidClipboard
 import MacroidDiscovery
+import MacroidTransport
 import SwiftUI
 
 /// Menu bar entry point. Pairing and Settings live in dedicated windows.
@@ -10,19 +11,27 @@ struct MacroidApp: App {
     @State private var model: AppModel
 
     init() {
-        let clipboard: any ClipboardSyncing = PasteboardController()
+        let settingsStore = UserDefaultsSettingsStore()
+        let deviceId = settingsStore.loadDeviceId()
+        let deviceName = Host.current().localizedName ?? "Mac"
+        let clipboard: any ClipboardSyncing = PasteboardController(
+            localDeviceId: deviceId.description
+        )
         let discovery: any TailscaleDiscovering = TailscaleCLIDiscovery()
+        let hostTokens = MacroidTransport.KeychainTokenStore()
         _model = State(
             initialValue: AppModel(
                 discovery: discovery,
                 clipboard: clipboard,
                 pairing: nil,
                 server: nil,
-                tokenStore: KeychainTokenStore(),
+                tokenStore: HostOwnedTokenStore(),
                 metadataStore: UserDefaultsPeerMetadataStore(),
-                settingsStore: UserDefaultsSettingsStore(),
+                settingsStore: settingsStore,
                 launchAtLogin: SMAppLaunchAtLoginController(),
-                pasteboardReader: SystemPasteboardReader()
+                pasteboardReader: SystemPasteboardReader(),
+                hostBuilder: LiveHostBuilder(tokenStore: hostTokens),
+                deviceName: deviceName
             )
         )
     }

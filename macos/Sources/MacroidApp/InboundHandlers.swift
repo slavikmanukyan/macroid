@@ -7,6 +7,11 @@ enum EnvelopePayload: Sendable {
         let data = try MacroidJSON.encode(envelope.payload)
         return try MacroidJSON.decode(type, from: data)
     }
+
+    static func encode<T: Encodable>(_ value: T) throws -> JSONValue {
+        let data = try MacroidJSON.encode(value)
+        return try MacroidJSON.decode(JSONValue.self, from: data)
+    }
 }
 
 /// Namespace handler registered on the host `MessageRouter`.

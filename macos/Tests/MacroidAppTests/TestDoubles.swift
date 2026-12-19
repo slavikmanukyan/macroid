@@ -99,15 +99,42 @@ struct FailingDiscovery: TailscaleDiscovering {
     }
 }
 
-final class MockClipboard: ClipboardSyncing, @unchecked Sendable {
+final class MockClipboard: ClipboardSyncing, ClipboardInboundApplying, @unchecked Sendable {
     var onLocalChange: (@Sendable (ClipboardSnapshot) -> Void)?
     var excludedOriginApps: Set<String> = []
     var written: [ClipboardSnapshot] = []
+    var localCopies: [String] = []
+    var currentText: String?
+    var applied: [InboundClipboard] = []
 
     func start() {}
     func stop() {}
 
     func write(_ snapshot: ClipboardSnapshot) throws {
         written.append(snapshot)
+        currentText = snapshot.text
+    }
+
+    func writeLocalCopy(_ text: String) throws {
+        localCopies.append(text)
+        currentText = text
+    }
+
+    func applyInbound(_ inbound: InboundClipboard) -> ClipboardApplyResult {
+        applied.append(inbound)
+        currentText = inbound.update.text
+        written.append(
+            ClipboardSnapshot(
+                text: inbound.update.text,
+                sha256: inbound.update.sha256,
+                byteLength: inbound.update.byteLength
+            )
+        )
+        return .applied
+    }
+
+    func currentAllowedSnapshot() -> ClipboardSnapshot? {
+        guard let currentText, !currentText.isEmpty else { return nil }
+        return ClipboardDigest.snapshot(of: currentText)
     }
 }

@@ -153,6 +153,14 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         await sessions.close(deviceId: device.deviceId, reason: .unauthorized)
     }
 
+    public func invalidateActivePairing() async {
+        await pairing.invalidateActivePairing()
+    }
+
+    public func pairedDevices() async -> [PairedDevice] {
+        (try? await tokenStore.allDevices()) ?? []
+    }
+
     public func send(_ envelope: AnyEnvelope) async throws {
         try await sessions.send(envelope)
     }

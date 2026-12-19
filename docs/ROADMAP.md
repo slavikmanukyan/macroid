@@ -10,8 +10,8 @@ v1 is **bidirectional UTF-8 clipboard sync** plus the pairing, capability, and t
 - [x] `clipboard.update` / `ack` / `request`
 - [x] SHA-256 loop prevention
 - [x] `ping` / `pong`
-- [ ] macOS NSPasteboard watcher/writer (skeleton in `MacroidClipboard`)
-- [ ] macOS Tailscale-bound HTTP/WS host (skeleton in `MacroidTransport`)
+- [x] macOS NSPasteboard watcher/writer (`MacroidClipboard`)
+- [x] macOS Tailscale-bound HTTP/WS host (`MacroidTransport`)
 - [ ] Android ClipboardManager + foreground service (skeletons in `clipboard` / `service`)
 - [ ] Android OkHttp client (skeleton in `transport`)
 

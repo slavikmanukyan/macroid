@@ -12,6 +12,15 @@ final class AppModelTests: XCTestCase {
         await model.refreshTailscale()
         XCTAssertEqual(model.status, .tailscaleOffline)
         XCTAssertNil(model.tailscaleSelf)
+        XCTAssertNil(model.pairingHost)
+    }
+
+    func testBeginPairingShowsErrorWhenTailscaleUnavailable() async {
+        let model = makeModel(discovery: FailingDiscovery())
+        await model.beginPairing()
+        XCTAssertNil(model.pairingSession)
+        XCTAssertEqual(model.lastError, "Tailscale is not running.")
+        XCTAssertNil(model.pairingHost)
     }
 
     func testWaitingWhenOnlineAndUnpaired() async {
@@ -22,8 +31,9 @@ final class AppModelTests: XCTestCase {
     }
 
     func testPauseToggleAndHistoryPush() async {
-        let reader = StaticPasteboardReader(text: "hello")
-        let model = makeModel(discovery: OnlineDiscovery(), pasteboard: reader)
+        let clipboard = MockClipboard()
+        clipboard.currentText = "hello"
+        let model = makeModel(discovery: OnlineDiscovery(), clipboard: clipboard)
         await model.refreshTailscale()
         model.setAutoSync(false)
         XCTAssertEqual(model.status, .paused)
@@ -81,7 +91,17 @@ final class AppModelTests: XCTestCase {
             return XCTFail("expected history entry")
         }
         model.copyHistoryItem(entry)
-        XCTAssertEqual(clipboard.written.last?.text, "hello")
+        XCTAssertEqual(clipboard.localCopies.last, "hello")
+        XCTAssertTrue(clipboard.written.isEmpty, "history restore must be a local copy")
+    }
+
+    func testInboundClipboardUsesApplyInbound() throws {
+        let clipboard = MockClipboard()
+        let model = makeModel(discovery: OnlineDiscovery(), clipboard: clipboard)
+        let update = try ClipboardUpdate.utf8Text("from-phone")
+        model.handleInboundClipboard(update)
+        XCTAssertEqual(clipboard.applied.last?.update.text, "from-phone")
+        XCTAssertEqual(model.history.first?.text, "from-phone")
     }
 
     private func makeModel(

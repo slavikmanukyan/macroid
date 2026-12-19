@@ -28,7 +28,7 @@ enum PairingSupport: Sendable {
         code.count == MacroidConstants.pairingCodeDigits && code.allSatisfy(\.isNumber)
     }
 
-    /// Protocol URI plus `deviceName` so the pairing window can label the Mac.
+    /// Protocol URI plus `name` so Android's `MacroidQrParser` can label the Mac.
     /// Example host: `my-mac.tailnet.ts.net`.
     static func uri(
         host: String,
@@ -46,9 +46,19 @@ enum PairingSupport: Sendable {
             URLQueryItem(name: "port", value: String(port)),
             URLQueryItem(name: "code", value: code),
             URLQueryItem(name: "deviceId", value: deviceId.description),
-            URLQueryItem(name: "deviceName", value: deviceName)
+            URLQueryItem(name: "name", value: deviceName)
         ]
         return components.string ?? ""
+    }
+
+    /// Accept both `name` (Android) and `deviceName` (legacy Mac QR codes).
+    static func deviceName(from uri: String) -> String? {
+        guard let components = URLComponents(string: uri) else { return nil }
+        let items = components.queryItems ?? []
+        let raw = items.first(where: { $0.name == "name" })?.value
+            ?? items.first(where: { $0.name == "deviceName" })?.value
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     static func session(
