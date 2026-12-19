@@ -41,7 +41,9 @@ fun MacroidNavHost() {
                     scope.launch { MacroidRuntime.setSyncEnabled(enabled) }
                 },
                 onCopyRecent = { item -> MacroidRuntime.copyRecent(item) },
-                onClearRecent = { MacroidRuntime.clearRecent() }
+                onClearRecent = { MacroidRuntime.clearRecent() },
+                onQuickAction = { action -> MacroidRuntime.invokeQuickAction(action) },
+                onOpenUrl = { url -> MacroidRuntime.invokeQuickAction("open_url", url) }
             )
         }
         composable(Routes.PAIRING) {

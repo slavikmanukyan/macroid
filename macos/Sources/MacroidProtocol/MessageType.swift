@@ -9,6 +9,8 @@ public enum MessageType: Hashable, Sendable, Codable {
     case notificationPost
     case notificationDismiss
     case notificationAction
+    case actionInvoke
+    case actionResult
     case ping
     case pong
     case custom(String)
@@ -22,6 +24,8 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .notificationPost: return "notification.post"
         case .notificationDismiss: return "notification.dismiss"
         case .notificationAction: return "notification.action"
+        case .actionInvoke: return "action.invoke"
+        case .actionResult: return "action.result"
         case .ping: return "ping"
         case .pong: return "pong"
         case .custom(let value): return value
@@ -37,6 +41,8 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "notification.post": self = .notificationPost
         case "notification.dismiss": self = .notificationDismiss
         case "notification.action": self = .notificationAction
+        case "action.invoke": self = .actionInvoke
+        case "action.result": self = .actionResult
         case "ping": self = .ping
         case "pong": self = .pong
         default: self = .custom(rawValue)

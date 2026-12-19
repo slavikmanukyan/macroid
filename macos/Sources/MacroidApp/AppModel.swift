@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MacroidActions
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
@@ -26,6 +27,8 @@ final class AppModel {
     var launchAtLogin: Bool
     var showMirroredNotifications: Bool
     var portDraft: String
+    private(set) var allowedActions: Set<String>
+    private(set) var lastQuickActionMessage: String?
 
     let deviceId: LowercaseUUID
     let deviceName: String
@@ -45,6 +48,7 @@ final class AppModel {
     private let notificationMirror: NotificationMirrorController
     private let notificationPresenter: any MirroredNotificationPresenting
     private var peerCapabilities: Set<String> = []
+    private let actionExecutor: any ActionExecuting
 
     private var historyStore = ClipboardHistory()
     private var started = false
@@ -69,6 +73,7 @@ final class AppModel {
         hostBuilder: (any HostBuilding)? = nil,
         hostTokenStore: (any TokenStore)? = nil,
         notificationPresenter: (any MirroredNotificationPresenting)? = nil,
+        actionExecutor: any ActionExecuting = NativeActionExecutor(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
@@ -82,6 +87,7 @@ final class AppModel {
         self.launchAtLoginController = launchAtLogin
         self.pasteboardReader = pasteboardReader
         self.hostBuilder = hostBuilder
+        self.actionExecutor = actionExecutor
         self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
@@ -103,6 +109,7 @@ final class AppModel {
         self.notificationMirror.sendAction = { [weak self] key, actionId, reply in
             await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply)
         }
+        self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         reloadPairedPeers()
         recomputeStatus()
     }
@@ -222,6 +229,20 @@ final class AppModel {
 
     func handleMirroredBannerAction(key: String, actionId: String, replyText: String?) async {
         await notificationMirror.handleLocalAction(key: key, actionId: actionId, replyText: replyText)
+    }
+
+    func isActionAllowed(_ action: QuickAction) -> Bool {
+        allowedActions.contains(action.rawValue)
+    }
+
+    func setActionAllowed(_ action: QuickAction, _ allowed: Bool) {
+        var allowlist = ActionAllowlist(granted: allowedActions)
+        allowlist.setAllowed(action, allowed)
+        allowedActions = Set(allowlist.sortedGranted)
+        persistSettings()
+        lastQuickActionMessage = allowed
+            ? "\(action.displayName) is allowed from the paired phone."
+            : "\(action.displayName) is denied until you allow it."
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -516,6 +537,11 @@ final class AppModel {
                 await self?.dispatchNotification(envelope)
             }
         )
+        await router.register(
+            NamespaceHandler(namespace: "action") { [weak self] envelope in
+                await self?.dispatchAction(envelope)
+            }
+        )
     }
 
     private func dispatchNotification(_ envelope: AnyEnvelope) async {
@@ -532,6 +558,59 @@ final class AppModel {
             await handleInboundNotificationDismiss(dismiss)
         default:
             return
+        }
+    }
+
+    private func dispatchAction(_ envelope: AnyEnvelope) async {
+        guard envelope.type == .actionInvoke else { return }
+        let result: ActionResult
+        if let invoke = try? EnvelopePayload.decode(ActionInvoke.self, from: envelope) {
+            result = currentDispatcher().handle(invoke, messageId: envelope.id)
+        } else {
+            result = currentDispatcher().invalidPayload(messageId: envelope.id)
+        }
+        lastQuickActionMessage = Self.describe(result)
+        await sendActionResult(result, to: envelope.sourceDeviceId.description)
+    }
+
+    private func currentDispatcher() -> ActionDispatcher {
+        ActionDispatcher(
+            allowlist: ActionAllowlist(granted: allowedActions),
+            executor: actionExecutor
+        )
+    }
+
+    private func sendActionResult(_ result: ActionResult, to sourceDeviceId: String) async {
+        guard let sender else { return }
+        do {
+            let envelope = AnyEnvelope(
+                type: .actionResult,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(result)
+            )
+            if let peer = LowercaseUUID(string: sourceDeviceId) {
+                try await sender.send(envelope, to: peer)
+            } else {
+                try await sender.send(envelope)
+            }
+        } catch {
+            lastError = "Could not send the quick-action result to the phone."
+        }
+    }
+
+    private static func describe(_ result: ActionResult) -> String {
+        let name = QuickAction(rawValue: result.action)?.displayName ?? result.action
+        switch result.status {
+        case .ok:
+            return "\(name) succeeded."
+        case .denied:
+            return "\(name) was denied. Allow it in Settings to run remote actions."
+        case .unsupported:
+            return "\(name) is not a supported quick action."
+        case .invalidArgument:
+            return "\(name) was rejected because the request was invalid."
+        case .failed:
+            return "\(name) failed on this Mac."
         }
     }
 
@@ -859,7 +938,8 @@ final class AppModel {
                 autoSync: autoSync,
                 serverPort: serverPort,
                 launchAtLogin: launchAtLogin,
-                showMirroredNotifications: showMirroredNotifications
+                showMirroredNotifications: showMirroredNotifications,
+                allowedActions: Array(allowedActions).sorted()
             )
         )
     }

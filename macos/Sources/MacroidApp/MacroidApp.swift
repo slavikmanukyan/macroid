@@ -1,4 +1,5 @@
 import AppKit
+import MacroidActions
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidTransport
@@ -34,6 +35,7 @@ struct MacroidApp: App {
                 hostBuilder: LiveHostBuilder(tokenStore: hostTokens),
                 hostTokenStore: hostTokens,
                 notificationPresenter: notifications,
+                actionExecutor: NativeActionExecutor(),
                 deviceName: deviceName
             )
         )

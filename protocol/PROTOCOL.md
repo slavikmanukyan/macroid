@@ -183,6 +183,8 @@ v1 registered types:
 | `notification.post` | Android → Mac | [`notification.post.json`](schemas/notification.post.json) |
 | `notification.dismiss` | both | [`notification.dismiss.json`](schemas/notification.dismiss.json) |
 | `notification.action` | Mac → Android | [`notification.action.json`](schemas/notification.action.json) |
+| `action.invoke` | Android → macOS | [`action.invoke.json`](schemas/action.invoke.json) |
+| `action.result` | macOS → Android | [`action.result.json`](schemas/action.result.json) |
 | `ping` | both | [`ping.json`](schemas/ping.json) |
 | `pong` | both | [`pong.json`](schemas/pong.json) |
 
@@ -232,6 +234,7 @@ v1 capability tokens:
 | `clipboard.request` | Honor `clipboard.request`. |
 | `clipboard.sensitive` | Understand optional `sensitive` on updates (v1 senders MAY omit). |
 | `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
+| `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
 
 Intersection rules:
 
@@ -240,6 +243,7 @@ Intersection rules:
 3. If the intersection does not include `clipboard.text`, either peer MAY close `4403` (clipboard-only apps SHOULD).
 4. `deviceId` in hello MUST match the paired device; mismatch → close `4401`.
 5. Notification mirroring is enabled only when **both** hellos include `notification.mirror`. Peers that omit the token MUST ignore `notification.*` types (unknown-type rule still applies).
+6. Quick actions are enabled only when **both** hellos include `action.invoke`. The Mac still default-denies each catalog action until the user grants it.
 
 ---
 
@@ -505,7 +509,7 @@ Android sends this when a posted notification should appear on the Mac.
 | `actions` | no | Up to 8 `{ id, title }` entries. `id` is stable for that `key` while the notification is posted. |
 | `postedAt` | no | RFC 3339 timestamp of the original post. |
 
-Receivers MUST ignore posts whose `key` is empty. Ongoing / foreground-service notifications and Macroid’s own notifications MUST NOT be forwarded.
+Receivers MUST ignore posts whose `key` is empty. Ongoing / foreground-service notifications, lock-screen-secret (`VISIBILITY_SECRET`), local-only (`FLAG_LOCAL_ONLY`), group-summary (`FLAG_GROUP_SUMMARY`), and Macroid’s own notifications MUST NOT be forwarded.
 
 Logging: NEVER log `title`, `text`, or `replyText`. Log `type`, envelope `id`, `key`, and `packageName` only.
 
@@ -546,7 +550,76 @@ Android MUST invoke the matching `PendingIntent` only if that notification and a
 
 ---
 
-## 10. Extensibility
+## 10. Quick actions
+
+Quick actions let the paired phone ask the Mac to perform a **fixed catalog** operation. There is **no remote shell**, no arbitrary command string, and no AppleScript payload on the wire.
+
+A feature is enabled only when **both** `device.hello` messages advertise `action.invoke`. The Mac MUST still default-deny every catalog action until the user grants it in Settings.
+
+### 10.1 Catalog
+
+| `action` | Arguments | Effect on the Mac |
+| --- | --- | --- |
+| `lock_mac` | none | Lock the login session / screen. |
+| `pause_media` | none | Send the system play/pause media key. |
+| `open_url` | `args.url` — absolute `http://` or `https://` URL | Open the URL in the default browser. |
+| `toggle_mute` | none | Toggle mute on the default output device. |
+
+Unknown `action` values MUST NOT be executed. The host replies `action.result` with `status: "unsupported"`.
+
+### 10.2 `action.invoke`
+
+```json
+{
+  "action": "open_url",
+  "args": {
+    "url": "https://example.com/docs"
+  }
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `action` | yes | One of `lock_mac`, `pause_media`, `open_url`, `toggle_mute`. |
+| `args` | for `open_url` | Object. Other catalog actions MAY omit `args` or send `{}`. |
+| `args.url` | for `open_url` | Absolute URL whose scheme is `http` or `https` (lowercase on the wire). Maximum 2048 characters. |
+
+`open_url` MUST reject every other scheme, including `file:`, `javascript:`, `ssh:`, and custom schemes such as `macroid:`. Hosts MUST validate the URL again before calling `NSWorkspace` (or equivalent), even if the payload already passed schema checks.
+
+### 10.3 Allowlist (normative)
+
+The Mac stores a per-action allowlist. Defaults are **deny**. An inbound `action.invoke` for a catalog action that the user has not granted MUST return `action.result` with `status: "denied"` and MUST NOT run the handler.
+
+### 10.4 `action.result`
+
+```json
+{
+  "messageId": "550e8400-e29b-41d4-a716-446655440210",
+  "action": "lock_mac",
+  "status": "ok"
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `messageId` | Envelope `id` of the `action.invoke` being answered. |
+| `action` | Catalog name, or the unknown name that was requested. |
+| `status` | `ok`, `denied`, `unsupported`, `invalid_argument`, or `failed`. |
+| `error` | Optional stable snake_case token (`not_allowlisted`, `unknown_action`, `invalid_url`, `handler_failed`). |
+
+| `status` | Meaning |
+| --- | --- |
+| `ok` | The allowlisted handler ran. |
+| `denied` | Catalog action, but the user has not granted it. |
+| `unsupported` | Action is not in the catalog, or `action.invoke` was not negotiated. |
+| `invalid_argument` | Payload/schema failure, missing `url`, or disallowed URL scheme. |
+| `failed` | Handler ran and the OS reported an error. |
+
+Receivers of `action.invoke` SHOULD reply within **5 seconds**. Missing results are not retried automatically.
+
+---
+
+## 11. Extensibility
 
 New features MUST:
 
@@ -556,9 +629,9 @@ New features MUST:
 4. Add a JSON Schema under `protocol/schemas/` and golden vectors under `tests/protocol/vectors/`.
 5. Bump `protocolVersion` only for **breaking** envelope changes. Additive types keep `version: 1`.
 
-v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields.
+v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields. Known types such as `action.invoke` still produce a typed `action.result` when the payload is understood.
 
-### 10.1 Reserved binary / chunk framing
+### 11.1 Reserved binary / chunk framing
 
 v1 uses JSON **text** frames only. Binary WebSocket frames are reserved for `file.drop.chunk` (and similar bulk transfers). When that feature lands it MUST:
 
@@ -570,7 +643,7 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 
 ---
 
-## 11. Implementation notes
+## 12. Implementation notes
 
 - JSON: UTF-8, no BOM, `application/json` for HTTP.
 - UUID: lowercase, RFC 4122 variant; version 4 recommended.
@@ -581,7 +654,7 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 
 ---
 
-## 12. Schema index
+## 13. Schema index
 
 | File | Validates |
 | --- | --- |
@@ -593,6 +666,8 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 | [`notification.post.json`](schemas/notification.post.json) | Notification post payload |
 | [`notification.dismiss.json`](schemas/notification.dismiss.json) | Notification dismiss payload |
 | [`notification.action.json`](schemas/notification.action.json) | Notification action payload |
+| [`action.invoke.json`](schemas/action.invoke.json) | Quick-action invoke payload |
+| [`action.result.json`](schemas/action.result.json) | Quick-action result payload |
 | [`ping.json`](schemas/ping.json) | Ping payload |
 | [`pong.json`](schemas/pong.json) | Pong payload |
 | [`pairing.qr.json`](schemas/pairing.qr.json) | QR / bootstrap payload |

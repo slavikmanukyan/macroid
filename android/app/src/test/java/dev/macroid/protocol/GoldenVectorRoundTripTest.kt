@@ -60,6 +60,8 @@ class GoldenVectorRoundTripTest {
             "notification.post" -> roundTrip(document, NotificationPost.serializer())
             "notification.dismiss" -> roundTrip(document, NotificationDismiss.serializer())
             "notification.action" -> roundTrip(document, NotificationActionInvoke.serializer())
+            "action.invoke" -> roundTrip(document, ActionInvoke.serializer())
+            "action.result" -> roundTrip(document, ActionResult.serializer())
             "device.hello" -> roundTrip(document, DeviceHello.serializer())
             "ping", "pong" -> roundTrip(document, Heartbeat.serializer())
             "pairing.qr" -> roundTrip(document, PairingQr.serializer())

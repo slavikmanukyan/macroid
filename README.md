@@ -60,14 +60,15 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 
 ## Features
 
-| Now (v1) | Next |
+| Now | Next |
 | --- | --- |
 | Bidirectional UTF-8 clipboard sync | Image / rich clipboard |
 | Optional Shizuku background Android → Mac sync | File drop / AirDrop-style send |
-| Device pairing (6-digit code + QR) | Quick actions / commands |
+| Device pairing (6-digit code + QR) | |
 | Capability negotiation (`device.hello`) | Multi-peer (more than one phone) |
-| Notification mirroring (Android → Mac, redacted by default) | |
 | SHA-256 loop prevention | |
+| Notification mirroring (Android → Mac, redacted by default) | |
+| Allowlisted quick actions | |
 | Heartbeats, health, Tailscale bind policy | |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
@@ -107,6 +108,7 @@ python3 tests/protocol/validate.py
 | [`macos/Sources/MacroidClipboard`](macos/Sources/MacroidClipboard) | NSPasteboard + loop guard | macOS clipboard |
 | [`macos/Sources/MacroidTransport`](macos/Sources/MacroidTransport) | HTTP/WS server & auth | macOS transport |
 | [`macos/Sources/MacroidDiscovery`](macos/Sources/MacroidDiscovery) | Tailscale CLI / LocalAPI | macOS discovery |
+| [`macos/Sources/MacroidActions`](macos/Sources/MacroidActions) | Allowlisted native quick-action handlers | macOS actions |
 | [`macos/Sources/MacroidApp`](macos/Sources/MacroidApp) | SwiftUI menu bar | macOS app |
 | [`android/.../protocol`](android/app/src/main/java/dev/macroid/protocol) | Kotlinx Serialization models | Android protocol |
 | [`android/.../transport`](android/app/src/main/java/dev/macroid/transport) | OkHttp WS + pairing client | Android transport |

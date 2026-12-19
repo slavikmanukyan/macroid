@@ -46,9 +46,9 @@ Stay on the existing WebSocket **or** open a second Tailscale TCP stream negotia
 
 ## v1.4 — Quick actions
 
-- `action.invoke` with a small catalog: “lock Mac”, “pause media”, “open URL”, “toggle mute”
-- Android Quick Settings tile and macOS menu extras
-- Explicit user-granted action allowlist (no silent remote shell)
+- [x] `action.invoke` with a small catalog: “lock Mac”, “pause media”, “open URL”, “toggle mute”
+- [x] Android Quick Settings tile and macOS menu extras
+- [x] Explicit user-granted action allowlist (no silent remote shell)
 
 ## Later
 

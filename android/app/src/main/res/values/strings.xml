@@ -87,4 +87,12 @@
     <string name="push_clipboard_empty">Clipboard is empty</string>
     <string name="share_sent">Shared text sent to Macroid</string>
     <string name="share_empty">Nothing to share</string>
+    <string name="quick_actions">Quick Actions</string>
+    <string name="quick_actions_body">The Mac must allow each action in Macroid Settings. Only http and https URLs can be opened.</string>
+    <string name="action_lock_mac">Lock Mac</string>
+    <string name="action_pause_media">Pause Media</string>
+    <string name="action_toggle_mute">Toggle Mute</string>
+    <string name="action_open_url">Open URL on Mac</string>
+    <string name="action_open_url_hint">https://example.com</string>
+    <string name="quick_action_tile_label">Lock Mac</string>
 </resources>

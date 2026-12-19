@@ -1,0 +1,12 @@
+{
+  "id": "action-invoke-open-url-custom-scheme",
+  "description": "Custom URL schemes are rejected.",
+  "schema": "action.invoke",
+  "expect": "schema_invalid",
+  "document": {
+    "action": "open_url",
+    "args": {
+      "url": "macroid://pair"
+    }
+  }
+}
