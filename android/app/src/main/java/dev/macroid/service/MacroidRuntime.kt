@@ -3,6 +3,9 @@ package dev.macroid.service
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import dev.macroid.clipboard.AndroidClipboardAccess
+import dev.macroid.clipboard.ClipboardEngine
+import dev.macroid.clipboard.ClipboardMessageHandler
 import dev.macroid.clipboard.ClipboardPushBus
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
@@ -14,9 +17,13 @@ import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.Envelope
 import dev.macroid.protocol.MacroidJson
+import dev.macroid.protocol.MessageHandling
 import dev.macroid.protocol.MessageTypes
 import dev.macroid.transport.DeviceToken
+import dev.macroid.transport.InMemoryTokenStore
+import dev.macroid.transport.MacroidTransport
 import dev.macroid.transport.PeerEndpoint
+import dev.macroid.transport.TokenStore
 import dev.macroid.ui.MacroidStateHolder
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
@@ -44,7 +51,9 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
     private lateinit var orchestrator: SyncOrchestrator
-    private var tokenStore: TokenStore = InMemoryTokenStore()
+    private lateinit var tokenStore: TokenStore
+    private lateinit var clipboardEngine: ClipboardEngine
+    private lateinit var transport: MacroidTransport
 
     private val _uiState = MutableStateFlow(MacroidUiState())
     val uiState: StateFlow<MacroidUiState> = _uiState.asStateFlow()
@@ -71,10 +80,37 @@ object MacroidRuntime : ClipboardPushTrigger {
         val deviceId = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().also {
             prefs.edit().putString(KEY_DEVICE_ID, it).apply()
         }
+        tokenStore = InMemoryTokenStore()
+        transport = MacroidTransport.create(
+            tokenStore = tokenStore,
+            localDeviceId = deviceId
+        )
+        clipboardEngine = ClipboardEngine(
+            clipboard = AndroidClipboardAccess(appContext),
+            localDeviceId = deviceId
+        )
+        clipboardEngine.syncSensitive = prefs.getBoolean(KEY_SYNC_SENSITIVE, false)
+        ClipboardPushBus.bind(clipboardEngine)
+        MacroidClientRegistry.pairingClient = transport.pairing
+        MacroidClientRegistry.socketClient = TlsAwareSocketClient(transport.socket) {
+            prefs.getBoolean(KEY_TLS, false)
+        }
+        val clipboardHandler = ClipboardMessageHandler(
+            engine = clipboardEngine,
+            localDeviceId = deviceId,
+            send = { envelope -> transport.socket.send(envelope) }
+        )
+        transport.session.register(object : MessageHandling {
+            override val namespace: String = ClipboardMessageHandler.NAMESPACE
+            override suspend fun handle(envelope: Envelope) {
+                clipboardHandler.handle(envelope)
+                onEnvelope(envelope)
+            }
+        })
         orchestrator = SyncOrchestrator(
             pairingClient = MacroidClientRegistry.pairing(),
             socketClient = MacroidClientRegistry.socket(),
-            clipboardWriter = AndroidClipboardWriter(appContext),
+            clipboardWriter = clipboardEngine,
             coordinator = coordinator,
             localDeviceId = deviceId
         )
@@ -236,6 +272,9 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     fun setSyncSensitive(enabled: Boolean) {
         stateHolder.setSyncSensitive(enabled)
+        if (::clipboardEngine.isInitialized) {
+            clipboardEngine.syncSensitive = enabled
+        }
         prefs.edit().putBoolean(KEY_SYNC_SENSITIVE, enabled).apply()
         publish()
     }
@@ -325,9 +364,12 @@ object MacroidRuntime : ClipboardPushTrigger {
         stateHolder.setSyncEnabled(syncEnabled)
         stateHolder.setAutoSyncOnFocus(autoSync)
         stateHolder.setSyncSensitive(syncSensitive)
+        if (::clipboardEngine.isInitialized) {
+            clipboardEngine.syncSensitive = syncSensitive
+        }
 
         val host = prefs.getString(KEY_HOST, null) ?: return
-        val token = tokenStore.read() ?: return
+        val token = tokenStore.load()?.raw ?: return
         val port = prefs.getInt(KEY_PORT, DEFAULT_PORT)
         val tls = prefs.getBoolean(KEY_TLS, false)
         val peerId = prefs.getString(KEY_PEER_ID, "") ?: ""
@@ -358,7 +400,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         peerId: String,
         peerName: String
     ) {
-        tokenStore.write(token)
+        tokenStore.save(DeviceToken(token))
         prefs.edit()
             .putString(KEY_HOST, endpoint.host)
             .putInt(KEY_PORT, endpoint.port)
