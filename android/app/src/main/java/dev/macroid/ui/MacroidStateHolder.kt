@@ -167,7 +167,13 @@ class MacroidStateHolder(
     }
 
     fun setFeedback(message: String?) {
-        replace(_state.value.copy(feedback = message))
+        val current = _state.value
+        val nonce = if (message.isNullOrBlank()) current.feedbackNonce else current.feedbackNonce + 1
+        replace(current.copy(feedback = message, feedbackNonce = nonce))
+    }
+
+    fun clearFeedback() {
+        replace(_state.value.copy(feedback = null))
     }
 
     fun setPendingFileDrop(pending: IncomingFileDropUi?) {
