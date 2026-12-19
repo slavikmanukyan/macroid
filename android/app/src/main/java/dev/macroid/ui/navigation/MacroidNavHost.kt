@@ -92,10 +92,10 @@ fun MacroidNavHost() {
                 onNotificationMirroringChange = { MacroidRuntime.setNotificationMirroring(it) },
                 onNotificationFullTextChange = { MacroidRuntime.setNotificationFullText(it) },
                 onOpenNotificationAccess = { MacroidRuntime.openNotificationAccessSettings() },
+                onPairAnother = { navController.navigate(Routes.PAIRING) },
                 onUnpair = {
                     scope.launch { MacroidRuntime.unpair() }
-                },
-                onPair = { navController.navigate(Routes.PAIRING) }
+                }
             )
         }
     }
