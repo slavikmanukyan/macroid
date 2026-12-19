@@ -118,11 +118,13 @@ struct AppSettings: Equatable, Sendable {
     var autoSync: Bool
     var serverPort: Int
     var launchAtLogin: Bool
+    var showMirroredNotifications: Bool
 
     static let `default` = AppSettings(
         autoSync: true,
         serverPort: MacroidConstants.defaultPort,
-        launchAtLogin: false
+        launchAtLogin: false,
+        showMirroredNotifications: true
     )
 
     static func sanitizedPort(_ port: Int) -> Int {

@@ -43,6 +43,13 @@ struct SettingsView: View {
                     get: { model.launchAtLogin },
                     set: { model.setLaunchAtLogin($0) }
                 ))
+                Toggle("Show mirrored Android notifications", isOn: Binding(
+                    get: { model.showMirroredNotifications },
+                    set: { model.setShowMirroredNotifications($0) }
+                ))
+                Text("When enabled, notifications posted on the paired phone appear as Mac banners. Dismissing a banner or clicking an action is sent back to the phone.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 HStack {
                     TextField("Port", text: Binding(
                         get: { model.portDraft },

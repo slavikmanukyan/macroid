@@ -19,6 +19,7 @@ struct MacroidApp: App {
         )
         let discovery: any TailscaleDiscovering = TailscaleCLIDiscovery()
         let hostTokens = MacroidTransport.KeychainTokenStore()
+        let notifications = UserNotificationCenterPresenter()
         _model = State(
             initialValue: AppModel(
                 discovery: discovery,
@@ -32,6 +33,7 @@ struct MacroidApp: App {
                 pasteboardReader: SystemPasteboardReader(),
                 hostBuilder: LiveHostBuilder(tokenStore: hostTokens),
                 hostTokenStore: hostTokens,
+                notificationPresenter: notifications,
                 deviceName: deviceName
             )
         )

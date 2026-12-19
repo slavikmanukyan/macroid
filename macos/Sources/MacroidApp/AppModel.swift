@@ -24,6 +24,7 @@ final class AppModel {
     var autoSync: Bool
     var serverPort: Int
     var launchAtLogin: Bool
+    var showMirroredNotifications: Bool
     var portDraft: String
 
     let deviceId: LowercaseUUID
@@ -41,6 +42,9 @@ final class AppModel {
     private let launchAtLoginController: any LaunchAtLoginControlling
     private let pasteboardReader: any PasteboardReading
     private let hostBuilder: (any HostBuilding)?
+    private let notificationMirror: NotificationMirrorController
+    private let notificationPresenter: any MirroredNotificationPresenting
+    private var peerCapabilities: Set<String> = []
 
     private var historyStore = ClipboardHistory()
     private var started = false
@@ -64,6 +68,7 @@ final class AppModel {
         sender: (any SessionSending)? = nil,
         hostBuilder: (any HostBuilding)? = nil,
         hostTokenStore: (any TokenStore)? = nil,
+        notificationPresenter: (any MirroredNotificationPresenting)? = nil,
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
@@ -81,12 +86,23 @@ final class AppModel {
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
         self.liveHost = server as? MacroidServer
+        let presenter = notificationPresenter ?? NoOpMirroredNotificationPresenter()
+        self.notificationPresenter = presenter
+        self.notificationMirror = NotificationMirrorController(presenter: presenter)
 
         let settings = settingsStore.load()
         self.autoSync = settings.autoSync
         self.serverPort = settings.serverPort
         self.launchAtLogin = settings.launchAtLogin
+        self.showMirroredNotifications = settings.showMirroredNotifications
         self.portDraft = String(settings.serverPort)
+        self.notificationMirror.showBannersEnabled = settings.showMirroredNotifications
+        self.notificationMirror.sendDismiss = { [weak self] key in
+            await self?.sendNotificationDismiss(key)
+        }
+        self.notificationMirror.sendAction = { [weak self] key, actionId, reply in
+            await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply)
+        }
         reloadPairedPeers()
         recomputeStatus()
     }
@@ -143,6 +159,9 @@ final class AppModel {
         startPeriodicRefresh()
         applyLaunchAtLoginPreference()
         await reloadPairedPeersFromHost()
+        if showMirroredNotifications {
+            await notificationPresenter.requestAuthorization()
+        }
     }
 
     func refreshTailscale() async {
@@ -173,6 +192,36 @@ final class AppModel {
             clipboard?.stop()
         }
         recomputeStatus()
+    }
+
+    func setShowMirroredNotifications(_ enabled: Bool) {
+        showMirroredNotifications = enabled
+        notificationMirror.showBannersEnabled = enabled
+        persistSettings()
+        if enabled {
+            Task { await notificationPresenter.requestAuthorization() }
+        }
+    }
+
+    func notePeerCapabilities(_ capabilities: [String]) {
+        peerCapabilities = Set(capabilities)
+        notificationMirror.peerSupportsMirrorEnabled = peerCapabilities.contains(DeviceHello.notificationMirror)
+    }
+
+    func handleInboundNotificationPost(_ post: NotificationPost) async {
+        await notificationMirror.handlePost(post)
+    }
+
+    func handleInboundNotificationDismiss(_ dismiss: NotificationDismiss) async {
+        await notificationMirror.handleRemoteDismiss(dismiss)
+    }
+
+    func handleMirroredBannerDismissed(_ key: String) async {
+        await notificationMirror.handleLocalDismiss(key)
+    }
+
+    func handleMirroredBannerAction(key: String, actionId: String, replyText: String?) async {
+        await notificationMirror.handleLocalAction(key: key, actionId: actionId, replyText: replyText)
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -462,6 +511,28 @@ final class AppModel {
                 await self?.dispatchDevice(envelope)
             }
         )
+        await router.register(
+            NamespaceHandler(namespace: "notification") { [weak self] envelope in
+                await self?.dispatchNotification(envelope)
+            }
+        )
+    }
+
+    private func dispatchNotification(_ envelope: AnyEnvelope) async {
+        switch envelope.type {
+        case .notificationPost:
+            guard let post = try? EnvelopePayload.decode(NotificationPost.self, from: envelope) else {
+                return
+            }
+            await handleInboundNotificationPost(post)
+        case .notificationDismiss:
+            guard let dismiss = try? EnvelopePayload.decode(NotificationDismiss.self, from: envelope) else {
+                return
+            }
+            await handleInboundNotificationDismiss(dismiss)
+        default:
+            return
+        }
     }
 
     private func dispatchClipboard(_ envelope: AnyEnvelope) async {
@@ -497,6 +568,7 @@ final class AppModel {
         }
         peerSessionActive = true
         pairingSession = nil
+        notePeerCapabilities(hello.capabilities)
         if let index = pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) {
             var peers = pairedPeers
             peers[index].deviceName = hello.deviceName
@@ -533,6 +605,36 @@ final class AppModel {
             payload: try EnvelopePayload.encode(update)
         )
         try await sender.send(envelope)
+    }
+
+    private func sendNotificationDismiss(_ key: String) async {
+        guard let sender else { return }
+        do {
+            let envelope = AnyEnvelope(
+                type: .notificationDismiss,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(NotificationDismiss(key: key))
+            )
+            try await sender.send(envelope)
+        } catch {
+            // Best-effort: the phone may already have dismissed the notification.
+        }
+    }
+
+    private func sendNotificationAction(key: String, actionId: String, replyText: String?) async {
+        guard let sender else { return }
+        do {
+            let envelope = AnyEnvelope(
+                type: .notificationAction,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(
+                    NotificationActionInvoke(key: key, actionId: actionId, replyText: replyText)
+                )
+            )
+            try await sender.send(envelope)
+        } catch {
+            // Best-effort action delivery.
+        }
     }
 
     private func sendClipboardAck(
@@ -756,7 +858,8 @@ final class AppModel {
             AppSettings(
                 autoSync: autoSync,
                 serverPort: serverPort,
-                launchAtLogin: launchAtLogin
+                launchAtLogin: launchAtLogin,
+                showMirroredNotifications: showMirroredNotifications
             )
         )
     }
