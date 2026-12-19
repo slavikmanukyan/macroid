@@ -16,9 +16,23 @@ object MessageTypes {
     const val CLIPBOARD_UPDATE = "clipboard.update"
     const val CLIPBOARD_ACK = "clipboard.ack"
     const val CLIPBOARD_REQUEST = "clipboard.request"
+    const val NOTIFICATION_POST = "notification.post"
+    const val NOTIFICATION_DISMISS = "notification.dismiss"
+    const val NOTIFICATION_ACTION = "notification.action"
     const val PING = "ping"
     const val PONG = "pong"
 }
+
+object Capabilities {
+    const val CLIPBOARD_TEXT = "clipboard.text"
+    const val CLIPBOARD_REQUEST = "clipboard.request"
+    const val CLIPBOARD_SENSITIVE = "clipboard.sensitive"
+    const val NOTIFICATION_MIRROR = "notification.mirror"
+}
+
+const val MAX_NOTIFICATION_TEXT_CHARS = 4096
+const val MAX_NOTIFICATION_ACTIONS = 8
+const val REDACTED_NOTIFICATION_TEXT = "Notification content hidden"
 
 @Serializable
 data class Envelope(
@@ -45,9 +59,10 @@ data class DeviceHello(
 
     companion object {
         val V1_CAPABILITIES = listOf(
-            "clipboard.request",
-            "clipboard.sensitive",
-            "clipboard.text"
+            Capabilities.CLIPBOARD_REQUEST,
+            Capabilities.CLIPBOARD_SENSITIVE,
+            Capabilities.CLIPBOARD_TEXT,
+            Capabilities.NOTIFICATION_MIRROR
         )
     }
 }
@@ -117,4 +132,34 @@ data class HealthResponse(
     val appVersion: String? = null,
     val deviceId: String? = null,
     val uptimeSeconds: Int? = null
+)
+
+@Serializable
+data class NotificationAction(
+    val id: String,
+    val title: String
+)
+
+@Serializable
+data class NotificationPost(
+    val key: String,
+    val packageName: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val redacted: Boolean,
+    val actions: List<NotificationAction> = emptyList(),
+    val postedAt: String? = null
+)
+
+@Serializable
+data class NotificationDismiss(
+    val key: String
+)
+
+@Serializable
+data class NotificationActionInvoke(
+    val key: String,
+    val actionId: String,
+    val replyText: String? = null
 )

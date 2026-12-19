@@ -6,6 +6,9 @@ public enum MessageType: Hashable, Sendable, Codable {
     case clipboardUpdate
     case clipboardAck
     case clipboardRequest
+    case notificationPost
+    case notificationDismiss
+    case notificationAction
     case ping
     case pong
     case custom(String)
@@ -16,6 +19,9 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .clipboardUpdate: return "clipboard.update"
         case .clipboardAck: return "clipboard.ack"
         case .clipboardRequest: return "clipboard.request"
+        case .notificationPost: return "notification.post"
+        case .notificationDismiss: return "notification.dismiss"
+        case .notificationAction: return "notification.action"
         case .ping: return "ping"
         case .pong: return "pong"
         case .custom(let value): return value
@@ -28,6 +34,9 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "clipboard.update": self = .clipboardUpdate
         case "clipboard.ack": self = .clipboardAck
         case "clipboard.request": self = .clipboardRequest
+        case "notification.post": self = .notificationPost
+        case "notification.dismiss": self = .notificationDismiss
+        case "notification.action": self = .notificationAction
         case "ping": self = .ping
         case "pong": self = .pong
         default: self = .custom(rawValue)

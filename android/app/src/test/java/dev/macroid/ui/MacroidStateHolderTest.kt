@@ -81,6 +81,20 @@ class MacroidStateHolderTest {
     }
 
     @Test
+    fun notificationMirroringDefaultsOffAndFullTextStaysIndependent() {
+        val holder = MacroidStateHolder()
+        assertFalse(holder.state.value.notificationMirroring)
+        assertFalse(holder.state.value.notificationFullText)
+        assertFalse(holder.state.value.notificationAccessGranted)
+        holder.setNotificationMirroring(true)
+        holder.setNotificationFullText(true)
+        holder.setNotificationAccessGranted(true)
+        assertTrue(holder.state.value.notificationMirroring)
+        assertTrue(holder.state.value.notificationFullText)
+        assertTrue(holder.state.value.notificationAccessGranted)
+    }
+
+    @Test
     fun pairingFailureStatesAreDistinct() {
         val holder = MacroidStateHolder()
         holder.setPairingError(PairingError.EXPIRED_CODE)

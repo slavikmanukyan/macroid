@@ -93,6 +93,17 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" />
 
         <service
+            android:name=".notifications.MacroidNotificationListenerService"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".service.ClipboardPushTileService"
             android:exported="true"
             android:icon="@drawable/ic_launcher"

@@ -76,6 +76,9 @@ fun MacroidNavHost() {
                 onShizukuAutoSyncChange = { MacroidRuntime.setShizukuAutoSync(it) },
                 onRequestShizukuPermission = { MacroidRuntime.requestShizukuPermission() },
                 onOpenShizuku = { MacroidRuntime.openShizukuManager() },
+                onNotificationMirroringChange = { MacroidRuntime.setNotificationMirroring(it) },
+                onNotificationFullTextChange = { MacroidRuntime.setNotificationFullText(it) },
+                onOpenNotificationAccess = { MacroidRuntime.openNotificationAccessSettings() },
                 onUnpair = {
                     scope.launch { MacroidRuntime.unpair() }
                 }
