@@ -1,0 +1,104 @@
+# --- Secrets & local env (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+secrets.json
+credentials.json
+google-services.json
+local.properties
+*.keystore
+*.jks
+tskey-*
+
+# --- OS ---
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# --- Editors / IDEs ---
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+.cursor/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+*.egg-info/
+.coverage
+htmlcov/
+
+# --- Swift / Xcode / SPM ---
+macos/.build/
+macos/.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+timeline.xctimeline
+playground.xcworkspace
+.build/
+.swiftpm/
+Package.resolved
+
+# --- Android / Gradle ---
+android/.gradle/
+android/build/
+android/app/build/
+android/captures/
+android/*.apk
+android/*.aab
+android/*.ap_
+android/local.properties
+.gradle/
+**/build/
+*.apk
+*.aab
+*.dex
+*.class
+.cxx/
+.externalNativeBuild/
+
+# --- Node (commitlint / future tooling) ---
+node_modules/
+npm-debug.log*
+
+# --- Logs & temp ---
+*.log
+tmp/
+temp/
+*.tmp
+
+# --- Netlify / deploy caches (if ever added) ---
+.netlify/
