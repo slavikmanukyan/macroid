@@ -6,6 +6,8 @@ import android.content.SharedPreferences
 import dev.macroid.clipboard.ClipboardPushBus
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
+import dev.macroid.discovery.MacroidQrParser
+import dev.macroid.discovery.TailscaleInterfaces
 import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardSnapshot
 import dev.macroid.protocol.ClipboardUpdate
@@ -37,7 +39,7 @@ import java.util.UUID
 object MacroidRuntime : ClipboardPushTrigger {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val coordinator = ClipboardPushCoordinator()
-    private val qrParser = PairingQrParser()
+    private val qrParser = MacroidQrParser()
 
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
@@ -365,10 +367,14 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     private fun tailscaleHint(status: ConnectionStatus, host: String?): String {
-        return when (status) {
-            ConnectionStatus.UNREACHABLE ->
-                "Tailscale looks disconnected or MagicDNS did not resolve. Confirm both devices are on the same tailnet."
-            ConnectionStatus.UNPAIRED ->
+        val link = runCatching { TailscaleInterfaces.detectLocal() }.getOrNull()
+        val tailscaleUp = link?.active == true
+        return when {
+            !tailscaleUp ->
+                "Tailscale does not look connected on this phone. Open Tailscale and confirm both devices are on the same tailnet."
+            status == ConnectionStatus.UNREACHABLE ->
+                "Tailscale is up, but MagicDNS did not resolve or the Mac did not answer. Confirm Macroid is running on the Mac."
+            status == ConnectionStatus.UNPAIRED ->
                 "Keep Tailscale connected. Android cleartext ws:// needs a MagicDNS host such as my-mac.tailnet.ts.net."
             else ->
                 host?.let { "Dialing $it over the tailnet." }
