@@ -547,6 +547,15 @@ object MacroidRuntime : ClipboardPushTrigger {
         applyQrPayload(uri)
     }
 
+    fun retryConnection() {
+        if (!initialized) return
+        startSyncService()
+        scope.launch {
+            orchestrator.connect()
+            publish()
+        }
+    }
+
     suspend fun setSyncEnabled(enabled: Boolean) {
         stateHolder.setSyncEnabled(enabled)
         prefs.edit().putBoolean(KEY_SYNC_ENABLED, enabled).apply()

@@ -10,15 +10,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,7 +33,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
+import dev.macroid.ui.ImageCapLimits
 import dev.macroid.ui.MacroidUiState
+import dev.macroid.ui.theme.MacroidSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,7 +61,12 @@ fun SettingsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.settings)) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back)
+                        )
+                    }
                 }
             )
         }
@@ -63,9 +75,9 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(20.dp)
+                .padding(MacroidSpacing.screen)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -113,24 +125,26 @@ fun SettingsScreen(
                 Switch(checked = state.syncMedia, onCheckedChange = onSyncMediaChange)
             }
             if (state.syncMedia) {
-                Text(stringResource(R.string.max_image_size, state.maxImageBytes / 1_048_576))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onMaxImageBytesChange(state.maxImageBytes - 1_048_576) }) {
-                        Text("−")
-                    }
-                    OutlinedButton(onClick = { onMaxImageBytesChange(state.maxImageBytes + 1_048_576) }) {
-                        Text("+")
-                    }
-                }
-                Text(stringResource(R.string.max_image_dimension, state.maxImageDimension))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onMaxImageDimensionChange(state.maxImageDimension - 256) }) {
-                        Text("−")
-                    }
-                    OutlinedButton(onClick = { onMaxImageDimensionChange(state.maxImageDimension + 256) }) {
-                        Text("+")
-                    }
-                }
+                ImageCapStepper(
+                    label = stringResource(R.string.max_image_size, state.maxImageBytes / ImageCapLimits.BYTE_STEP),
+                    rangeHint = stringResource(R.string.max_image_size_range),
+                    decreaseDescription = stringResource(R.string.decrease_max_image_size),
+                    increaseDescription = stringResource(R.string.increase_max_image_size),
+                    canDecrease = state.maxImageBytes > ImageCapLimits.MIN_BYTES,
+                    canIncrease = state.maxImageBytes < ImageCapLimits.MAX_BYTES,
+                    onDecrease = { onMaxImageBytesChange(state.maxImageBytes - ImageCapLimits.BYTE_STEP) },
+                    onIncrease = { onMaxImageBytesChange(state.maxImageBytes + ImageCapLimits.BYTE_STEP) }
+                )
+                ImageCapStepper(
+                    label = stringResource(R.string.max_image_dimension, state.maxImageDimension),
+                    rangeHint = stringResource(R.string.max_image_dimension_range),
+                    decreaseDescription = stringResource(R.string.decrease_max_image_dimension),
+                    increaseDescription = stringResource(R.string.increase_max_image_dimension),
+                    canDecrease = state.maxImageDimension > ImageCapLimits.MIN_DIMENSION,
+                    canIncrease = state.maxImageDimension < ImageCapLimits.MAX_DIMENSION,
+                    onDecrease = { onMaxImageDimensionChange(state.maxImageDimension - ImageCapLimits.DIMENSION_STEP) },
+                    onIncrease = { onMaxImageDimensionChange(state.maxImageDimension + ImageCapLimits.DIMENSION_STEP) }
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -227,7 +241,10 @@ fun SettingsScreen(
                 Text(stringResource(R.string.notification_settings))
             }
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.padding(MacroidSpacing.card),
+                    verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+                ) {
                     Text(stringResource(R.string.paired_devices), style = MaterialTheme.typography.titleMedium)
                     if (state.isPaired) {
                         Text(state.peerName ?: stringResource(R.string.paired_mac))
@@ -245,11 +262,49 @@ fun SettingsScreen(
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    Modifier.padding(MacroidSpacing.card),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(stringResource(R.string.about), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.app_version_label, state.appVersion))
                     Text(stringResource(R.string.protocol_version_label, state.protocolVersion))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageCapStepper(
+    label: String,
+    rangeHint: String,
+    decreaseDescription: String,
+    increaseDescription: String,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
+        Text(label)
+        Text(
+            rangeHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
+            OutlinedButton(onClick = onDecrease, enabled = canDecrease) {
+                Icon(
+                    imageVector = Icons.Filled.Remove,
+                    contentDescription = decreaseDescription
+                )
+            }
+            OutlinedButton(onClick = onIncrease, enabled = canIncrease) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = increaseDescription
+                )
             }
         }
     }

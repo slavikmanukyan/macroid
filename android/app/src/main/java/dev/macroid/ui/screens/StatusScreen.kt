@@ -1,7 +1,10 @@
 package dev.macroid.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,17 +12,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,16 +43,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
 import dev.macroid.service.ConnectionStatus
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
+import dev.macroid.ui.ConnectionTone
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.SyncedClipboardItem
+import dev.macroid.ui.canRetryConnection
+import dev.macroid.ui.connectionTone
+import dev.macroid.ui.theme.MacroidSpacing
+import dev.macroid.ui.theme.StatusConnectingDark
+import dev.macroid.ui.theme.StatusConnectingLight
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,27 +84,43 @@ fun StatusScreen(
     onDeclineFileDrop: () -> Unit = {},
     onCancelFileDrop: () -> Unit = {},
     onQuickAction: (String) -> Unit,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit,
+    onRetryConnection: () -> Unit = {}
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val hostCopied = stringResource(R.string.host_copied)
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    TextButton(onClick = onSettings) { Text(stringResource(R.string.settings)) }
+                    IconButton(onClick = onSettings) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.settings)
+                        )
+                    }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(MacroidSpacing.screen)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
-            ConnectionCard(state)
+            ConnectionCard(
+                state = state,
+                onRetry = onRetryConnection,
+                onCopyHost = { host ->
+                    scope.launch { snackbarHostState.showSnackbar(hostCopied) }
+                }
+            )
             Button(
                 onClick = onPushClipboard,
                 enabled = state.isPaired && state.syncEnabled && !state.paused,
@@ -119,7 +164,7 @@ fun StatusScreen(
             }
             state.mediaProgress?.let { progress ->
                 Text(state.mediaTransferLabel ?: stringResource(R.string.media_sending))
-                androidx.compose.material3.LinearProgressIndicator(
+                LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -154,14 +199,17 @@ private fun FileDropSection(
 ) {
     state.pendingFileDrop?.let { pending ->
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.padding(MacroidSpacing.card),
+                verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+            ) {
                 Text(stringResource(R.string.file_drop_incoming_title), style = MaterialTheme.typography.titleMedium)
                 Text(pending.filename, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     stringResource(R.string.file_drop_incoming_body, pending.byteLength, pending.senderName),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
                     Button(onClick = onAccept) { Text(stringResource(R.string.file_drop_accept)) }
                     OutlinedButton(onClick = onDecline) { Text(stringResource(R.string.file_drop_decline)) }
                 }
@@ -170,7 +218,10 @@ private fun FileDropSection(
     }
     state.fileDropProgress?.let { progress ->
         Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.padding(MacroidSpacing.card),
+                verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+            ) {
                 Text(
                     if (progress.direction == "in") {
                         stringResource(R.string.file_drop_receiving, progress.filename)
@@ -194,11 +245,45 @@ private fun FileDropSection(
 }
 
 @Composable
-private fun ConnectionCard(state: MacroidUiState) {
+private fun ConnectionCard(
+    state: MacroidUiState,
+    onRetry: () -> Unit,
+    onCopyHost: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val tone = connectionTone(state.connection, state.syncEnabled, state.paused)
+    val statusColor = connectionToneColor(tone)
+    val statusIcon = connectionToneIcon(tone)
+    val statusDescription = connectionToneDescription(tone)
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.padding(MacroidSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+        ) {
             Text(stringResource(R.string.connection_status), style = MaterialTheme.typography.titleMedium)
-            Text(connectionLabel(state), style = MaterialTheme.typography.headlineSmall)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .background(statusColor, CircleShape)
+                        .semantics { contentDescription = statusDescription }
+                )
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = statusDescription,
+                    tint = statusColor,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(connectionLabel(state), style = MaterialTheme.typography.headlineSmall)
+            }
+            if (canRetryConnection(state.connection, state.isPaired, state.syncEnabled, state.paused)) {
+                OutlinedButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.retry_connection))
+                }
+            }
             if (state.shizukuAutoSync && state.shizukuStatus == ShizukuAutoSyncStatus.ACTIVE) {
                 Text(
                     stringResource(R.string.status_auto_sync_active),
@@ -207,11 +292,15 @@ private fun ConnectionCard(state: MacroidUiState) {
                 )
             }
             if (state.isPaired) {
+                val host = state.pairedHost ?: stringResource(R.string.unknown_host)
+                val copyHostLabel = stringResource(R.string.copy_host)
                 AssistChip(
-                    onClick = {},
-                    label = {
-                        Text(state.pairedHost ?: stringResource(R.string.unknown_host))
-                    }
+                    onClick = {
+                        clipboard.setText(AnnotatedString(host))
+                        onCopyHost(host)
+                    },
+                    label = { Text(host) },
+                    modifier = Modifier.semantics { contentDescription = copyHostLabel }
                 )
                 Text(
                     text = state.peerName ?: stringResource(R.string.paired_mac),
@@ -228,6 +317,32 @@ private fun ConnectionCard(state: MacroidUiState) {
 }
 
 @Composable
+private fun connectionToneColor(tone: ConnectionTone): Color {
+    val dark = isSystemInDarkTheme()
+    return when (tone) {
+        ConnectionTone.CONNECTED -> MaterialTheme.colorScheme.primary
+        ConnectionTone.CONNECTING -> if (dark) StatusConnectingDark else StatusConnectingLight
+        ConnectionTone.ERROR -> MaterialTheme.colorScheme.error
+        ConnectionTone.DISCONNECTED -> MaterialTheme.colorScheme.outline
+    }
+}
+
+private fun connectionToneIcon(tone: ConnectionTone): ImageVector = when (tone) {
+    ConnectionTone.CONNECTED -> Icons.Filled.CheckCircle
+    ConnectionTone.CONNECTING -> Icons.Filled.Sync
+    ConnectionTone.ERROR -> Icons.Filled.Error
+    ConnectionTone.DISCONNECTED -> Icons.Outlined.CloudOff
+}
+
+@Composable
+private fun connectionToneDescription(tone: ConnectionTone): String = when (tone) {
+    ConnectionTone.CONNECTED -> stringResource(R.string.connection_status_connected)
+    ConnectionTone.CONNECTING -> stringResource(R.string.connection_status_connecting)
+    ConnectionTone.ERROR -> stringResource(R.string.connection_status_error)
+    ConnectionTone.DISCONNECTED -> stringResource(R.string.connection_status_disconnected)
+}
+
+@Composable
 private fun QuickActionsCard(
     enabled: Boolean,
     onQuickAction: (String) -> Unit,
@@ -235,7 +350,10 @@ private fun QuickActionsCard(
 ) {
     var urlDraft by remember { mutableStateOf("https://example.com") }
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.padding(MacroidSpacing.card),
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+        ) {
             Text(stringResource(R.string.quick_actions), style = MaterialTheme.typography.titleMedium)
             Text(
                 stringResource(R.string.quick_actions_body),
@@ -303,7 +421,7 @@ private fun RecentList(
                     .fillMaxWidth()
                     .clickable { onCopy(item) }
             ) {
-                Column(Modifier.padding(12.dp)) {
+                Column(Modifier.padding(MacroidSpacing.section)) {
                     Text(item.preview.ifBlank { stringResource(R.string.empty_clipboard) })
                     Spacer(Modifier.height(4.dp))
                     Text(

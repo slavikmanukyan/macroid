@@ -34,6 +34,7 @@ fun MacroidNavHost() {
                 state = state,
                 onPair = { navController.navigate(Routes.PAIRING) },
                 onSettings = { navController.navigate(Routes.SETTINGS) },
+                onRetryConnection = { MacroidRuntime.retryConnection() },
                 onPushClipboard = {
                     MacroidRuntime.requestPush(ClipboardPushReason.APP_FOCUS)
                 },

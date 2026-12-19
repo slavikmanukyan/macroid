@@ -16,6 +16,13 @@
     <string name="pair_title">Pair</string>
     <string name="connection_status">Connection</string>
     <string name="unknown_host">Unknown host</string>
+    <string name="copy_host">Copy host</string>
+    <string name="host_copied">Host copied</string>
+    <string name="retry_connection">Retry</string>
+    <string name="connection_status_connected">Connected</string>
+    <string name="connection_status_connecting">Connecting</string>
+    <string name="connection_status_error">Connection error</string>
+    <string name="connection_status_disconnected">Disconnected</string>
     <string name="paired_mac">Paired Mac</string>
     <string name="not_paired_body">Connect this phone to a Mac on the same Tailscale tailnet.</string>
     <string name="recent_items">Recent clipboard</string>
@@ -57,7 +64,13 @@
     <string name="sync_media">Sync images and HTML</string>
     <string name="sync_media_body">When on, PNG/JPEG clipboard images and HTML clips sync with a paired Mac that advertises the same capabilities. Images are downscaled to the size cap.</string>
     <string name="max_image_size">Max image size: %1$d MiB</string>
+    <string name="max_image_size_range">Allowed range: 64 KiB to 8 MiB</string>
+    <string name="decrease_max_image_size">Decrease max image size</string>
+    <string name="increase_max_image_size">Increase max image size</string>
     <string name="max_image_dimension">Max image dimension: %1$d px</string>
+    <string name="max_image_dimension_range">Allowed range: 64 px to 4096 px</string>
+    <string name="decrease_max_image_dimension">Decrease max image dimension</string>
+    <string name="increase_max_image_dimension">Increase max image dimension</string>
     <string name="media_transfer_cancel">Cancel transfer</string>
     <string name="media_receiving">Receiving image</string>
     <string name="media_sending">Sending image</string>
