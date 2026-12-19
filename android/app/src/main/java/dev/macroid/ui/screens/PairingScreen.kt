@@ -21,7 +21,7 @@ fun PairingScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Scan the QR code shown in the Mac menu bar, or enter the 6-digit code and MagicDNS name (for example my-mac.tailnet.ts.net).")
+            Text("Scan the QR code shown in the Mac menu bar, or enter the 6-digit code and MagicDNS name (for example my-mac.tailnet.ts.net). Android cleartext ws:// requires MagicDNS; CGNAT literals are not permitted by network security config.")
             Button(onClick = onBack) { Text("Back") }
         }
     }

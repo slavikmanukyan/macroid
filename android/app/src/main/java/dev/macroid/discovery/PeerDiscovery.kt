@@ -1,6 +1,7 @@
 package dev.macroid.discovery
 
 import dev.macroid.protocol.DEFAULT_PORT
+import dev.macroid.protocol.TailscaleHosts
 import dev.macroid.transport.PeerEndpoint
 
 data class TailscalePeer(
@@ -12,8 +13,8 @@ data class TailscalePeer(
 ) {
     val preferredHost: String
         get() = when {
-            dnsName.endsWith(".ts.net") -> dnsName
-            else -> tailscaleIps.firstOrNull { it.startsWith("100.") } ?: hostname
+            TailscaleHosts.isMagicDns(dnsName) -> dnsName
+            else -> tailscaleIps.firstOrNull { TailscaleHosts.isCgnatIpv4(it) } ?: hostname
         }
 
     fun toEndpoint(port: Int = DEFAULT_PORT): PeerEndpoint = PeerEndpoint(preferredHost, port)
@@ -22,7 +23,7 @@ data class TailscalePeer(
 /**
  * Tailscale peer discovery. v1 Android cannot query LocalAPI as reliably as
  * macOS; implementations SHOULD try:
- *  1. Manual MagicDNS / CGNAT host + QR pairing (always available)
+ *  1. Manual MagicDNS host + QR pairing (required for Android cleartext `ws://`)
  *  2. Tailscale Android intents / status extras when present
  */
 interface PeerDiscovery {
