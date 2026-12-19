@@ -31,7 +31,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -154,11 +153,12 @@ fun StatusScreen(
                     onSendFile = onSendFile
                 )
             }
-            FileDropSection(
+            TransferCard(
                 state = state,
                 onAccept = onAcceptFileDrop,
                 onDecline = onDeclineFileDrop,
-                onCancel = onCancelFileDrop
+                onCancelFileDrop = onCancelFileDrop,
+                onCancelMedia = onCancelMedia
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -179,16 +179,6 @@ fun StatusScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            state.mediaProgress?.let { progress ->
-                Text(state.mediaTransferLabel ?: stringResource(R.string.media_sending))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(onClick = onCancelMedia, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.media_transfer_cancel))
-                }
             }
             RecentList(
                 items = state.recentItems,
@@ -243,60 +233,6 @@ private fun PrimaryActionRow(
         ) {
             Text(stringResource(R.string.send_file))
         }
-    }
-}
-
-@Composable
-private fun FileDropSection(
-    state: MacroidUiState,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
-    onCancel: () -> Unit
-) {
-    state.pendingFileDrop?.let { pending ->
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(MacroidSpacing.card),
-                verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
-            ) {
-                Text(stringResource(R.string.file_drop_incoming_title), style = MaterialTheme.typography.titleMedium)
-                Text(pending.filename, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    stringResource(R.string.file_drop_incoming_body, pending.byteLength, pending.senderName),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
-                    Button(onClick = onAccept) { Text(stringResource(R.string.file_drop_accept)) }
-                    OutlinedButton(onClick = onDecline) { Text(stringResource(R.string.file_drop_decline)) }
-                }
-            }
-        }
-    }
-    state.fileDropProgress?.let { progress ->
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(MacroidSpacing.card),
-                verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
-            ) {
-                Text(
-                    if (progress.direction == "in") {
-                        stringResource(R.string.file_drop_receiving, progress.filename)
-                    } else {
-                        stringResource(R.string.file_drop_sending, progress.filename)
-                    }
-                )
-                LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth())
-                Text("${progress.bytesTransferred} / ${progress.byteLength}")
-                TextButton(onClick = onCancel) { Text(stringResource(R.string.file_drop_cancel)) }
-            }
-        }
-    }
-    state.lastReceivedFile?.let { name ->
-        Text(
-            stringResource(R.string.file_drop_saved, name),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 

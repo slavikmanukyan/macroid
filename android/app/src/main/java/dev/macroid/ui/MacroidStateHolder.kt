@@ -2,9 +2,13 @@ package dev.macroid.ui
 
 import dev.macroid.service.ConnectionStatus
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * StateFlow-driven holder for Compose screens. Kept free of Android framework
@@ -12,10 +16,13 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class MacroidStateHolder(
     initial: MacroidUiState = MacroidUiState(),
-    private val onState: (MacroidUiState) -> Unit = {}
+    private val onState: (MacroidUiState) -> Unit = {},
+    private val completionAutoDismissMs: Long = TransferUi.COMPLETION_DISMISS_MS,
+    private val completionScope: CoroutineScope? = null
 ) {
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<MacroidUiState> = _state.asStateFlow()
+    private var lastReceivedClearJob: Job? = null
 
     fun replace(next: MacroidUiState) {
         _state.value = next
@@ -178,7 +185,17 @@ class MacroidStateHolder(
     }
 
     fun setLastReceivedFile(name: String?) {
+        lastReceivedClearJob?.cancel()
+        lastReceivedClearJob = null
         replace(_state.value.copy(lastReceivedFile = name))
+        if (name.isNullOrBlank()) return
+        val scope = completionScope ?: return
+        lastReceivedClearJob = scope.launch {
+            delay(completionAutoDismissMs)
+            if (_state.value.lastReceivedFile == name) {
+                replace(_state.value.copy(lastReceivedFile = null))
+            }
+        }
     }
 
     companion object {

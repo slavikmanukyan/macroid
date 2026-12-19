@@ -1,5 +1,7 @@
 package dev.macroid.ui
 
+import dev.macroid.R
+import dev.macroid.i18n.StringResolver
 import dev.macroid.service.ConnectionStatus
 
 /**
@@ -7,15 +9,10 @@ import dev.macroid.service.ConnectionStatus
  * paired Mac is unreachable; connected sessions stay quiet.
  */
 object TailscaleHint {
-    const val TAILSCALE_DOWN =
-        "Tailscale does not look connected on this phone. Open Tailscale and confirm both devices are on the same tailnet."
-    const val UNREACHABLE =
-        "Tailscale is up, but MagicDNS did not resolve or the Mac did not answer. Confirm Macroid is running on the Mac."
-
-    fun message(tailscaleUp: Boolean, status: ConnectionStatus): String {
+    fun message(strings: StringResolver, tailscaleUp: Boolean, status: ConnectionStatus): String {
         return when {
-            !tailscaleUp -> TAILSCALE_DOWN
-            status == ConnectionStatus.UNREACHABLE -> UNREACHABLE
+            !tailscaleUp -> strings.get(R.string.tailscale_hint_offline)
+            status == ConnectionStatus.UNREACHABLE -> strings.get(R.string.tailscale_hint_unreachable)
             else -> ""
         }
     }

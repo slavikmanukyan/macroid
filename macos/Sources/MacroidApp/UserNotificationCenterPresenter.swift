@@ -4,14 +4,17 @@ import UserNotifications
 
 /// Production presenter. Failures are swallowed so an unsigned local build
 /// still runs clipboard sync when banners cannot be posted.
-final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPresenting, UNUserNotificationCenterDelegate, @unchecked Sendable {
+final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPresenting, FileDropNotificationPresenting, UNUserNotificationCenterDelegate, @unchecked Sendable {
     var onAction: (@Sendable (String, String, String?) -> Void)?
     var onDismiss: (@Sendable (String) -> Void)?
+    var onAccept: (@Sendable (String?) -> Void)?
+    var onDecline: (@Sendable (String?) -> Void)?
 
     private let center: UNUserNotificationCenter
     private let lock = NSLock()
     private var suppressedDismissals: Set<String> = []
     private var categories = ActiveNotificationCategorySet()
+    private var presentedFileDropTransferId: String?
 
     init(center: UNUserNotificationCenter = .current()) {
         self.center = center
@@ -68,6 +71,61 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         center.removePendingNotificationRequests(withIdentifiers: [key])
     }
 
+    func presentIncomingFileDrop(_ offer: IncomingFileDropNotification) async {
+        let accept = UNNotificationAction(
+            identifier: FileDropNotificationAction.accept,
+            title: "Accept",
+            options: [.foreground]
+        )
+        let decline = UNNotificationAction(
+            identifier: FileDropNotificationAction.decline,
+            title: "Decline",
+            options: []
+        )
+        let category = UNNotificationCategory(
+            identifier: FileDropNotificationAction.categoryId,
+            actions: [accept, decline],
+            intentIdentifiers: [],
+            options: []
+        )
+        let active = withLock { categories.upsert(category) }
+        center.setNotificationCategories(Set(active))
+
+        let content = UNMutableNotificationContent()
+        content.title = offer.title
+        content.body = offer.body
+        content.sound = .default
+        content.categoryIdentifier = FileDropNotificationAction.categoryId
+        content.userInfo = [
+            "macroidFileDrop": true,
+            FileDropNotificationAction.transferIdKey: offer.transferId
+        ]
+        content.threadIdentifier = FileDropNotificationAction.notificationId
+        withLock { presentedFileDropTransferId = offer.transferId }
+
+        let request = UNNotificationRequest(
+            identifier: FileDropNotificationAction.notificationId,
+            content: content,
+            trigger: nil
+        )
+        try? await center.add(request)
+    }
+
+    func dismissIncomingFileDrop(matching transferId: String?) async {
+        let shouldDismiss = withLock { () -> Bool in
+            if let transferId, let current = presentedFileDropTransferId, current != transferId {
+                return false
+            }
+            presentedFileDropTransferId = nil
+            return true
+        }
+        guard shouldDismiss else { return }
+        let active = withLock { categories.remove(identifier: FileDropNotificationAction.categoryId) }
+        center.setNotificationCategories(Set(active))
+        center.removeDeliveredNotifications(withIdentifiers: [FileDropNotificationAction.notificationId])
+        center.removePendingNotificationRequests(withIdentifiers: [FileDropNotificationAction.notificationId])
+    }
+
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
@@ -79,6 +137,11 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        if response.notification.request.identifier == FileDropNotificationAction.notificationId
+            || (response.notification.request.content.userInfo["macroidFileDrop"] as? Bool) == true {
+            handleFileDropResponse(response)
+            return
+        }
         let key = (response.notification.request.content.userInfo["macroidKey"] as? String)
             ?? response.notification.request.identifier
         pruneCategory(for: key)
@@ -92,6 +155,18 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         }
         let reply = (response as? UNTextInputNotificationResponse)?.userText
         onAction?(key, response.actionIdentifier, reply)
+    }
+
+    private func handleFileDropResponse(_ response: UNNotificationResponse) {
+        let transferId = response.notification.request.content.userInfo[FileDropNotificationAction.transferIdKey] as? String
+        switch response.actionIdentifier {
+        case FileDropNotificationAction.accept:
+            onAccept?(transferId)
+        case FileDropNotificationAction.decline:
+            onDecline?(transferId)
+        default:
+            break
+        }
     }
 
     private func pruneCategory(for key: String) {

@@ -30,6 +30,9 @@ enum SyncStatus: String, Equatable, Sendable, CaseIterable {
         }
     }
 
+    /// Incoming-arrow symbol shown while a file-drop offer is waiting for confirmation.
+    static let pendingFileDropMenuBarSymbol = "arrow.down.circle.fill"
+
     var menuBarSymbol: String {
         switch self {
         case .connected: return "rectangle.on.rectangle.fill"
@@ -37,6 +40,10 @@ enum SyncStatus: String, Equatable, Sendable, CaseIterable {
         case .paused: return "pause.rectangle"
         case .tailscaleOffline: return "wifi.slash"
         }
+    }
+
+    func menuBarSymbol(pendingFileDrop: Bool) -> String {
+        pendingFileDrop ? Self.pendingFileDropMenuBarSymbol : menuBarSymbol
     }
 
     var badgeSymbol: String {
@@ -127,7 +134,7 @@ struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
 
     var preview: String {
         if kind == .image {
-            return "Image · \(byteLength) bytes"
+            return "Image · \(TransferFormatting.fileSize(byteLength))"
         }
         let collapsed = text
             .replacingOccurrences(of: "\n", with: " ")

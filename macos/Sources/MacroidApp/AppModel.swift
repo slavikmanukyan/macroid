@@ -28,9 +28,13 @@ final class AppModel {
     private(set) var peerSessionActive = false
     private(set) var mediaProgress: Double?
     private(set) var mediaTransferLabel: String?
+    private(set) var mediaTransferInbound = false
+    private(set) var mediaBytesTransferred: Int?
+    private(set) var mediaByteLength: Int?
     private(set) var pendingFileDrop: PendingFileDrop?
     private(set) var fileDropProgress: FileDropProgress?
     private(set) var lastReceivedFileName: String?
+    private(set) var lastReceivedFileURL: URL?
     private(set) var peerSupportsFileDrop = false
 
     var autoSync: Bool
@@ -62,6 +66,8 @@ final class AppModel {
     let fileDrop: FileDropEngine
     private let notificationMirror: NotificationMirrorController
     private let notificationPresenter: any MirroredNotificationPresenting
+    private let fileDropNotificationPresenter: any FileDropNotificationPresenting
+    private let fileDropCompletionDismissDelay: TimeInterval
     private(set) var peerCapabilities: Set<String> = Set(DeviceHello.v1Capabilities)
     private let actionExecutor: any ActionExecuting
 
@@ -75,6 +81,7 @@ final class AppModel {
     private var advertisedHostName: String?
     private var outboundImageTransferId: LowercaseUUID?
     private var outboundImageCancelled = false
+    private var lastReceivedDismissTask: Task<Void, Never>?
 
     init(
         discovery: any TailscaleDiscovering,
@@ -91,6 +98,8 @@ final class AppModel {
         hostTokenStore: (any TokenStore)? = nil,
         fileDrop: FileDropEngine = FileDropEngine(),
         notificationPresenter: (any MirroredNotificationPresenting)? = nil,
+        fileDropNotificationPresenter: (any FileDropNotificationPresenting)? = nil,
+        fileDropCompletionDismissDelay: TimeInterval = 8,
         actionExecutor: any ActionExecuting = NativeActionExecutor(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
@@ -114,6 +123,9 @@ final class AppModel {
         let presenter = notificationPresenter ?? NoOpMirroredNotificationPresenter()
         self.notificationPresenter = presenter
         self.notificationMirror = NotificationMirrorController(presenter: presenter)
+        let fileDropPresenter = fileDropNotificationPresenter ?? NoOpFileDropNotificationPresenter()
+        self.fileDropNotificationPresenter = fileDropPresenter
+        self.fileDropCompletionDismissDelay = fileDropCompletionDismissDelay
 
         let settings = settingsStore.load()
         self.autoSync = settings.autoSync
@@ -133,8 +145,22 @@ final class AppModel {
         self.notificationMirror.sendAction = { [weak self] key, actionId, reply, peerId in
             await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply, to: peerId)
         }
+        fileDropPresenter.onAccept = { [weak self] transferId in
+            Task { @MainActor in
+                await self?.handleFileDropNotificationAction(accept: true, transferId: transferId)
+            }
+        }
+        fileDropPresenter.onDecline = { [weak self] transferId in
+            Task { @MainActor in
+                await self?.handleFileDropNotificationAction(accept: false, transferId: transferId)
+            }
+        }
         reloadPairedPeers()
         recomputeStatus()
+    }
+
+    var menuBarSymbol: String {
+        status.menuBarSymbol(pendingFileDrop: pendingFileDrop != nil)
     }
 
     var activePeer: PairedPeer? { pairedPeers.first }
@@ -246,8 +272,7 @@ final class AppModel {
         if let transferId = outboundImageTransferId {
             Task { await sendImageCancel(transferId, reason: "user_cancelled") }
         }
-        mediaProgress = nil
-        mediaTransferLabel = nil
+        clearMediaProgress()
         lastActionMessage = "Media transfer cancelled."
     }
 
@@ -738,8 +763,7 @@ final class AppModel {
         case .clipboardImageCancel:
             if let cancel = try? EnvelopePayload.decode(ClipboardImageCancel.self, from: envelope) {
                 (clipboard as? any ClipboardImageApplying)?.cancelImageTransfer(cancel.transferId.description)
-                mediaProgress = nil
-                mediaTransferLabel = nil
+                clearMediaProgress()
             }
         default:
             return
@@ -836,14 +860,17 @@ final class AppModel {
         outboundImageCancelled = false
         outboundImageTransferId = chunks.first?.transferId
         mediaTransferLabel = "Sending image"
+        mediaTransferInbound = false
+        mediaByteLength = image.data.count
+        mediaBytesTransferred = 0
         mediaProgress = 0
+        var sentBytes = 0
         for (index, chunk) in chunks.enumerated() {
             if outboundImageCancelled {
                 if let transferId = outboundImageTransferId {
                     await sendImageCancel(transferId, reason: "user_cancelled")
                 }
-                mediaProgress = nil
-                mediaTransferLabel = nil
+                clearMediaProgress()
                 return
             }
             let envelope = AnyEnvelope(
@@ -852,10 +879,11 @@ final class AppModel {
                 payload: try EnvelopePayload.encode(chunk)
             )
             try await sender.send(envelope)
+            sentBytes += chunk.chunkByteLength
+            mediaBytesTransferred = sentBytes
             mediaProgress = Double(index + 1) / Double(chunks.count)
         }
-        mediaProgress = nil
-        mediaTransferLabel = nil
+        clearMediaProgress()
         outboundImageTransferId = nil
         historyStore.record(
             text: "[image] \(image.mimeType) \(image.width)×\(image.height)",
@@ -898,6 +926,9 @@ final class AppModel {
             return
         }
         mediaTransferLabel = "Receiving image"
+        mediaTransferInbound = true
+        mediaByteLength = image.byteLength
+        mediaBytesTransferred = min(image.byteLength, (image.chunkIndex + 1) * max(image.chunkByteLength, 1))
         mediaProgress = Double(image.chunkIndex + 1) / Double(max(image.chunkCount, 1))
         let outcome: (result: ClipboardApplyResult?, assembled: Data?)
         if let controller = clipboard as? PasteboardController {
@@ -920,12 +951,10 @@ final class AppModel {
                     direction: .remote
                 )
                 publishHistory()
-                mediaProgress = nil
-                mediaTransferLabel = nil
+                clearMediaProgress()
             } else if result.status == .rejected {
                 lastError = "Inbound clipboard image was rejected."
-                mediaProgress = nil
-                mediaTransferLabel = nil
+                clearMediaProgress()
             }
             await sendClipboardAck(result, messageId: envelope.id, to: envelope.sourceDeviceId.description)
         }
@@ -1092,8 +1121,12 @@ final class AppModel {
         case .disconnected:
             peerSessionActive = false
             fileDrop.pauseInboundOnDisconnect()
+            let dismissedTransferId = pendingFileDrop?.offer.transferId.description
             pendingFileDrop = nil
             fileDropProgress = fileDrop.outboundProgress
+            if let dismissedTransferId {
+                await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: dismissedTransferId)
+            }
         }
         recomputeStatus()
     }
@@ -1317,10 +1350,12 @@ final class AppModel {
     }
 
     func acceptIncomingFileDrop() async {
+        let transferId = pendingFileDrop?.offer.transferId.description
         do {
             let accept = try fileDrop.acceptPending()
             pendingFileDrop = nil
             fileDropProgress = fileDrop.inboundProgress
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try await sendFileDropEnvelope(type: .fileDropAccept, payload: accept)
         } catch {
             lastError = "Could not accept the incoming file."
@@ -1328,9 +1363,11 @@ final class AppModel {
     }
 
     func declineIncomingFileDrop() async {
+        let transferId = pendingFileDrop?.offer.transferId.description
         do {
             let decline = try fileDrop.decline()
             pendingFileDrop = nil
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try await sendFileDropEnvelope(type: .fileDropAccept, payload: decline)
             lastActionMessage = "Declined the incoming file."
         } catch {
@@ -1339,11 +1376,26 @@ final class AppModel {
     }
 
     func cancelFileDrop() async {
+        let transferId = pendingFileDrop?.offer.transferId.description
         if let cancel = fileDrop.cancelOutbound() ?? fileDrop.cancelInbound() {
             pendingFileDrop = nil
             fileDropProgress = nil
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
             lastActionMessage = "File transfer cancelled."
+        }
+    }
+
+    private func handleFileDropNotificationAction(accept: Bool, transferId: String?) async {
+        guard let transferId else { return }
+        guard pendingFileDrop?.offer.transferId.description == transferId else {
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
+            return
+        }
+        if accept {
+            await acceptIncomingFileDrop()
+        } else {
+            await declineIncomingFileDrop()
         }
     }
 
@@ -1363,6 +1415,9 @@ final class AppModel {
                 pendingFileDrop = fileDrop.pendingIncoming
                 fileDropProgress = fileDrop.inboundProgress ?? fileDrop.outboundProgress
                 lastActionMessage = "The peer cancelled the file transfer."
+                if pendingFileDrop == nil {
+                    await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: cancel.transferId.description)
+                }
             }
         default:
             return
@@ -1378,6 +1433,23 @@ final class AppModel {
         do {
             pendingFileDrop = try fileDrop.handleOffer(offer, senderName: senderName)
             lastActionMessage = "Incoming file \(pendingFileDrop?.sanitizedFilename ?? offer.filename) needs confirmation."
+            if let pending = pendingFileDrop {
+                await fileDropNotificationPresenter.requestAuthorization()
+                guard pendingFileDrop?.offer.transferId == offer.transferId else { return }
+                await fileDropNotificationPresenter.presentIncomingFileDrop(
+                    IncomingFileDropNotification(
+                        transferId: pending.offer.transferId.description,
+                        filename: pending.sanitizedFilename,
+                        byteLength: pending.offer.byteLength,
+                        senderName: pending.senderName
+                    )
+                )
+                if pendingFileDrop?.offer.transferId != offer.transferId {
+                    await fileDropNotificationPresenter.dismissIncomingFileDrop(
+                        matching: offer.transferId.description
+                    )
+                }
+            }
         } catch FileDropError.invalidFilename {
             let decline = FileDropAccept(
                 transferId: offer.transferId,
@@ -1442,6 +1514,7 @@ final class AppModel {
         if let cancel = fileDrop.cancelInbound() {
             pendingFileDrop = nil
             fileDropProgress = fileDrop.outboundProgress
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: cancel.transferId.description)
             try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
             lastActionMessage = "File transfer cancelled."
         }
@@ -1456,7 +1529,7 @@ final class AppModel {
         do {
             let saved = try await fileDrop.completeInbound(complete)
             fileDropProgress = nil
-            lastReceivedFileName = saved.lastPathComponent
+            noteReceivedFile(saved)
             lastActionMessage = "Saved \(saved.lastPathComponent) to Downloads."
             lastError = nil
         } catch FileDropError.cancelled {
@@ -1465,6 +1538,39 @@ final class AppModel {
             fileDropProgress = nil
             lastError = "The received file failed SHA-256 verification and was discarded."
         }
+    }
+
+    func revealLastReceivedFile() {
+        guard let url = lastReceivedFileURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func clearLastReceivedFile() {
+        lastReceivedDismissTask?.cancel()
+        lastReceivedDismissTask = nil
+        lastReceivedFileName = nil
+        lastReceivedFileURL = nil
+    }
+
+    private func noteReceivedFile(_ url: URL) {
+        lastReceivedDismissTask?.cancel()
+        lastReceivedFileName = url.lastPathComponent
+        lastReceivedFileURL = url
+        let delay = fileDropCompletionDismissDelay
+        lastReceivedDismissTask = Task { [weak self] in
+            let nanoseconds = UInt64(max(0, delay) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanoseconds)
+            guard !Task.isCancelled else { return }
+            self?.clearLastReceivedFile()
+        }
+    }
+
+    private func clearMediaProgress() {
+        mediaProgress = nil
+        mediaTransferLabel = nil
+        mediaTransferInbound = false
+        mediaBytesTransferred = nil
+        mediaByteLength = nil
     }
 
     private func pumpOutboundChunks() async throws {

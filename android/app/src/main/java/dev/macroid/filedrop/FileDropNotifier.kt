@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.text.format.Formatter
 import androidx.core.app.NotificationCompat
 import dev.macroid.R
 import dev.macroid.service.FileDropActionReceiver
@@ -30,11 +31,13 @@ object FileDropNotifier {
             Intent(context, FileDropActionReceiver::class.java).setAction(FileDropActionReceiver.ACTION_DECLINE),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val size = Formatter.formatShortFileSize(context, byteLength.toLong())
+        val body = context.getString(R.string.file_drop_notification_body, filename, size, senderName)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_macroid)
             .setContentTitle(context.getString(R.string.file_drop_incoming_title))
-            .setContentText("$filename ($byteLength bytes) from $senderName")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$filename ($byteLength bytes) from $senderName"))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .addAction(0, context.getString(R.string.file_drop_accept), accept)
             .addAction(0, context.getString(R.string.file_drop_decline), decline)
             .setAutoCancel(true)
