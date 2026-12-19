@@ -13,11 +13,17 @@ import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
 import dev.macroid.discovery.MacroidQrParser
 import dev.macroid.discovery.TailscaleInterfaces
+import dev.macroid.protocol.ClipboardCapabilities
 import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardSnapshot
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.DeviceHello
+import dev.macroid.protocol.Envelope
+import dev.macroid.protocol.MacroidJson
+import dev.macroid.protocol.MessageHandling
+import dev.macroid.protocol.MessageTypes
+import dev.macroid.protocol.PreparedClipboardImage
 import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.EncryptedTokenStore
 import dev.macroid.transport.MacroidTransport
@@ -56,8 +62,13 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var orchestrator: SyncOrchestrator
     private lateinit var tokenStore: TokenStore
     private lateinit var clipboardEngine: ClipboardEngine
+    private lateinit var clipboardAccess: AndroidClipboardAccess
     private lateinit var transport: MacroidTransport
     private lateinit var localDeviceId: String
+    @Volatile
+    private var mediaCancelled = false
+    @Volatile
+    private var peerCapabilities: List<String> = DeviceHello.V1_CAPABILITIES
     private lateinit var shizukuController: ShizukuClipboardController
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
@@ -96,11 +107,16 @@ object MacroidRuntime : ClipboardPushTrigger {
             localDeviceId = deviceId,
             helloFactory = { localHello() }
         )
+        clipboardAccess = AndroidClipboardAccess(appContext)
         clipboardEngine = ClipboardEngine(
-            clipboard = AndroidClipboardAccess(appContext),
+            clipboard = clipboardAccess,
             localDeviceId = deviceId
         )
         clipboardEngine.syncSensitive = prefs.getBoolean(KEY_SYNC_SENSITIVE, false)
+        clipboardEngine.syncMedia = prefs.getBoolean(KEY_SYNC_MEDIA, true)
+        clipboardEngine.maxImageBytes = prefs.getInt(KEY_MAX_IMAGE_BYTES, 8_388_608)
+        clipboardAccess.maxImageBytes = clipboardEngine.maxImageBytes
+        clipboardAccess.maxImageDimension = prefs.getInt(KEY_MAX_IMAGE_DIMENSION, 4096)
         ClipboardPushBus.bind(clipboardEngine)
         MacroidClientRegistry.pairingClient = transport.pairing
         MacroidClientRegistry.socketClient = TlsAwareSocketClient(transport.socket) {
@@ -115,7 +131,45 @@ object MacroidRuntime : ClipboardPushTrigger {
                 recordInboundRecent(update)
             }
         )
+        clipboardHandler.peerSupportsImage = { peerSupportsImage() }
+        clipboardHandler.peerSupportsHtml = { peerSupportsHtml() }
+        clipboardHandler.onImageRequest = { image -> sendImage(image, quiet = true) }
+        clipboardHandler.onImageProgress = { progress, label ->
+            if (progress < 0f) {
+                stateHolder.setMediaProgress(null, null)
+            } else {
+                stateHolder.setMediaProgress(progress, label.ifBlank { "Receiving image" })
+            }
+            publish()
+        }
+        clipboardHandler.onImageApplied = { image ->
+            coordinator.noteRemoteApply(
+                ClipboardSnapshot("[image]", image.sha256, image.byteLength)
+            )
+            stateHolder.addRecent(
+                SyncedClipboardItem(
+                    text = "[image] ${image.mimeType} ${image.width}×${image.height}",
+                    sha256 = image.sha256,
+                    direction = "in"
+                )
+            )
+            stateHolder.setMediaProgress(null, null)
+            publish()
+        }
+        clipboardEngine.onImageOutbound = { image, _ ->
+            scope.launch { sendImage(image, quiet = false) }
+        }
         transport.session.register(clipboardHandler)
+        transport.session.register(object : MessageHandling {
+            override val namespace: String = "device"
+            override suspend fun handle(envelope: Envelope) {
+                if (envelope.type != MessageTypes.DEVICE_HELLO) return
+                val hello = runCatching {
+                    MacroidJson.decodePayload<DeviceHello>(envelope.payload)
+                }.getOrNull() ?: return
+                peerCapabilities = hello.capabilities
+            }
+        })
         orchestrator = SyncOrchestrator(
             pairingClient = MacroidClientRegistry.pairing(),
             socketClient = MacroidClientRegistry.socket(),
@@ -169,8 +223,19 @@ object MacroidRuntime : ClipboardPushTrigger {
         appContext.startForegroundService(intent)
     }
 
+    fun onAppFocusedMedia() {
+        if (!initialized) return
+        if (!peerSupportsImage()) return
+        if (!stateHolder.state.value.autoSyncOnFocus) return
+        if (clipboardEngine.snapshotImageForRequest() == null) return
+        clipboardEngine.requestPush(dev.macroid.clipboard.ClipboardPushReason.APP_FOCUS)
+    }
+
     fun onAppFocused(text: String?, sensitive: Boolean = false) {
         if (!initialized) return
+        if (peerSupportsImage() && clipboardEngine.snapshotImageForRequest() != null) {
+            return
+        }
         scope.launch {
             val auto = stateHolder.state.value.autoSyncOnFocus
             when (val decision = coordinator.evaluateFocus(text, auto)) {
@@ -182,12 +247,24 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     fun onExplicitText(text: String?, reason: ClipboardPushReason, sensitive: Boolean = false) {
         if (!initialized) return
+        if (peerSupportsImage()) {
+            val image = clipboardEngine.snapshotImageForRequest()
+            if (image != null) {
+                clipboardEngine.requestPush(reason)
+                return
+            }
+        }
         scope.launch {
             when (val decision = coordinator.evaluateExplicit(text, reason)) {
                 is PushDecision.Send -> send(decision, sensitive)
                 is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
             }
         }
+    }
+
+    fun focusedClipIsImage(): Boolean {
+        if (!initialized) return false
+        return peerSupportsImage() && clipboardEngine.snapshotImageForRequest() != null
     }
 
     suspend fun handleSnapshot(snapshot: ClipboardSnapshot, reason: ClipboardPushReason) {
@@ -357,6 +434,44 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     fun syncSensitive(): Boolean = stateHolder.state.value.syncSensitive
 
+    fun setSyncMedia(enabled: Boolean) {
+        stateHolder.setSyncMedia(enabled)
+        if (::clipboardEngine.isInitialized) {
+            clipboardEngine.syncMedia = enabled
+        }
+        prefs.edit().putBoolean(KEY_SYNC_MEDIA, enabled).apply()
+        publish()
+    }
+
+    fun setMaxImageBytes(value: Int) {
+        stateHolder.setMaxImageBytes(value)
+        val sanitized = stateHolder.state.value.maxImageBytes
+        if (::clipboardEngine.isInitialized) {
+            clipboardEngine.maxImageBytes = sanitized
+        }
+        if (::clipboardAccess.isInitialized) {
+            clipboardAccess.maxImageBytes = sanitized
+        }
+        prefs.edit().putInt(KEY_MAX_IMAGE_BYTES, sanitized).apply()
+        publish()
+    }
+
+    fun setMaxImageDimension(value: Int) {
+        stateHolder.setMaxImageDimension(value)
+        val sanitized = stateHolder.state.value.maxImageDimension
+        if (::clipboardAccess.isInitialized) {
+            clipboardAccess.maxImageDimension = sanitized
+        }
+        prefs.edit().putInt(KEY_MAX_IMAGE_DIMENSION, sanitized).apply()
+        publish()
+    }
+
+    fun cancelMediaTransfer() {
+        mediaCancelled = true
+        stateHolder.setMediaProgress(null, null)
+        publish(feedback = "Media transfer cancelled")
+    }
+
     fun setSyncSensitive(enabled: Boolean) {
         stateHolder.setSyncSensitive(enabled)
         if (::clipboardEngine.isInitialized) {
@@ -416,12 +531,27 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
     }
 
+    private fun localCapabilities(): List<String> =
+        if (stateHolder.state.value.syncMedia) DeviceHello.V11_CAPABILITIES else DeviceHello.V1_CAPABILITIES
+
+    private fun peerSupportsImage(): Boolean =
+        stateHolder.state.value.syncMedia &&
+            ClipboardCapabilities.imageEnabled(localCapabilities(), peerCapabilities)
+
+    private fun peerSupportsHtml(): Boolean =
+        stateHolder.state.value.syncMedia &&
+            ClipboardCapabilities.htmlEnabled(localCapabilities(), peerCapabilities)
+
     private fun localHello(): DeviceHello = DeviceHello(
         deviceId = localDeviceId,
         deviceName = "Android",
         platform = "android",
         appVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug"),
-        capabilities = DeviceHello.V1_CAPABILITIES
+        capabilities = if (stateHolder.state.value.syncMedia) {
+            DeviceHello.V11_CAPABILITIES
+        } else {
+            DeviceHello.V1_CAPABILITIES
+        }
     )
 
     private suspend fun send(decision: PushDecision.Send, sensitive: Boolean, quiet: Boolean = false) {
@@ -438,12 +568,16 @@ object MacroidRuntime : ClipboardPushTrigger {
             return
         }
         val outbound = stampOutbound(decision, sensitive)
+        val html = if (peerSupportsHtml()) outbound?.update?.html else null
+        val rtf = if (peerSupportsHtml()) outbound?.update?.rtf else null
         val sent = orchestrator.push(
             snapshot = decision.snapshot,
             reason = decision.reason,
             timestamp = outbound?.stamp?.timestamp,
             sensitive = outbound?.update?.sensitive,
             originApp = outbound?.update?.originApp,
+            html = html,
+            rtf = rtf,
         )
         if (sent) {
             stateHolder.addRecent(
@@ -483,10 +617,16 @@ object MacroidRuntime : ClipboardPushTrigger {
         val syncEnabled = prefs.getBoolean(KEY_SYNC_ENABLED, true)
         val autoSync = prefs.getBoolean(KEY_AUTO_SYNC, true)
         val syncSensitive = prefs.getBoolean(KEY_SYNC_SENSITIVE, false)
+        val syncMedia = prefs.getBoolean(KEY_SYNC_MEDIA, true)
+        val maxImageBytes = prefs.getInt(KEY_MAX_IMAGE_BYTES, 8_388_608)
+        val maxImageDimension = prefs.getInt(KEY_MAX_IMAGE_DIMENSION, 4096)
         val shizukuAutoSync = prefs.getBoolean(KEY_SHIZUKU_AUTO_SYNC, false)
         stateHolder.setSyncEnabled(syncEnabled)
         stateHolder.setAutoSyncOnFocus(autoSync)
         stateHolder.setSyncSensitive(syncSensitive)
+        stateHolder.setSyncMedia(syncMedia)
+        stateHolder.setMaxImageBytes(maxImageBytes)
+        stateHolder.setMaxImageDimension(maxImageDimension)
         stateHolder.setShizukuAutoSync(shizukuAutoSync)
         if (::clipboardEngine.isInitialized) {
             clipboardEngine.syncSensitive = syncSensitive
@@ -498,6 +638,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         val tls = prefs.getBoolean(KEY_TLS, false)
         val peerId = prefs.getString(KEY_PEER_ID, "") ?: ""
         val peerName = prefs.getString(KEY_PEER_NAME, host) ?: host
+        peerCapabilities = DeviceHello.V1_CAPABILITIES
         orchestrator.restore(
             PairedSession(
                 endpoint = PeerEndpoint(host, port),
@@ -600,4 +741,46 @@ object MacroidRuntime : ClipboardPushTrigger {
     private const val KEY_AUTO_SYNC = "auto_sync_on_focus"
     private const val KEY_SYNC_SENSITIVE = "sync_sensitive"
     private const val KEY_SHIZUKU_AUTO_SYNC = "shizuku_auto_sync"
+    private const val KEY_SYNC_MEDIA = "sync_media"
+    private const val KEY_MAX_IMAGE_BYTES = "max_image_bytes"
+    private const val KEY_MAX_IMAGE_DIMENSION = "max_image_dimension"
+
+    private suspend fun sendImage(image: PreparedClipboardImage, quiet: Boolean) {
+        if (orchestrator.session == null) {
+            if (!quiet) publish(feedback = "Pair with a Mac before pushing")
+            return
+        }
+        if (!stateHolder.state.value.syncEnabled || stateHolder.state.value.paused) return
+        if (!stateHolder.state.value.syncMedia) return
+        if (!peerSupportsImage()) {
+            if (!quiet) publish(feedback = "The paired Mac does not advertise clipboard.image")
+            return
+        }
+        mediaCancelled = false
+        stateHolder.setMediaProgress(0f, "Sending image")
+        publish()
+        val sent = orchestrator.pushImage(
+            image = image,
+            cancelled = { mediaCancelled },
+            onProgress = { progress ->
+                stateHolder.setMediaProgress(progress.toFloat(), "Sending image")
+                publish()
+            },
+        )
+        stateHolder.setMediaProgress(null, null)
+        if (sent) {
+            stateHolder.addRecent(
+                SyncedClipboardItem(
+                    text = "[image] ${image.mimeType} ${image.width}×${image.height}",
+                    sha256 = image.sha256,
+                    direction = "out"
+                )
+            )
+            if (!quiet) publish(feedback = "Clipboard image pushed") else publish()
+        } else if (!quiet) {
+            publish(feedback = if (mediaCancelled) "Media transfer cancelled" else "Could not reach the paired Mac")
+        } else {
+            publish()
+        }
+    }
 }

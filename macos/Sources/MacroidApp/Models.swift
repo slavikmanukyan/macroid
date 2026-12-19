@@ -92,6 +92,7 @@ struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
     let recordedAt: Date
     let originApp: String?
     let direction: Direction
+    var kind: Kind
 
     enum Direction: String, Sendable {
         case local
@@ -99,7 +100,35 @@ struct ClipboardHistoryEntry: Identifiable, Equatable, Sendable {
         case manualPush
     }
 
+    init(
+        id: UUID,
+        text: String,
+        sha256: String,
+        byteLength: Int,
+        recordedAt: Date,
+        originApp: String?,
+        direction: Direction,
+        kind: Kind = .text
+    ) {
+        self.id = id
+        self.text = text
+        self.sha256 = sha256
+        self.byteLength = byteLength
+        self.recordedAt = recordedAt
+        self.originApp = originApp
+        self.direction = direction
+        self.kind = kind
+    }
+
+    enum Kind: String, Sendable {
+        case text
+        case image
+    }
+
     var preview: String {
+        if kind == .image {
+            return "Image · \(byteLength) bytes"
+        }
         let collapsed = text
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -118,12 +147,26 @@ struct AppSettings: Equatable, Sendable {
     var autoSync: Bool
     var serverPort: Int
     var launchAtLogin: Bool
+    var syncMedia: Bool
+    var maxImageBytes: Int
+    var maxImageDimension: Int
 
     static let `default` = AppSettings(
         autoSync: true,
         serverPort: MacroidConstants.defaultPort,
-        launchAtLogin: false
+        launchAtLogin: false,
+        syncMedia: true,
+        maxImageBytes: MacroidConstants.maxClipboardImageBytes,
+        maxImageDimension: MacroidConstants.maxClipboardImageDimension
     )
+
+    static func sanitizedImageBytes(_ value: Int) -> Int {
+        min(max(value, 65_536), MacroidConstants.maxClipboardImageBytes)
+    }
+
+    static func sanitizedImageDimension(_ value: Int) -> Int {
+        min(max(value, 64), MacroidConstants.maxClipboardImageDimension)
+    }
 
     static func sanitizedPort(_ port: Int) -> Int {
         (1...65_535).contains(port) ? port : MacroidConstants.defaultPort

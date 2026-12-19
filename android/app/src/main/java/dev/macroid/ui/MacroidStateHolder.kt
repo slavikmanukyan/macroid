@@ -109,6 +109,22 @@ class MacroidStateHolder(
         replace(_state.value.copy(syncSensitive = enabled))
     }
 
+    fun setSyncMedia(enabled: Boolean) {
+        replace(_state.value.copy(syncMedia = enabled))
+    }
+
+    fun setMaxImageBytes(value: Int) {
+        replace(_state.value.copy(maxImageBytes = value.coerceIn(65_536, 8_388_608)))
+    }
+
+    fun setMaxImageDimension(value: Int) {
+        replace(_state.value.copy(maxImageDimension = value.coerceIn(64, 4096)))
+    }
+
+    fun setMediaProgress(progress: Float?, label: String?) {
+        replace(_state.value.copy(mediaProgress = progress, mediaTransferLabel = label))
+    }
+
     fun setShizukuAutoSync(enabled: Boolean) {
         replace(_state.value.copy(shizukuAutoSync = enabled))
     }

@@ -42,7 +42,8 @@ fun StatusScreen(
     onPushClipboard: () -> Unit,
     onSyncEnabledChange: (Boolean) -> Unit,
     onCopyRecent: (SyncedClipboardItem) -> Unit,
-    onClearRecent: () -> Unit
+    onClearRecent: () -> Unit,
+    onCancelMedia: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -85,6 +86,16 @@ fun StatusScreen(
             )
             state.feedback?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+            state.mediaProgress?.let { progress ->
+                Text(state.mediaTransferLabel ?: stringResource(R.string.media_sending))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(onClick = onCancelMedia, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.media_transfer_cancel))
+                }
             }
             if (!state.isPaired) {
                 Button(onClick = onPair, modifier = Modifier.fillMaxWidth()) {

@@ -58,7 +58,7 @@ Clipboard data is **sensitive by default**. Controls:
 | --- | --- |
 | Password-manager exclusions | macOS can often attribute `originApp` via the frontmost app. **Android cannot reliably verify `originApp`**: clipboard reads do not expose a trustworthy source package to third-party apps. Treat Android `originApp` as optional and untrusted. Prefer the `sensitive` flag and user-initiated push. |
 | `sensitive` flag | Sender MAY mark an update. Receivers SHOULD skip the system clipboard unless the user enabled “sync sensitive content”. |
-| Size cap | 1 MiB UTF-8. Larger payloads are not sent. |
+| Size cap | 1 MiB UTF-8 text/HTML/RTF. Images are capped at 8 MiB and 4096 px, then downscaled. Larger payloads are not sent. |
 | Empty clipboard | Allowed, but implementations MAY debounce clears (300ms) to avoid wipe storms. |
 | No cloud history | Macroid does not persist clipboard bodies. Loop prevention keeps only `lastRemoteAppliedHash` in memory. |
 | Android 10+ read restriction | Background services cannot read the clipboard. Default Android → Mac paths require a focused activity, share sheet, or app focus. |

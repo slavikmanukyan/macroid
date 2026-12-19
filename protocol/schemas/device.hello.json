@@ -45,6 +45,21 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1048576
+        },
+        "maxClipboardHtmlBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "maxClipboardImageBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8388608
+        },
+        "maxClipboardImageDimension": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
         }
       }
     }

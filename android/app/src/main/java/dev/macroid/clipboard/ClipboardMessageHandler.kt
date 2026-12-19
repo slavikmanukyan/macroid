@@ -2,6 +2,8 @@ package dev.macroid.clipboard
 
 import dev.macroid.protocol.ClipboardAck
 import dev.macroid.protocol.ClipboardRequest
+import dev.macroid.protocol.ClipboardImage
+import dev.macroid.protocol.ClipboardImageCancel
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.Envelope
 import dev.macroid.protocol.MacroidJson
@@ -34,6 +36,8 @@ class ClipboardMessageHandler(
             MessageTypes.CLIPBOARD_UPDATE -> handleUpdate(envelope)
             MessageTypes.CLIPBOARD_REQUEST -> handleRequest(envelope)
             MessageTypes.CLIPBOARD_ACK -> Unit
+            MessageTypes.CLIPBOARD_IMAGE -> handleImage(envelope)
+            MessageTypes.CLIPBOARD_IMAGE_CANCEL -> handleImageCancel(envelope)
             else -> Unit
         }
     }
@@ -66,11 +70,76 @@ class ClipboardMessageHandler(
             MacroidJson.decodePayload<ClipboardRequest>(envelope.payload)
         }.getOrElse { ClipboardRequest() }
         val mimeTypes = request.mimeTypes
-        if (mimeTypes != null && mimeTypes.none { it == ClipboardEngine.MIME_TEXT_PLAIN }) {
+        if (mimeTypes != null &&
+            mimeTypes.none {
+                it == ClipboardEngine.MIME_TEXT_PLAIN ||
+                    it == "text/html" ||
+                    it == "image/png" ||
+                    it == "image/jpeg"
+            }
+        ) {
             return
         }
+        val wantsImage = mimeTypes == null || mimeTypes.any { it == "image/png" || it == "image/jpeg" }
+        if (wantsImage && peerSupportsImage()) {
+            val image = engine.snapshotImageForRequest()
+            if (image != null) {
+                onImageRequest?.invoke(image)
+                return
+            }
+        }
         val outbound = engine.snapshotForRequest() ?: return
-        send(updateEnvelope(outbound))
+        val update = if (peerSupportsHtml()) outbound.update else outbound.update.copy(
+            html = null,
+            htmlSha256 = null,
+            htmlByteLength = null,
+            rtf = null,
+            rtfSha256 = null,
+            rtfByteLength = null,
+        )
+        send(updateEnvelope(outbound.copy(update = update)))
+    }
+
+    var onImageRequest: (suspend (dev.macroid.protocol.PreparedClipboardImage) -> Unit)? = null
+    var onImageApplied: ((ClipboardImage) -> Unit)? = null
+    var onImageProgress: ((Float, String) -> Unit)? = null
+    var peerSupportsImage: () -> Boolean = { true }
+    var peerSupportsHtml: () -> Boolean = { true }
+
+    private suspend fun handleImage(envelope: Envelope) {
+        val ack = try {
+            if (!peerSupportsImage()) {
+                val rejected = ClipboardAck(envelope.id, ClipboardEngine.STATUS_REJECTED, ClipboardEngine.REASON_UNSUPPORTED_MIME)
+                send(ackEnvelope(rejected))
+                return
+            }
+            val image = MacroidJson.decodePayload<ClipboardImage>(envelope.payload)
+            onImageProgress?.invoke(
+                (image.chunkIndex + 1).toFloat() / image.chunkCount.coerceAtLeast(1).toFloat(),
+                "Receiving image",
+            )
+            val result = engine.applyInboundImage(
+                messageId = envelope.id,
+                timestamp = envelope.timestamp,
+                sourceDeviceId = envelope.sourceDeviceId,
+                image = image,
+            )
+            if (result.status == ClipboardEngine.STATUS_APPLIED && image.chunkIndex == image.chunkCount - 1) {
+                onImageApplied?.invoke(image)
+            }
+            result
+        } catch (_: Exception) {
+            ClipboardAck(envelope.id, ClipboardEngine.STATUS_REJECTED, "invalid_payload")
+        }
+        send(ackEnvelope(ack))
+    }
+
+    private fun handleImageCancel(envelope: Envelope) {
+        val cancel = runCatching {
+            MacroidJson.decodePayload<ClipboardImageCancel>(envelope.payload)
+        }.getOrNull() ?: return
+        engine.cancelImageTransfer(cancel.transferId)
+        onImageProgress?.invoke(-1f, "")
     }
 
     private fun ackEnvelope(ack: ClipboardAck): Envelope {

@@ -37,7 +37,9 @@ class ClipboardPushActivity : Activity() {
             sensitive = captured?.sensitive == true,
         )
         val text = captured?.text
-        val message = if (text.isNullOrEmpty()) {
+        val message = if (MacroidRuntime.focusedClipIsImage()) {
+            getString(R.string.push_clipboard_sent)
+        } else if (text.isNullOrEmpty()) {
             getString(R.string.push_clipboard_empty)
         } else {
             getString(R.string.push_clipboard_sent)

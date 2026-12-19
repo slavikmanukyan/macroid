@@ -7,6 +7,7 @@ final class FakePasteboard: PasteboardAccessing, @unchecked Sendable {
     private var storedChangeCount = 0
     private var storedTypes: [String] = []
     private var storedStrings: [String: String] = [:]
+    private var storedData: [String: Data] = [:]
 
     var changeCount: Int {
         lock.lock()
@@ -26,6 +27,12 @@ final class FakePasteboard: PasteboardAccessing, @unchecked Sendable {
         return storedStrings[type]
     }
 
+    func data(forType type: String) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedData[type]
+    }
+
     @discardableResult
     func clearContents() -> Int {
         lock.lock()
@@ -33,6 +40,7 @@ final class FakePasteboard: PasteboardAccessing, @unchecked Sendable {
         storedChangeCount += 1
         storedTypes = []
         storedStrings = [:]
+        storedData = [:]
         return storedChangeCount
     }
 
@@ -48,13 +56,35 @@ final class FakePasteboard: PasteboardAccessing, @unchecked Sendable {
         return true
     }
 
+    @discardableResult
+    func setData(_ data: Data, forType type: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        storedData[type] = data
+        if !storedTypes.contains(type) {
+            storedTypes.append(type)
+        }
+        storedChangeCount += 1
+        return true
+    }
+
     /// Simulate a user copy, optionally advertising extra marker types.
     func simulateLocalCopy(_ text: String, extraTypes: [String] = []) {
         lock.lock()
         defer { lock.unlock() }
         storedChangeCount += 1
         storedStrings = [PasteboardTypes.utf8PlainText: text]
+        storedData = [:]
         storedTypes = [PasteboardTypes.utf8PlainText] + extraTypes
+    }
+
+    func simulateLocalImage(_ data: Data, mimeType: String = PasteboardTypes.png) {
+        lock.lock()
+        defer { lock.unlock() }
+        storedChangeCount += 1
+        storedStrings = [:]
+        storedData = [mimeType: data]
+        storedTypes = [mimeType]
     }
 
     /// Advertise marker types without a readable string (concealed items).
@@ -63,6 +93,7 @@ final class FakePasteboard: PasteboardAccessing, @unchecked Sendable {
         defer { lock.unlock() }
         storedChangeCount += 1
         storedStrings = [:]
+        storedData = [:]
         storedTypes = types
     }
 }

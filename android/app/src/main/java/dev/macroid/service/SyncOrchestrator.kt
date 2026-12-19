@@ -2,7 +2,11 @@ package dev.macroid.service
 
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.protocol.ClipboardSnapshot
+import dev.macroid.protocol.ClipboardImage
+import dev.macroid.protocol.ClipboardImageCancel
+import dev.macroid.protocol.ClipboardImageChunks
 import dev.macroid.protocol.ClipboardUpdate
+import dev.macroid.protocol.PreparedClipboardImage
 import dev.macroid.protocol.Envelope
 import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.MessageTypes
@@ -185,6 +189,8 @@ class SyncOrchestrator(
         timestamp: String? = null,
         sensitive: Boolean? = null,
         originApp: String? = null,
+        html: String? = null,
+        rtf: String? = null,
     ): Boolean {
         if (session == null) return false
         if (!syncEnabled || paused) return false
@@ -192,13 +198,12 @@ class SyncOrchestrator(
             connect()
         }
         if (_status.value != ConnectionStatus.CONNECTED) return false
-        val payload = ClipboardUpdate(
-            mimeType = "text/plain",
+        val payload = ClipboardUpdate.utf8Text(
             text = snapshot.text,
-            sha256 = snapshot.sha256,
-            byteLength = snapshot.byteLength,
             originApp = originApp,
             sensitive = sensitive,
+            html = html,
+            rtf = rtf,
         )
         val envelope = Envelope(
             id = UUID.randomUUID().toString(),
@@ -215,5 +220,58 @@ class SyncOrchestrator(
             _status.value = ConnectionStatus.UNREACHABLE
             false
         }
+    }
+
+    suspend fun pushImage(
+        image: PreparedClipboardImage,
+        cancelled: () -> Boolean = { false },
+        onProgress: (Double) -> Unit = {},
+        sensitive: Boolean? = null,
+        originApp: String? = null,
+    ): Boolean {
+        if (session == null) return false
+        if (!syncEnabled || paused) return false
+        if (_status.value != ConnectionStatus.CONNECTED) {
+            connect()
+        }
+        if (_status.value != ConnectionStatus.CONNECTED) return false
+        val chunks = ClipboardImageChunks.split(image, sensitive = sensitive, originApp = originApp)
+        val transferId = chunks.first().transferId
+        return try {
+            chunks.forEachIndexed { index, chunk ->
+                if (cancelled()) {
+                    sendCancel(transferId)
+                    return false
+                }
+                val envelope = Envelope(
+                    id = UUID.randomUUID().toString(),
+                    type = MessageTypes.CLIPBOARD_IMAGE,
+                    timestamp = clockIso(),
+                    sourceDeviceId = localDeviceId,
+                    payload = MacroidJson.format.encodeToJsonElement(ClipboardImage.serializer(), chunk).jsonObject
+                )
+                socketClient.send(envelope)
+                onProgress((index + 1).toDouble() / chunks.size.toDouble())
+            }
+            true
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            _status.value = ConnectionStatus.UNREACHABLE
+            false
+        }
+    }
+
+    suspend fun sendCancel(transferId: String, reason: String = "user_cancelled") {
+        val envelope = Envelope(
+            id = UUID.randomUUID().toString(),
+            type = MessageTypes.CLIPBOARD_IMAGE_CANCEL,
+            timestamp = clockIso(),
+            sourceDeviceId = localDeviceId,
+            payload = MacroidJson.format.encodeToJsonElement(
+                ClipboardImageCancel.serializer(),
+                ClipboardImageCancel(transferId, reason)
+            ).jsonObject
+        )
+        runCatching { socketClient.send(envelope) }
     }
 }

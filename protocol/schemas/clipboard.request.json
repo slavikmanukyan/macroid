@@ -10,7 +10,7 @@
       "minItems": 1,
       "uniqueItems": true,
       "items": {
-        "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/mimeType"
+        "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/clipboardMimeType"
       }
     }
   }

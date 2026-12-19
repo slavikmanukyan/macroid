@@ -60,14 +60,15 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 
 ## Features
 
-| Now (v1) | Next |
+| Now (v1.1) | Next |
 | --- | --- |
-| Bidirectional UTF-8 clipboard sync | Image / rich clipboard |
-| Optional Shizuku background Android → Mac sync | — |
-| Device pairing (6-digit code + QR) | File drop / AirDrop-style send |
-| Capability negotiation (`device.hello`) | Notification mirroring |
-| SHA-256 loop prevention | Quick actions / commands |
-| Heartbeats, health, Tailscale bind policy | Multi-peer (more than one phone) |
+| Bidirectional UTF-8 clipboard sync | File drop / AirDrop-style send |
+| Image / HTML / RTF clipboard media | Notification mirroring |
+| Optional Shizuku background Android → Mac sync | Quick actions / commands |
+| Device pairing (6-digit code + QR) | Multi-peer (more than one phone) |
+| Capability negotiation (`device.hello`) | |
+| SHA-256 loop prevention | |
+| Heartbeats, health, Tailscale bind policy | |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 

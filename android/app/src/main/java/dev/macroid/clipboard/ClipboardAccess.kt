@@ -6,11 +6,29 @@ package dev.macroid.clipboard
  * [itemCount] is the platform clip item count. Callers MUST treat
  * `itemCount <= 0` as "no primary item" and MUST NOT index item 0.
  */
+data class LocalClipboardImage(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val width: Int,
+    val height: Int,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is LocalClipboardImage) return false
+        return mimeType == other.mimeType && width == other.width && height == other.height &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int = bytes.contentHashCode()
+}
+
 data class LocalClipboardState(
     val itemCount: Int,
     val text: String?,
     val sensitive: Boolean,
     val originPackage: String? = null,
+    val html: String? = null,
+    val image: LocalClipboardImage? = null,
 ) {
     val hasPrimaryItem: Boolean get() = itemCount > 0
 }
@@ -21,7 +39,8 @@ data class LocalClipboardState(
  */
 interface ClipboardAccess {
     fun read(): LocalClipboardState
-    fun writeText(text: String, sensitive: Boolean = false)
+    fun writeText(text: String, sensitive: Boolean = false, html: String? = null)
+    fun writeImage(bytes: ByteArray, mimeType: String, sensitive: Boolean = false) {}
     fun addChangeListener(listener: () -> Unit) {}
     fun removeChangeListener(listener: () -> Unit) {}
 }

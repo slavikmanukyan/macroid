@@ -1,0 +1,20 @@
+{
+  "id": "clipboard-image-png-1x1",
+  "description": "Single-chunk 1x1 PNG clipboard image with matching full and chunk digests.",
+  "schema": "clipboard.image",
+  "expect": "valid",
+  "document": {
+    "transferId": "550e8400-e29b-41d4-a716-446655440099",
+    "mimeType": "image/png",
+    "width": 1,
+    "height": 1,
+    "sha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "byteLength": 67,
+    "chunkIndex": 0,
+    "chunkCount": 1,
+    "chunkSha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "chunkByteLength": 67,
+    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+    "sensitive": false
+  }
+}

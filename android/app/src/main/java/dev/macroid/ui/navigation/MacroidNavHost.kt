@@ -41,7 +41,8 @@ fun MacroidNavHost() {
                     scope.launch { MacroidRuntime.setSyncEnabled(enabled) }
                 },
                 onCopyRecent = { item -> MacroidRuntime.copyRecent(item) },
-                onClearRecent = { MacroidRuntime.clearRecent() }
+                onClearRecent = { MacroidRuntime.clearRecent() },
+                onCancelMedia = { MacroidRuntime.cancelMediaTransfer() }
             )
         }
         composable(Routes.PAIRING) {
@@ -73,6 +74,9 @@ fun MacroidNavHost() {
                 onBack = { navController.popBackStack() },
                 onAutoSyncChange = { MacroidRuntime.setAutoSyncOnFocus(it) },
                 onSyncSensitiveChange = { MacroidRuntime.setSyncSensitive(it) },
+                onSyncMediaChange = { MacroidRuntime.setSyncMedia(it) },
+                onMaxImageBytesChange = { MacroidRuntime.setMaxImageBytes(it) },
+                onMaxImageDimensionChange = { MacroidRuntime.setMaxImageDimension(it) },
                 onShizukuAutoSyncChange = { MacroidRuntime.setShizukuAutoSync(it) },
                 onRequestShizukuPermission = { MacroidRuntime.requestShizukuPermission() },
                 onOpenShizuku = { MacroidRuntime.openShizukuManager() },

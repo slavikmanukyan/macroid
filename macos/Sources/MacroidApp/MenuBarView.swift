@@ -11,6 +11,7 @@ struct MenuBarView: View {
             StatusBadge(status: model.status)
             peerRow
             syncToggle
+            mediaProgressRow
             actionRow
             Divider()
             historySection
@@ -72,6 +73,22 @@ struct MenuBarView: View {
         }
         .toggleStyle(.switch)
         .accessibilityHint("Turns automatic clipboard sync on or off")
+    }
+
+    @ViewBuilder
+    private var mediaProgressRow: some View {
+        if let progress = model.mediaProgress {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(model.mediaTransferLabel ?? "Transferring media")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ProgressView(value: progress)
+                Button("Cancel Transfer") {
+                    model.cancelMediaTransfer()
+                }
+                .buttonStyle(.borderless)
+            }
+        }
     }
 
     private var actionRow: some View {

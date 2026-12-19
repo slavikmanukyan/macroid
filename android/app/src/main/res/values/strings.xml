@@ -54,6 +54,13 @@
     <string name="auto_sync_on_focus_body">When Macroid is focused, send the clipboard if it changed. Unchanged content is not re-stamped.</string>
     <string name="sync_sensitive">Sync sensitive clips</string>
     <string name="sync_sensitive_body">Off by default. When off, Android 13+ clips marked sensitive are not read or pushed.</string>
+    <string name="sync_media">Sync images and HTML</string>
+    <string name="sync_media_body">When on, PNG/JPEG clipboard images and HTML clips sync with a paired Mac that advertises the same capabilities. Images are downscaled to the size cap.</string>
+    <string name="max_image_size">Max image size: %1$d MiB</string>
+    <string name="max_image_dimension">Max image dimension: %1$d px</string>
+    <string name="media_transfer_cancel">Cancel transfer</string>
+    <string name="media_receiving">Receiving image</string>
+    <string name="media_sending">Sending image</string>
     <string name="shizuku_auto_sync">Automatic Background Sync (Shizuku)</string>
     <string name="shizuku_auto_sync_body">Off by default. When enabled, a Shizuku UserService watches the clipboard and sends new text to the Mac. Tile, notification, share, and in-app Push stay available as the zero-setup fallback.</string>
     <string name="shizuku_status_label">Shizuku status: %1$s</string>

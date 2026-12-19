@@ -28,6 +28,38 @@
     },
     "sensitive": {
       "type": "boolean"
+    },
+    "html": {
+      "type": "string",
+      "maxLength": 1048576
+    },
+    "htmlSha256": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/sha256"
+    },
+    "htmlByteLength": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1048576
+    },
+    "rtf": {
+      "type": "string",
+      "maxLength": 1048576
+    },
+    "rtfSha256": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/sha256"
+    },
+    "rtfByteLength": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1048576
     }
+  },
+  "dependentRequired": {
+    "html": ["htmlSha256", "htmlByteLength"],
+    "htmlSha256": ["html", "htmlByteLength"],
+    "htmlByteLength": ["html", "htmlSha256"],
+    "rtf": ["rtfSha256", "rtfByteLength"],
+    "rtfSha256": ["rtf", "rtfByteLength"],
+    "rtfByteLength": ["rtf", "rtfSha256"]
   }
 }

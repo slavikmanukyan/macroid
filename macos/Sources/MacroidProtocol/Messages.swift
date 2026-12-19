@@ -16,9 +16,20 @@ public struct DeviceHello: Codable, Sendable, Equatable {
 
     public struct Limits: Codable, Sendable, Equatable {
         public var maxClipboardBytes: Int
+        public var maxClipboardHtmlBytes: Int?
+        public var maxClipboardImageBytes: Int?
+        public var maxClipboardImageDimension: Int?
 
-        public init(maxClipboardBytes: Int = MacroidConstants.maxClipboardBytes) {
+        public init(
+            maxClipboardBytes: Int = MacroidConstants.maxClipboardBytes,
+            maxClipboardHtmlBytes: Int? = MacroidConstants.maxClipboardHtmlBytes,
+            maxClipboardImageBytes: Int? = MacroidConstants.maxClipboardImageBytes,
+            maxClipboardImageDimension: Int? = MacroidConstants.maxClipboardImageDimension
+        ) {
             self.maxClipboardBytes = maxClipboardBytes
+            self.maxClipboardHtmlBytes = maxClipboardHtmlBytes
+            self.maxClipboardImageBytes = maxClipboardImageBytes
+            self.maxClipboardImageDimension = maxClipboardImageDimension
         }
     }
 
@@ -45,6 +56,14 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.sensitive",
         "clipboard.text"
     ]
+
+    public static let v11Capabilities = [
+        "clipboard.html",
+        "clipboard.image",
+        "clipboard.request",
+        "clipboard.sensitive",
+        "clipboard.text"
+    ]
 }
 
 public struct ClipboardUpdate: Codable, Sendable, Equatable {
@@ -54,6 +73,12 @@ public struct ClipboardUpdate: Codable, Sendable, Equatable {
     public var byteLength: Int
     public var originApp: String?
     public var sensitive: Bool?
+    public var html: String?
+    public var htmlSha256: String?
+    public var htmlByteLength: Int?
+    public var rtf: String?
+    public var rtfSha256: String?
+    public var rtfByteLength: Int?
 
     public init(
         mimeType: String = "text/plain",
@@ -61,7 +86,13 @@ public struct ClipboardUpdate: Codable, Sendable, Equatable {
         sha256: String,
         byteLength: Int,
         originApp: String? = nil,
-        sensitive: Bool? = nil
+        sensitive: Bool? = nil,
+        html: String? = nil,
+        htmlSha256: String? = nil,
+        htmlByteLength: Int? = nil,
+        rtf: String? = nil,
+        rtfSha256: String? = nil,
+        rtfByteLength: Int? = nil
     ) {
         self.mimeType = mimeType
         self.text = text
@@ -69,21 +100,60 @@ public struct ClipboardUpdate: Codable, Sendable, Equatable {
         self.byteLength = byteLength
         self.originApp = originApp
         self.sensitive = sensitive
+        self.html = html
+        self.htmlSha256 = htmlSha256
+        self.htmlByteLength = htmlByteLength
+        self.rtf = rtf
+        self.rtfSha256 = rtfSha256
+        self.rtfByteLength = rtfByteLength
     }
 
     /// Build an update from UTF-8 text, filling `sha256` and `byteLength`.
-    public static func utf8Text(_ text: String, originApp: String? = nil, sensitive: Bool? = nil) throws -> ClipboardUpdate {
+    public static func utf8Text(
+        _ text: String,
+        originApp: String? = nil,
+        sensitive: Bool? = nil,
+        html: String? = nil,
+        rtf: String? = nil
+    ) throws -> ClipboardUpdate {
         let snapshot = ClipboardDigest.snapshot(of: text)
         guard snapshot.byteLength <= MacroidConstants.maxClipboardBytes else {
             throw MacroidProtocolError.payloadTooLarge
         }
-        return ClipboardUpdate(
+        var update = ClipboardUpdate(
             text: text,
             sha256: snapshot.sha256,
             byteLength: snapshot.byteLength,
             originApp: originApp,
             sensitive: sensitive
         )
+        if let html {
+            try update.attachHTML(html)
+        }
+        if let rtf {
+            try update.attachRTF(rtf)
+        }
+        return update
+    }
+
+    public mutating func attachHTML(_ html: String) throws {
+        let snapshot = ClipboardDigest.snapshot(of: html)
+        guard snapshot.byteLength <= MacroidConstants.maxClipboardHtmlBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
+        self.html = html
+        self.htmlSha256 = snapshot.sha256
+        self.htmlByteLength = snapshot.byteLength
+    }
+
+    public mutating func attachRTF(_ rtf: String) throws {
+        let snapshot = ClipboardDigest.snapshot(of: rtf)
+        guard snapshot.byteLength <= MacroidConstants.maxClipboardHtmlBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
+        self.rtf = rtf
+        self.rtfSha256 = snapshot.sha256
+        self.rtfByteLength = snapshot.byteLength
     }
 
     public func validateInvariants() throws {
@@ -96,6 +166,27 @@ public struct ClipboardUpdate: Codable, Sendable, Equatable {
         }
         guard snapshot.sha256 == sha256 else {
             throw MacroidProtocolError.hashMismatch
+        }
+        try validateRichText(label: html, sha256: htmlSha256, byteLength: htmlByteLength)
+        try validateRichText(label: rtf, sha256: rtfSha256, byteLength: rtfByteLength)
+    }
+
+    private func validateRichText(label: String?, sha256: String?, byteLength: Int?) throws {
+        if label == nil && sha256 == nil && byteLength == nil {
+            return
+        }
+        guard let label, let sha256, let byteLength else {
+            throw MacroidProtocolError.hashMismatch
+        }
+        let snapshot = ClipboardDigest.snapshot(of: label)
+        guard snapshot.byteLength == byteLength else {
+            throw MacroidProtocolError.byteLengthMismatch
+        }
+        guard snapshot.sha256 == sha256 else {
+            throw MacroidProtocolError.hashMismatch
+        }
+        guard snapshot.byteLength <= MacroidConstants.maxClipboardHtmlBytes else {
+            throw MacroidProtocolError.payloadTooLarge
         }
     }
 }
@@ -123,6 +214,109 @@ public struct ClipboardRequest: Codable, Sendable, Equatable {
 
     public init(mimeTypes: [String]? = ["text/plain"]) {
         self.mimeTypes = mimeTypes
+    }
+}
+
+public struct ClipboardImage: Codable, Sendable, Equatable {
+    public var transferId: LowercaseUUID
+    public var mimeType: String
+    public var width: Int
+    public var height: Int
+    public var sha256: String
+    public var byteLength: Int
+    public var chunkIndex: Int
+    public var chunkCount: Int
+    public var chunkSha256: String
+    public var chunkByteLength: Int
+    public var data: String
+    public var originApp: String?
+    public var sensitive: Bool?
+
+    public init(
+        transferId: LowercaseUUID,
+        mimeType: String,
+        width: Int,
+        height: Int,
+        sha256: String,
+        byteLength: Int,
+        chunkIndex: Int,
+        chunkCount: Int,
+        chunkSha256: String,
+        chunkByteLength: Int,
+        data: String,
+        originApp: String? = nil,
+        sensitive: Bool? = nil
+    ) {
+        self.transferId = transferId
+        self.mimeType = mimeType
+        self.width = width
+        self.height = height
+        self.sha256 = sha256
+        self.byteLength = byteLength
+        self.chunkIndex = chunkIndex
+        self.chunkCount = chunkCount
+        self.chunkSha256 = chunkSha256
+        self.chunkByteLength = chunkByteLength
+        self.data = data
+        self.originApp = originApp
+        self.sensitive = sensitive
+    }
+
+    public func decodedChunk() throws -> Data {
+        guard let decoded = Data(base64Encoded: data) else {
+            throw MacroidProtocolError.hashMismatch
+        }
+        return decoded
+    }
+
+    public func validateChunkInvariants() throws {
+        guard mimeType == "image/png" || mimeType == "image/jpeg" else {
+            throw MacroidProtocolError.unsupportedMime(mimeType)
+        }
+        guard width >= 1, height >= 1,
+              width <= MacroidConstants.maxClipboardImageDimension,
+              height <= MacroidConstants.maxClipboardImageDimension else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
+        guard byteLength >= 1, byteLength <= MacroidConstants.maxClipboardImageBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
+        let decoded = try decodedChunk()
+        guard decoded.count == chunkByteLength else {
+            throw MacroidProtocolError.byteLengthMismatch
+        }
+        guard ClipboardDigest.sha256(of: decoded) == chunkSha256 else {
+            throw MacroidProtocolError.hashMismatch
+        }
+        guard chunkCount >= 1, chunkIndex >= 0, chunkIndex < chunkCount else {
+            throw MacroidProtocolError.byteLengthMismatch
+        }
+        if chunkCount == 1 {
+            guard sha256 == chunkSha256, byteLength == chunkByteLength else {
+                throw MacroidProtocolError.hashMismatch
+            }
+        }
+    }
+}
+
+public struct ClipboardImageCancel: Codable, Sendable, Equatable {
+    public var transferId: LowercaseUUID
+    public var reason: String?
+
+    public init(transferId: LowercaseUUID, reason: String? = nil) {
+        self.transferId = transferId
+        self.reason = reason
+    }
+}
+
+/// Capability intersection helpers for v1.1 media tokens.
+public enum ClipboardCapabilities: Sendable {
+    public static func imageEnabled(local: [String], peer: [String]) -> Bool {
+        local.contains("clipboard.image") && peer.contains("clipboard.image")
+    }
+
+    public static func htmlEnabled(local: [String], peer: [String]) -> Bool {
+        local.contains("clipboard.html") && peer.contains("clipboard.html")
     }
 }
 

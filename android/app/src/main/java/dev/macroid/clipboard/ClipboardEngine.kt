@@ -5,8 +5,14 @@ import dev.macroid.protocol.ClipboardDigest
 import dev.macroid.protocol.ClipboardLwwDecision
 import dev.macroid.protocol.ClipboardSnapshot
 import dev.macroid.protocol.ClipboardStamp
+import dev.macroid.protocol.ClipboardImage
+import dev.macroid.protocol.ClipboardImageAssembler
 import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.MAX_CLIPBOARD_BYTES
+import dev.macroid.protocol.MAX_CLIPBOARD_HTML_BYTES
+import dev.macroid.protocol.MAX_CLIPBOARD_IMAGE_BYTES
+import dev.macroid.protocol.MAX_CLIPBOARD_IMAGE_DIMENSION
+import dev.macroid.protocol.PreparedClipboardImage
 import java.time.Instant
 
 data class ClipboardOutbound(
@@ -28,14 +34,18 @@ class ClipboardEngine(
     private val clock: () -> Instant = Instant::now,
     private val maxClipboardBytes: Int = MAX_CLIPBOARD_BYTES,
     var syncSensitive: Boolean = false,
+    var syncMedia: Boolean = true,
+    var maxImageBytes: Int = MAX_CLIPBOARD_IMAGE_BYTES,
 ) : ClipboardSyncing, ClipboardPushTrigger {
 
     override var onLocalChange: ((ClipboardSnapshot) -> Unit)? = null
     var onOutbound: ((ClipboardOutbound) -> Unit)? = null
+    var onImageOutbound: ((PreparedClipboardImage, ClipboardPushReason) -> Unit)? = null
 
     override var excludedOriginPackages: Set<String> = ClipboardExclusions.passwordManagers
 
     private val loopGuard = LoopGuard()
+    private val imageAssembler = ClipboardImageAssembler()
     val lastRemoteAppliedHash: String?
         get() = loopGuard.lastRemoteAppliedHash
 
@@ -170,6 +180,18 @@ class ClipboardEngine(
         if (update.sensitive == true && !syncSensitive) {
             return rejected(REASON_SENSITIVE_BLOCKED)
         }
+        if (syncMedia) {
+            if (!richTextValid(update.html, update.htmlSha256, update.htmlByteLength) ||
+                !richTextValid(update.rtf, update.rtfSha256, update.rtfByteLength)
+            ) {
+                return rejected(REASON_HASH_MISMATCH)
+            }
+            if ((update.htmlByteLength ?: 0) > MAX_CLIPBOARD_HTML_BYTES ||
+                (update.rtfByteLength ?: 0) > MAX_CLIPBOARD_HTML_BYTES
+            ) {
+                return rejected(REASON_TOO_LARGE)
+            }
+        }
         if (ClipboardTimestamps.parseOrNull(timestamp) == null) {
             return rejected(REASON_INVALID_TIMESTAMP)
         }
@@ -196,6 +218,7 @@ class ClipboardEngine(
                 if (!writeVerified(
                         ClipboardSnapshot(update.text, update.sha256, update.byteLength),
                         sensitive = update.sensitive == true,
+                        html = if (syncMedia) update.html else null,
                     )
                 ) {
                     rejected(REASON_HASH_MISMATCH)
@@ -225,20 +248,92 @@ class ClipboardEngine(
                 sourceDeviceId = localDeviceId,
                 sha256 = snapshot.sha256,
             )
-        val update = ClipboardUpdate(
+        val update = ClipboardUpdate.utf8Text(
             text = snapshot.text,
-            sha256 = snapshot.sha256,
-            byteLength = snapshot.byteLength,
             originApp = state.originPackage,
             sensitive = if (state.sensitive) true else null,
+            html = if (syncMedia) state.html?.takeIf {
+                ClipboardDigest.snapshot(it).byteLength <= MAX_CLIPBOARD_HTML_BYTES
+            } else null,
         )
         return ClipboardOutbound(update, stamp, ClipboardPushReason.APP_FOCUS)
+    }
+
+    @Synchronized
+    fun snapshotImageForRequest(): PreparedClipboardImage? {
+        if (!syncMedia) return null
+        val state = clipboard.read()
+        if (!state.hasPrimaryItem) return null
+        if (state.sensitive && !syncSensitive) return null
+        return preparedImage(state)
+    }
+
+    @Synchronized
+    fun applyInboundImage(
+        messageId: String,
+        timestamp: String,
+        sourceDeviceId: String,
+        image: ClipboardImage,
+    ): ClipboardAck {
+        fun rejected(reason: String) = ClipboardAck(messageId, STATUS_REJECTED, reason)
+        if (!syncMedia) return rejected(REASON_UNSUPPORTED_MIME)
+        if (image.sensitive == true && !syncSensitive) return rejected(REASON_SENSITIVE_BLOCKED)
+        if (image.byteLength > maxImageBytes) return rejected(REASON_TOO_LARGE)
+        if (image.width > MAX_CLIPBOARD_IMAGE_DIMENSION || image.height > MAX_CLIPBOARD_IMAGE_DIMENSION) {
+            return rejected(REASON_TOO_LARGE)
+        }
+        if (ClipboardTimestamps.parseOrNull(timestamp) == null) {
+            return rejected(REASON_INVALID_TIMESTAMP)
+        }
+        val transfer = try {
+            imageAssembler.ingest(image, timestamp, sourceDeviceId)
+        } catch (_: Exception) {
+            return rejected(REASON_HASH_MISMATCH)
+        }
+        if (!transfer.isComplete) {
+            return ClipboardAck(messageId, STATUS_APPLIED)
+        }
+        val bytes = try {
+            transfer.assembled()
+        } catch (_: Exception) {
+            return rejected(REASON_HASH_MISMATCH)
+        }
+        val local = clipboard.read().image
+        if (local != null && ClipboardDigest.sha256(local.bytes) == transfer.sha256) {
+            return ClipboardAck(messageId, STATUS_DUPLICATE)
+        }
+        val incoming = ClipboardStamp(timestamp, sourceDeviceId, transfer.sha256)
+        val decision = ClipboardTimestamps.decideOrMalformed(incoming, currentStamp)
+            ?: return rejected(REASON_INVALID_TIMESTAMP)
+        return when (decision) {
+            ClipboardLwwDecision.DUPLICATE -> ClipboardAck(messageId, STATUS_DUPLICATE)
+            ClipboardLwwDecision.STALE -> rejected(REASON_STALE)
+            ClipboardLwwDecision.APPLY -> {
+                loopGuard.noteRemoteApply(transfer.sha256)
+                lastObservedHash = transfer.sha256
+                clipboard.writeImage(bytes, transfer.mimeType, sensitive = transfer.sensitive == true)
+                currentStamp = incoming
+                ClipboardAck(messageId, STATUS_APPLIED)
+            }
+        }
+    }
+
+    @Synchronized
+    fun cancelImageTransfer(transferId: String) {
+        imageAssembler.cancel(transferId)
     }
 
     private fun evaluateLocalPush(reason: ClipboardPushReason) {
         val state = clipboard.read()
         if (state.itemCount <= 0) return
         if (state.sensitive && !syncSensitive) return
+        if (syncMedia) {
+            val image = preparedImage(state)
+            if (image != null) {
+                emitLocalImage(image, reason)
+                return
+            }
+        }
         val text = state.text ?: return
         emitLocalText(
             text = text,
@@ -278,12 +373,14 @@ class ClipboardEngine(
             sha256 = snapshot.sha256,
         )
         currentStamp = stamp
-        val update = ClipboardUpdate(
+        val html = if (syncMedia) clipboard.read().html?.takeIf {
+            ClipboardDigest.snapshot(it).byteLength <= MAX_CLIPBOARD_HTML_BYTES
+        } else null
+        val update = ClipboardUpdate.utf8Text(
             text = snapshot.text,
-            sha256 = snapshot.sha256,
-            byteLength = snapshot.byteLength,
             originApp = originPackage,
             sensitive = if (sensitive) true else null,
+            html = html,
         )
         emittedOnLastPush = true
         val outbound = ClipboardOutbound(update, stamp, reason)
@@ -292,15 +389,56 @@ class ClipboardEngine(
         onOutbound?.invoke(outbound)
     }
 
-    private fun writeVerified(snapshot: ClipboardSnapshot, sensitive: Boolean = false): Boolean {
+    private fun writeVerified(
+        snapshot: ClipboardSnapshot,
+        sensitive: Boolean = false,
+        html: String? = null,
+    ): Boolean {
         val expected = ClipboardDigest.snapshot(snapshot.text)
         if (expected.sha256 != snapshot.sha256) return false
         if (expected.byteLength != snapshot.byteLength) return false
         if (snapshot.byteLength > maxClipboardBytes) return false
         loopGuard.noteRemoteApply(snapshot)
         lastObservedHash = snapshot.sha256
-        clipboard.writeText(snapshot.text, sensitive = sensitive)
+        clipboard.writeText(snapshot.text, sensitive = sensitive, html = html)
         return true
+    }
+
+    private fun preparedImage(state: LocalClipboardState): PreparedClipboardImage? {
+        val image = state.image ?: return null
+        if (image.bytes.isEmpty() || image.bytes.size > maxImageBytes) return null
+        return PreparedClipboardImage(
+            bytes = image.bytes,
+            mimeType = image.mimeType,
+            width = image.width,
+            height = image.height,
+            sha256 = ClipboardDigest.sha256(image.bytes),
+        )
+    }
+
+    private fun emitLocalImage(image: PreparedClipboardImage, reason: ClipboardPushReason) {
+        if (image.sha256 == lastObservedHash) return
+        if (!loopGuard.shouldEmitLocalChange(image.sha256)) {
+            lastObservedHash = image.sha256
+            return
+        }
+        lastObservedHash = image.sha256
+        currentStamp = ClipboardStamp(
+            timestamp = ClipboardTimestamps.formatUtc(clock()),
+            sourceDeviceId = localDeviceId,
+            sha256 = image.sha256,
+        )
+        emittedOnLastPush = true
+        onImageOutbound?.invoke(image, reason)
+    }
+
+    private fun richTextValid(text: String?, sha256: String?, byteLength: Int?): Boolean {
+        if (text == null && sha256 == null && byteLength == null) return true
+        if (text == null || sha256 == null || byteLength == null) return false
+        val snapshot = ClipboardDigest.snapshot(text)
+        return snapshot.sha256 == sha256 &&
+            snapshot.byteLength == byteLength &&
+            snapshot.byteLength <= MAX_CLIPBOARD_HTML_BYTES
     }
 
     private fun currentLocalHash(): String? {

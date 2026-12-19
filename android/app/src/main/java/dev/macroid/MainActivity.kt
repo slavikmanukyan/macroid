@@ -69,6 +69,7 @@ open class MainActivity : ComponentActivity() {
             syncSensitive = MacroidRuntime.syncSensitive(),
         )
         MacroidRuntime.onAppFocused(captured?.text, sensitive = captured?.sensitive == true)
+        MacroidRuntime.onAppFocusedMedia()
     }
 
     private fun handlePairingIntent(intent: Intent?) {

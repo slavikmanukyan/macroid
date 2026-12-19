@@ -1,0 +1,20 @@
+{
+  "id": "clipboard-image-wrong-chunk-hash",
+  "description": "chunkSha256 must match the decoded Base64 bytes.",
+  "schema": "clipboard.image",
+  "expect": "invariant_invalid",
+  "document": {
+    "transferId": "550e8400-e29b-41d4-a716-446655440099",
+    "mimeType": "image/png",
+    "width": 1,
+    "height": 1,
+    "sha256": "ebf4f635a17d10d6eb46ba680b70142419aa3220f228001a036d311a22ee9d2a",
+    "byteLength": 67,
+    "chunkIndex": 0,
+    "chunkCount": 1,
+    "chunkSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "chunkByteLength": 67,
+    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+    "sensitive": false
+  }
+}
