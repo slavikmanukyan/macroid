@@ -85,6 +85,29 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$"
     },
+    "quickAction": {
+      "type": "string",
+      "enum": ["lock_mac", "pause_media", "open_url", "toggle_mute"],
+      "description": "Allowlisted quick-action catalog. Arbitrary shell commands are not actions."
+    },
+    "actionName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "Catalog action or an echoed unknown name on action.result."
+    },
+    "httpUrl": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 2048,
+      "pattern": "^https?://[^\\s/?#]+(?:[/?#][^\\s]*)?$",
+      "description": "Absolute http or https URL. Other schemes (file, javascript, ssh, custom) are invalid."
+    },
+    "actionStatus": {
+      "type": "string",
+      "enum": ["ok", "denied", "unsupported", "invalid_argument", "failed"]
+    },
     "deviceToken": {
       "type": "string",
       "minLength": 24,

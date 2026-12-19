@@ -6,6 +6,8 @@ public enum MessageType: Hashable, Sendable, Codable {
     case clipboardUpdate
     case clipboardAck
     case clipboardRequest
+    case actionInvoke
+    case actionResult
     case ping
     case pong
     case fileDropOffer
@@ -21,6 +23,8 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .clipboardUpdate: return "clipboard.update"
         case .clipboardAck: return "clipboard.ack"
         case .clipboardRequest: return "clipboard.request"
+        case .actionInvoke: return "action.invoke"
+        case .actionResult: return "action.result"
         case .ping: return "ping"
         case .pong: return "pong"
         case .fileDropOffer: return "file.drop.offer"
@@ -38,6 +42,8 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "clipboard.update": self = .clipboardUpdate
         case "clipboard.ack": self = .clipboardAck
         case "clipboard.request": self = .clipboardRequest
+        case "action.invoke": self = .actionInvoke
+        case "action.result": self = .actionResult
         case "ping": self = .ping
         case "pong": self = .pong
         case "file.drop.offer": self = .fileDropOffer

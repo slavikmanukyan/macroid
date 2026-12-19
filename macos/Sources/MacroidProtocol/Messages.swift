@@ -46,6 +46,7 @@ public struct DeviceHello: Codable, Sendable, Equatable {
     }
 
     public static let v1Capabilities = [
+        "action.invoke",
         "clipboard.request",
         "clipboard.sensitive",
         "clipboard.text",
@@ -208,6 +209,98 @@ public struct PairingResponse: Codable, Sendable, Equatable {
         self.peerDeviceName = peerDeviceName
         self.protocolVersion = protocolVersion
         self.wsUrl = wsUrl
+    }
+}
+
+/// Fixed catalog. Unknown names are never executed.
+public enum QuickAction: String, Codable, Sendable, CaseIterable, Equatable {
+    case lockMac = "lock_mac"
+    case pauseMedia = "pause_media"
+    case openUrl = "open_url"
+    case toggleMute = "toggle_mute"
+
+    public var displayName: String {
+        switch self {
+        case .lockMac: return "Lock Mac"
+        case .pauseMedia: return "Pause Media"
+        case .openUrl: return "Open URL"
+        case .toggleMute: return "Toggle Mute"
+        }
+    }
+}
+
+public struct ActionArgs: Codable, Sendable, Equatable {
+    public var url: String?
+
+    public init(url: String? = nil) {
+        self.url = url
+    }
+}
+
+public struct ActionInvoke: Codable, Sendable, Equatable {
+    public var action: String
+    public var args: ActionArgs?
+
+    public init(action: String, args: ActionArgs? = nil) {
+        self.action = action
+        self.args = args
+    }
+
+    public init(action: QuickAction, args: ActionArgs? = nil) {
+        self.action = action.rawValue
+        self.args = args
+    }
+
+    public var catalogAction: QuickAction? {
+        QuickAction(rawValue: action)
+    }
+}
+
+public enum ActionResultStatus: String, Codable, Sendable, Equatable {
+    case ok
+    case denied
+    case unsupported
+    case invalidArgument = "invalid_argument"
+    case failed
+}
+
+public struct ActionResult: Codable, Sendable, Equatable {
+    public var messageId: LowercaseUUID
+    public var action: String
+    public var status: ActionResultStatus
+    public var error: String?
+
+    public init(
+        messageId: LowercaseUUID,
+        action: String,
+        status: ActionResultStatus,
+        error: String? = nil
+    ) {
+        self.messageId = messageId
+        self.action = action
+        self.status = status
+        self.error = error
+    }
+}
+
+/// Runtime URL gate for `open_url`. Schema checks are not sufficient on their own.
+public enum ActionURL: Sendable {
+    public static func isAllowed(_ raw: String) -> Bool {
+        canonicalHTTPURL(raw) != nil
+    }
+
+    public static func canonicalHTTPURL(_ raw: String) -> URL? {
+        guard raw == raw.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        guard !raw.isEmpty, raw.utf8.count <= MacroidConstants.maxOpenURLBytes else { return nil }
+        if raw.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || $0.value < 0x20 }) {
+            return nil
+        }
+        let lowered = raw.lowercased()
+        guard lowered.hasPrefix("http://") || lowered.hasPrefix("https://") else { return nil }
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased() else { return nil }
+        guard scheme == "http" || scheme == "https" else { return nil }
+        guard let host = url.host, !host.isEmpty else { return nil }
+        return url
     }
 }
 

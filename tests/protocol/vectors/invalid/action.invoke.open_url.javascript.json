@@ -1,0 +1,12 @@
+{
+  "id": "action-invoke-open-url-javascript",
+  "description": "javascript: URLs are rejected.",
+  "schema": "action.invoke",
+  "expect": "schema_invalid",
+  "document": {
+    "action": "open_url",
+    "args": {
+      "url": "javascript:alert(1)"
+    }
+  }
+}

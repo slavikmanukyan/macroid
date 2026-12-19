@@ -1,0 +1,12 @@
+{
+  "id": "action-result-invalid-argument",
+  "description": "open_url was invoked with a disallowed scheme.",
+  "schema": "action.result",
+  "expect": "valid",
+  "document": {
+    "messageId": "550e8400-e29b-41d4-a716-446655440204",
+    "action": "open_url",
+    "status": "invalid_argument",
+    "error": "invalid_url"
+  }
+}

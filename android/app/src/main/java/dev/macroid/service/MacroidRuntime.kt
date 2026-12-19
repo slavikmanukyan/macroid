@@ -17,6 +17,10 @@ import dev.macroid.filedrop.FileDropMessageHandler
 import dev.macroid.filedrop.FileDropNotifier
 import dev.macroid.filedrop.FileDropStorage
 import dev.macroid.filedrop.MediaStoreDownloads
+import dev.macroid.actions.ActionResultHandler
+import dev.macroid.actions.QuickActionClient
+import dev.macroid.actions.QuickActionFeedback
+import dev.macroid.actions.QuickActionOutcome
 import dev.macroid.discovery.MacroidQrParser
 import dev.macroid.discovery.TailscaleInterfaces
 import dev.macroid.protocol.ClipboardDigest
@@ -70,6 +74,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var fileDropEngine: FileDropEngine
     private lateinit var fileDropHandler: FileDropMessageHandler
     private lateinit var shizukuController: ShizukuClipboardController
+    private lateinit var quickActionClient: QuickActionClient
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
         syncSensitive = { ::clipboardEngine.isInitialized && clipboardEngine.syncSensitive },
@@ -185,6 +190,33 @@ object MacroidRuntime : ClipboardPushTrigger {
             localDeviceId = deviceId,
             appVersion = BuildConfig.VERSION_NAME.removeSuffix("-debug")
         )
+        quickActionClient = QuickActionClient(
+            localDeviceId = deviceId,
+            send = { envelope ->
+                if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
+                    orchestrator.connect()
+                }
+                if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
+                    false
+                } else {
+                    try {
+                        MacroidClientRegistry.socket().send(envelope)
+                        true
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        false
+                    }
+                }
+            },
+            isConnected = {
+                orchestrator.session != null &&
+                    stateHolder.state.value.syncEnabled &&
+                    !stateHolder.state.value.paused
+            }
+        )
+        transport.session.register(ActionResultHandler { result ->
+            quickActionClient.onResult(result)
+        })
         ClipboardPushBus.listener = { snapshot, reason ->
             scope.launch { handleSnapshot(snapshot, reason) }
         }
@@ -471,6 +503,8 @@ object MacroidRuntime : ClipboardPushTrigger {
             FileDropNotifier.clear(appContext)
             fileDropHandler.sendAccept(accept)
             publishFileDropProgress()
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             publish(feedback = "Could not accept the incoming file.")
         }
@@ -483,6 +517,8 @@ object MacroidRuntime : ClipboardPushTrigger {
             FileDropNotifier.clear(appContext)
             fileDropHandler.sendAccept(decline)
             publish(feedback = "Declined the incoming file.")
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             publish(feedback = "Could not decline the incoming file.")
         }
@@ -493,6 +529,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (cancel != null) {
             fileDropHandler.sendCancel(cancel)
         }
+        deleteOutboundCache()
         stateHolder.setPendingFileDrop(null)
         stateHolder.setFileDropProgress(null)
         FileDropNotifier.clear(appContext)
@@ -502,16 +539,21 @@ object MacroidRuntime : ClipboardPushTrigger {
     private suspend fun sendCachedFile(file: File, mimeType: String?) {
         try {
             if (orchestrator.session == null) {
+                file.delete()
                 scope.launch { publish(feedback = "Pair with a Mac before sending a file") }
                 return
             }
+            outboundCacheFile = file
             val offer = fileDropEngine.beginSend(file, mimeType)
             fileDropHandler.sendOffer(offer)
             scope.launch {
                 publishFileDropProgress()
                 publish(feedback = "Offered ${offer.filename} to the Mac.")
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
+            deleteOutboundCache()
             scope.launch { publish(feedback = "Could not start the file transfer.") }
         }
     }
@@ -524,6 +566,38 @@ object MacroidRuntime : ClipboardPushTrigger {
             }
         )
         publish()
+    }
+
+    fun invokeQuickAction(action: String, url: String? = null) {
+        if (!initialized) return
+        scope.launch { invokeQuickActionNow(action, url) }
+    }
+
+    suspend fun invokeQuickActionNow(action: String, url: String? = null): String {
+        if (!initialized) return QuickActionFeedback.disconnected()
+        if (orchestrator.session == null) {
+            val message = "Pair with a Mac before sending quick actions"
+            publish(feedback = message)
+            return message
+        }
+        if (!stateHolder.state.value.syncEnabled || stateHolder.state.value.paused) {
+            val message = QuickActionFeedback.disconnected()
+            publish(feedback = message)
+            return message
+        }
+        publish(feedback = QuickActionFeedback.sending(action))
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
+            orchestrator.connect()
+        }
+        val outcome = quickActionClient.invoke(action, url)
+        val message = when (outcome) {
+            is QuickActionOutcome.Completed -> QuickActionFeedback.fromResult(outcome.result)
+            is QuickActionOutcome.LocalReject -> QuickActionFeedback.localReject(outcome.action, outcome.reason)
+            QuickActionOutcome.Disconnected -> QuickActionFeedback.disconnected()
+            QuickActionOutcome.TimedOut -> "No response from the Mac"
+        }
+        publish(feedback = message)
+        return message
     }
 
     private fun recordInboundRecent(update: ClipboardUpdate) {

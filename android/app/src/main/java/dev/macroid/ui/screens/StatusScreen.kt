@@ -18,12 +18,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -47,7 +52,9 @@ fun StatusScreen(
     onSendFile: () -> Unit = {},
     onAcceptFileDrop: () -> Unit = {},
     onDeclineFileDrop: () -> Unit = {},
-    onCancelFileDrop: () -> Unit = {}
+    onCancelFileDrop: () -> Unit = {},
+    onQuickAction: (String) -> Unit,
+    onOpenUrl: (String) -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -96,6 +103,11 @@ fun StatusScreen(
                 Text(stringResource(R.string.sync_toggle), style = MaterialTheme.typography.titleMedium)
                 Switch(checked = state.syncEnabled, onCheckedChange = onSyncEnabledChange)
             }
+            QuickActionsCard(
+                enabled = state.isPaired && state.syncEnabled && !state.paused,
+                onQuickAction = onQuickAction,
+                onOpenUrl = onOpenUrl
+            )
             Text(
                 text = state.tailscaleHint,
                 style = MaterialTheme.typography.bodyMedium,
@@ -200,6 +212,53 @@ private fun ConnectionCard(state: MacroidUiState) {
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionsCard(
+    enabled: Boolean,
+    onQuickAction: (String) -> Unit,
+    onOpenUrl: (String) -> Unit
+) {
+    var urlDraft by remember { mutableStateOf("https://example.com") }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.quick_actions), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.quick_actions_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Button(
+                onClick = { onQuickAction("lock_mac") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.action_lock_mac)) }
+            Button(
+                onClick = { onQuickAction("pause_media") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.action_pause_media)) }
+            Button(
+                onClick = { onQuickAction("toggle_mute") },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.action_toggle_mute)) }
+            OutlinedTextField(
+                value = urlDraft,
+                onValueChange = { urlDraft = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.action_open_url_hint)) },
+                singleLine = true,
+                enabled = enabled
+            )
+            OutlinedButton(
+                onClick = { onOpenUrl(urlDraft) },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.action_open_url)) }
         }
     }
 }

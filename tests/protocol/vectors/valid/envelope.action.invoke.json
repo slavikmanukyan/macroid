@@ -1,0 +1,19 @@
+{
+  "id": "envelope-action-invoke",
+  "description": "Android client asks the Mac to open an https URL.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440210",
+    "type": "action.invoke",
+    "timestamp": "2026-12-19T13:00:00.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "action": "open_url",
+      "args": {
+        "url": "https://example.com"
+      }
+    }
+  }
+}

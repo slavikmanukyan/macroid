@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/action.invoke.json",
+  "title": "action.invoke payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["action"],
+  "properties": {
+    "action": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/quickAction"
+    },
+    "args": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": { "const": "open_url" }
+        },
+        "required": ["action"]
+      },
+      "then": {
+        "required": ["args"],
+        "properties": {
+          "args": {
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+              "url": {
+                "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/httpUrl"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

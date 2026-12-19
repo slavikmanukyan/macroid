@@ -118,11 +118,14 @@ struct AppSettings: Equatable, Sendable {
     var autoSync: Bool
     var serverPort: Int
     var launchAtLogin: Bool
+    /// Catalog action names the user has granted. Empty means default-deny.
+    var allowedActions: [String]
 
     static let `default` = AppSettings(
         autoSync: true,
         serverPort: MacroidConstants.defaultPort,
-        launchAtLogin: false
+        launchAtLogin: false,
+        allowedActions: []
     )
 
     static func sanitizedPort(_ port: Int) -> Int {
