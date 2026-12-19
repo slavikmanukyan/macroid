@@ -47,7 +47,8 @@ public actor SessionManager {
         if let existing = sessions[device.deviceId] {
             await close(session: existing, reason: .replaced, notify: true)
         }
-        let session = LiveSession(
+        var session = LiveSession(
+            id: UUID(),
             device: device,
             io: io,
             assembler: WebSocketAssembler(maxFrameBytes: maxFrameBytes),
@@ -61,9 +62,15 @@ public actor SessionManager {
             await close(session: session, reason: .peerClosed, notify: false)
             return
         }
-        startHelloWatch(deviceId: device.deviceId)
-        startHeartbeat(deviceId: device.deviceId)
-        await readLoop(deviceId: device.deviceId)
+        session.helloTask = startHelloWatch(deviceId: device.deviceId, sessionId: session.id)
+        session.heartbeatTask = startHeartbeat(deviceId: device.deviceId, sessionId: session.id)
+        sessions[device.deviceId] = session
+        await readLoop(deviceId: device.deviceId, sessionId: session.id)
+    }
+
+    public func close(deviceId: LowercaseUUID, reason: SessionDisconnectReason) async {
+        guard let session = sessions[deviceId] else { return }
+        await close(session: session, reason: reason, notify: true)
     }
 
     public func send(_ envelope: AnyEnvelope) async throws {
@@ -81,7 +88,7 @@ public actor SessionManager {
     }
 
     public func closeAll() async {
-        for session in sessions.values {
+        for session in Array(sessions.values) {
             await close(session: session, reason: .normal, notify: true)
         }
         sessions.removeAll()
@@ -91,23 +98,23 @@ public actor SessionManager {
         Array(sessions.keys)
     }
 
-    private func readLoop(deviceId: LowercaseUUID) async {
-        while let session = sessions[deviceId] {
+    private func readLoop(deviceId: LowercaseUUID, sessionId: UUID) async {
+        while let session = sessions[deviceId], session.id == sessionId {
             do {
                 let frame = try await session.io.readWebSocketFrame(maxFrameBytes: maxFrameBytes)
-                try await handle(frame: frame, deviceId: deviceId)
+                try await handle(frame: frame, deviceId: deviceId, sessionId: sessionId)
             } catch WebSocketCodecError.frameTooLarge {
-                if let live = sessions[deviceId] {
+                if let live = sessions[deviceId], live.id == sessionId {
                     await close(session: live, reason: .frameTooLarge, notify: true)
                 }
                 return
             } catch WebSocketCodecError.protocolError, WebSocketCodecError.unmaskedClientFrame {
-                if let live = sessions[deviceId] {
+                if let live = sessions[deviceId], live.id == sessionId {
                     await close(session: live, reason: .protocolError, notify: true)
                 }
                 return
             } catch {
-                if let live = sessions[deviceId] {
+                if let live = sessions[deviceId], live.id == sessionId {
                     await close(session: live, reason: .peerClosed, notify: true)
                 }
                 return
@@ -115,8 +122,8 @@ public actor SessionManager {
         }
     }
 
-    private func handle(frame: WebSocketFrame, deviceId: LowercaseUUID) async throws {
-        guard var session = sessions[deviceId] else { return }
+    private func handle(frame: WebSocketFrame, deviceId: LowercaseUUID, sessionId: UUID) async throws {
+        guard var session = sessions[deviceId], session.id == sessionId else { return }
         let event = try session.assembler.push(frame)
         sessions[deviceId] = session
         switch event {
@@ -124,20 +131,20 @@ public actor SessionManager {
             return
         case .ping(let payload):
             try await session.io.send(WebSocketCodec.encode(opcode: .pong, payload: payload))
-            touch(deviceId)
+            touch(deviceId, sessionId: sessionId)
         case .pong:
-            touch(deviceId)
+            touch(deviceId, sessionId: sessionId)
         case .close:
             await close(session: session, reason: .normal, notify: true)
         case .binary:
             await close(session: session, reason: .protocolError, notify: true)
         case .text(let data):
-            try await handleText(data, deviceId: deviceId)
+            try await handleText(data, deviceId: deviceId, sessionId: sessionId)
         }
     }
 
-    private func handleText(_ data: Data, deviceId: LowercaseUUID) async throws {
-        guard var session = sessions[deviceId] else { return }
+    private func handleText(_ data: Data, deviceId: LowercaseUUID, sessionId: UUID) async throws {
+        guard var session = sessions[deviceId], session.id == sessionId else { return }
         let envelope: AnyEnvelope
         do {
             envelope = try MacroidJSON.decode(AnyEnvelope.self, from: data)
@@ -149,7 +156,9 @@ public actor SessionManager {
             await close(session: session, reason: .protocolError, notify: true)
             return
         }
-        touch(deviceId)
+        touch(deviceId, sessionId: sessionId)
+        guard let live = sessions[deviceId], live.id == sessionId else { return }
+        session = live
 
         if !session.helloReceived {
             guard envelope.type == .deviceHello else {
@@ -200,6 +209,8 @@ public actor SessionManager {
         session.helloReceived = true
         session.peerHello = hello
         if firstHello {
+            session.helloTask?.cancel()
+            session.helloTask = nil
             let deviceId = session.device.deviceId
             if previouslyConnected.contains(deviceId) {
                 emit(.reconnected(deviceId: deviceId))
@@ -242,32 +253,34 @@ public actor SessionManager {
         try await session.io.send(WebSocketCodec.encode(opcode: .text, payload: data))
     }
 
-    private func startHelloWatch(deviceId: LowercaseUUID) {
+    private func startHelloWatch(deviceId: LowercaseUUID, sessionId: UUID) -> Task<Void, Never> {
         let timeout = helloTimeout
-        Task { [weak self] in
+        return Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-            await self?.enforceHelloTimeout(deviceId)
+            guard !Task.isCancelled else { return }
+            await self?.enforceHelloTimeout(deviceId, sessionId: sessionId)
         }
     }
 
-    private func enforceHelloTimeout(_ deviceId: LowercaseUUID) async {
-        guard let session = sessions[deviceId], !session.helloReceived else { return }
+    private func enforceHelloTimeout(_ deviceId: LowercaseUUID, sessionId: UUID) async {
+        guard let session = sessions[deviceId], session.id == sessionId, !session.helloReceived else { return }
         await close(session: session, reason: .protocolError, notify: true)
     }
 
-    private func startHeartbeat(deviceId: LowercaseUUID) {
+    private func startHeartbeat(deviceId: LowercaseUUID, sessionId: UUID) -> Task<Void, Never> {
         let interval = heartbeatInterval
-        Task { [weak self] in
-            while let self {
+        return Task { [weak self] in
+            while let self, !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-                let alive = await self.heartbeatTick(deviceId)
+                guard !Task.isCancelled else { return }
+                let alive = await self.heartbeatTick(deviceId, sessionId: sessionId)
                 if !alive { return }
             }
         }
     }
 
-    private func heartbeatTick(_ deviceId: LowercaseUUID) async -> Bool {
-        guard let session = sessions[deviceId] else { return false }
+    private func heartbeatTick(_ deviceId: LowercaseUUID, sessionId: UUID) async -> Bool {
+        guard let session = sessions[deviceId], session.id == sessionId else { return false }
         let elapsed = clock.now().timeIntervalSince(session.lastActivity)
         if elapsed >= heartbeatTimeout {
             await close(session: session, reason: .heartbeatTimeout, notify: true)
@@ -286,16 +299,22 @@ public actor SessionManager {
             payload: pingPayload
         )
         try? await send(ping, on: session)
-        return sessions[deviceId] != nil
+        return sessions[deviceId]?.id == sessionId
     }
 
-    private func touch(_ deviceId: LowercaseUUID) {
-        guard var session = sessions[deviceId] else { return }
+    private func touch(_ deviceId: LowercaseUUID, sessionId: UUID) {
+        guard var session = sessions[deviceId], session.id == sessionId else { return }
         session.lastActivity = clock.now()
         sessions[deviceId] = session
     }
 
     private func close(session: LiveSession, reason: SessionDisconnectReason, notify: Bool) async {
+        if let live = sessions[session.device.deviceId], live.id == session.id {
+            live.helloTask?.cancel()
+            live.heartbeatTask?.cancel()
+        }
+        session.helloTask?.cancel()
+        session.heartbeatTask?.cancel()
         let code: UInt16
         switch reason {
         case .normal, .replaced, .peerClosed:
@@ -313,7 +332,9 @@ public actor SessionManager {
         }
         try? await session.io.send(WebSocketCodec.encodeClose(code: code))
         session.io.cancel()
-        sessions.removeValue(forKey: session.device.deviceId)
+        if sessions[session.device.deviceId]?.id == session.id {
+            sessions.removeValue(forKey: session.device.deviceId)
+        }
         if notify {
             emit(.disconnected(deviceId: session.device.deviceId, reason: reason))
         }
@@ -332,12 +353,15 @@ public actor SessionManager {
 }
 
 private struct LiveSession {
+    var id: UUID
     var device: PairedDevice
     var io: NWConnectionIO
     var assembler: WebSocketAssembler
     var lastActivity: Date
     var helloReceived: Bool
     var peerHello: DeviceHello?
+    var helloTask: Task<Void, Never>?
+    var heartbeatTask: Task<Void, Never>?
 }
 
 func encodePayload<T: Encodable>(_ value: T) throws -> JSONValue {

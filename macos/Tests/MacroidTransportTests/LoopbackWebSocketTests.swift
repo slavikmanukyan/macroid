@@ -31,6 +31,24 @@ final class LoopbackWebSocketTests: XCTestCase {
         XCTAssertEqual(queryStatus, 401)
         query.cancel()
 
+        let otherQuery = RawLoopbackClient(port: server.boundPort)
+        try await otherQuery.start()
+        let otherQueryStatus = try await otherQuery.upgrade(
+            path: "\(MacroidConstants.wsPath)?foo=1",
+            headers: ["Authorization": token.authorizationHeader]
+        )
+        XCTAssertEqual(otherQueryStatus, 401)
+        otherQuery.cancel()
+
+        let emptyQuery = RawLoopbackClient(port: server.boundPort)
+        try await emptyQuery.start()
+        let emptyQueryStatus = try await emptyQuery.upgrade(
+            path: "\(MacroidConstants.wsPath)?",
+            headers: ["Authorization": token.authorizationHeader]
+        )
+        XCTAssertEqual(emptyQueryStatus, 401)
+        emptyQuery.cancel()
+
         let bogus = RawLoopbackClient(port: server.boundPort)
         try await bogus.start()
         let bogusStatus = try await bogus.upgrade(
@@ -171,26 +189,110 @@ final class LoopbackWebSocketTests: XCTestCase {
         client.cancel()
     }
 
+    func testRevokeClosesActiveSessionWith4401() async throws {
+        server = try TestSupport.makeServer()
+        try await server.start()
+        let token = try await pairPhone()
+        let client = try await connectAndHello(token: token)
+
+        try await server.revoke(token: token)
+        let code = try await withTimeout(seconds: 5) {
+            try await client.readCloseCode()
+        }
+        XCTAssertEqual(code, 4401)
+        client.cancel()
+    }
+
+    func testDeletePairClosesActiveSessionWith4401() async throws {
+        server = try TestSupport.makeServer()
+        try await server.start()
+        let token = try await pairPhone()
+        let client = try await connectAndHello(token: token)
+
+        let (status, _) = try await TestSupport.http(
+            port: server.boundPort,
+            method: "DELETE",
+            path: MacroidConstants.pairPath,
+            headers: ["Authorization": token.authorizationHeader]
+        )
+        XCTAssertEqual(status, 204)
+        let code = try await withTimeout(seconds: 5) {
+            try await client.readCloseCode()
+        }
+        XCTAssertEqual(code, 4401)
+        client.cancel()
+    }
+
+    func testReconnectCancelsReplacedSessionHelloTimer() async throws {
+        server = try TestSupport.makeServer(helloTimeout: 0.4)
+        try await server.start()
+        let token = try await pairPhone()
+
+        let first = RawLoopbackClient(port: server.boundPort)
+        try await first.start()
+        let firstStatus = try await first.upgrade(
+            path: MacroidConstants.wsPath,
+            headers: ["Authorization": token.authorizationHeader]
+        )
+        XCTAssertEqual(firstStatus, 101)
+        _ = try await first.readTextEnvelope()
+
+        let second = try await connectAndHello(token: token)
+        try await Task.sleep(nanoseconds: 700_000_000)
+
+        let ping = AnyEnvelope(
+            type: .ping,
+            sourceDeviceId: TestSupport.phoneId,
+            payload: try encodePayload(Heartbeat())
+        )
+        try await second.sendText(String(decoding: try MacroidJSON.encode(ping), as: UTF8.self))
+        let pong = try await withTimeout(seconds: 5) {
+            while true {
+                let envelope = try await second.readTextEnvelope()
+                if envelope.type == .pong {
+                    return envelope
+                }
+            }
+        }
+        XCTAssertEqual(pong.type, .pong)
+        first.cancel()
+        second.cancel()
+    }
+
     private func pairPhone() async throws -> DeviceToken {
         let qr = try await server.beginPairing()
         let (status, response) = try await TestSupport.pair(server: server, code: qr.pairingCode)
         XCTAssertEqual(status, 200)
         return DeviceToken(response!.deviceToken)
     }
-}
 
-private func withTimeout<T: Sendable>(
-    seconds: TimeInterval,
-    operation: @escaping @Sendable () async throws -> T
-) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await operation() }
-        group.addTask {
-            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "timed out"])
-        }
-        let value = try await group.next()!
-        group.cancelAll()
-        return value
+    private func connectAndHello(token: DeviceToken) async throws -> RawLoopbackClient {
+        let client = RawLoopbackClient(port: server.boundPort)
+        try await client.start()
+        let status = try await client.upgrade(
+            path: MacroidConstants.wsPath,
+            headers: ["Authorization": token.authorizationHeader]
+        )
+        XCTAssertEqual(status, 101)
+        let hostHello = try await client.readTextEnvelope()
+        XCTAssertEqual(hostHello.type, .deviceHello)
+
+        let hello = DeviceHello(
+            deviceId: TestSupport.phoneId,
+            deviceName: "My Phone",
+            platform: .android,
+            appVersion: "0.1.0",
+            capabilities: DeviceHello.v1Capabilities
+        )
+        try await client.sendText(
+            String(decoding: try MacroidJSON.encode(
+                AnyEnvelope(
+                    type: .deviceHello,
+                    sourceDeviceId: TestSupport.phoneId,
+                    payload: try encodePayload(hello)
+                )
+            ), as: UTF8.self)
+        )
+        return client
     }
 }

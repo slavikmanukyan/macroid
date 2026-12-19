@@ -30,12 +30,16 @@ enum TestSupport {
         clock: any TransportClock = SystemTransportClock(),
         pairingCodeTTL: TimeInterval = MacroidConstants.pairingTTLSeconds,
         heartbeatInterval: TimeInterval = MacroidConstants.heartbeatIntervalSeconds,
-        heartbeatTimeout: TimeInterval = MacroidConstants.heartbeatTimeoutSeconds
+        heartbeatTimeout: TimeInterval = MacroidConstants.heartbeatTimeoutSeconds,
+        helloTimeout: TimeInterval = 10,
+        httpReadTimeout: TimeInterval = 10
     ) throws -> MacroidServer {
         var configuration = TransportConfiguration.loopbackForTesting(identity: identity())
         configuration.pairingCodeTTL = pairingCodeTTL
         configuration.heartbeatInterval = heartbeatInterval
         configuration.heartbeatTimeout = heartbeatTimeout
+        configuration.helloTimeout = helloTimeout
+        configuration.httpReadTimeout = httpReadTimeout
         return try MacroidServer(
             configuration: configuration,
             tokenStore: InMemoryTokenStore(),
@@ -62,6 +66,29 @@ enum TestSupport {
         return (status, data)
     }
 
+    static func httpResponse(
+        port: Int,
+        method: String,
+        path: String,
+        body: Data? = nil,
+        headers: [String: String] = [:]
+    ) async throws -> (Int, [String: String], Data) {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
+        request.httpMethod = method
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = response as? HTTPURLResponse
+        var normalized: [String: String] = [:]
+        for (name, value) in http?.allHeaderFields ?? [:] {
+            normalized[String(describing: name).lowercased()] = String(describing: value)
+        }
+        return (http?.statusCode ?? -1, normalized, data)
+    }
+
     static func pair(server: MacroidServer, code: String, deviceId: LowercaseUUID = phoneId) async throws -> (Int, PairingResponse?) {
         let payload = try MacroidJSON.encode(pairingRequest(code: code, deviceId: deviceId))
         let (status, data) = try await http(
@@ -72,6 +99,22 @@ enum TestSupport {
         )
         let decoded = try? MacroidJSON.decode(PairingResponse.self, from: data)
         return (status, decoded)
+    }
+}
+
+func withTimeout<T: Sendable>(
+    seconds: TimeInterval,
+    operation: @escaping @Sendable () async throws -> T
+) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await operation() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "timed out"])
+        }
+        let value = try await group.next()!
+        group.cancelAll()
+        return value
     }
 }
 

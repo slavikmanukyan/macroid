@@ -113,6 +113,9 @@ final class PairingManagerTests: XCTestCase {
         }
         let limited = await manager.isRateLimited()
         XCTAssertTrue(limited)
+        let retryAfter = await manager.retryAfterSeconds()
+        XCTAssertGreaterThanOrEqual(retryAfter, 1)
+        XCTAssertLessThanOrEqual(retryAfter, Int(MacroidConstants.pairingTTLSeconds))
         let qr = await manager.beginPairing(port: 17490)
         do {
             _ = try await manager.completePairing(

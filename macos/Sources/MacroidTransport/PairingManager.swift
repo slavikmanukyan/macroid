@@ -65,6 +65,15 @@ public actor PairingManager {
         return failureTimestamps.count >= maxAttempts
     }
 
+    public func retryAfterSeconds() -> Int {
+        pruneFailures()
+        guard failureTimestamps.count >= maxAttempts, let oldest = failureTimestamps.min() else {
+            return Int(rateLimitWindow)
+        }
+        let remaining = rateLimitWindow - clock.now().timeIntervalSince(oldest)
+        return max(1, Int(ceil(remaining)))
+    }
+
     public func invalidateForLockout() {
         pruneFailures()
         if failureTimestamps.count >= maxAttempts {
@@ -142,12 +151,14 @@ public actor PairingManager {
         return device
     }
 
-    public func revoke(token: DeviceToken) async throws {
-        guard try await tokenStore.device(token: token) != nil else {
+    @discardableResult
+    public func revoke(token: DeviceToken) async throws -> PairedDevice {
+        guard let device = try await tokenStore.device(token: token) else {
             throw TransportError.unauthorized
         }
         try await tokenStore.revoke(token: token)
         TransportLog.info("pairing revoked")
+        return device
     }
 
     public static func bearerToken(from header: String?) -> DeviceToken? {

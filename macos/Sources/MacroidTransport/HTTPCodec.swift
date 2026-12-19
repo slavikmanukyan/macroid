@@ -4,6 +4,7 @@ struct HTTPRequest: Sendable {
     var method: String
     var path: String
     var query: [String: String]
+    var hasQueryString: Bool
     var headers: [String: String]
     var body: Data
 
@@ -51,9 +52,22 @@ struct HTTPResponse: Sendable {
         )
     }
 
-    static func error(status: Int, reason: String, code: String) -> HTTPResponse {
+    static func error(status: Int, reason: String, code: String, headers extra: [String: String] = [:]) -> HTTPResponse {
         let payload = #"{"error":"\#(code)"}"#
-        return json(status: status, reason: reason, body: Data(payload.utf8))
+        var response = json(status: status, reason: reason, body: Data(payload.utf8))
+        for (name, value) in extra {
+            response.headers[name] = value
+        }
+        return response
+    }
+
+    static func rateLimited(retryAfterSeconds: Int) -> HTTPResponse {
+        error(
+            status: 429,
+            reason: "Too Many Requests",
+            code: "pairing_rate_limited",
+            headers: ["Retry-After": String(max(1, retryAfterSeconds))]
+        )
     }
 
     func serialize() -> Data {
@@ -101,7 +115,7 @@ enum HTTPCodec {
         guard parts.count == 3 else { throw HTTPParseError.malformed }
         let method = String(parts[0]).uppercased()
         let target = String(parts[1])
-        let (path, query) = splitTarget(target)
+        let (path, query, hasQueryString) = splitTarget(target)
 
         var headers: [String: String] = [:]
         for line in lines.dropFirst() where !line.isEmpty {
@@ -129,6 +143,7 @@ enum HTTPCodec {
             method: method,
             path: path,
             query: query,
+            hasQueryString: hasQueryString,
             headers: headers,
             body: body
         )
@@ -160,11 +175,12 @@ enum HTTPCodec {
         return nil
     }
 
-    private static func splitTarget(_ target: String) -> (String, [String: String]) {
+    private static func splitTarget(_ target: String) -> (String, [String: String], Bool) {
         let pieces = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         let path = String(pieces[0])
         var query: [String: String] = [:]
-        if pieces.count == 2 {
+        let hasQueryString = pieces.count == 2
+        if hasQueryString {
             for pair in pieces[1].split(separator: "&") {
                 let kv = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let key = String(kv[0]).removingPercentEncoding ?? String(kv[0])
@@ -172,6 +188,6 @@ enum HTTPCodec {
                 query[key] = value
             }
         }
-        return (path, query)
+        return (path, query, hasQueryString)
     }
 }

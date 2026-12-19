@@ -149,7 +149,8 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
     }
 
     public func revoke(token: DeviceToken) async throws {
-        try await pairing.revoke(token: token)
+        let device = try await pairing.revoke(token: token)
+        await sessions.close(deviceId: device.deviceId, reason: .unauthorized)
     }
 
     public func send(_ envelope: AnyEnvelope) async throws {
@@ -179,7 +180,8 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         do {
             request = try await io.readHTTPRequest(
                 maxHeaderBytes: configuration.maxHTTPHeaderBytes,
-                maxBodyBytes: configuration.maxHTTPBodyBytes
+                maxBodyBytes: configuration.maxHTTPBodyBytes,
+                timeout: configuration.httpReadTimeout
             )
         } catch {
             io.cancel()
@@ -247,7 +249,7 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
     private func pairResponse(_ request: HTTPRequest) async -> HTTPResponse {
         if await pairing.isRateLimited() {
             await pairing.invalidateForLockout()
-            return HTTPResponse.error(status: 429, reason: "Too Many Requests", code: "pairing_rate_limited")
+            return HTTPResponse.rateLimited(retryAfterSeconds: await pairing.retryAfterSeconds())
         }
         let decoded: PairingRequest
         do {
@@ -255,7 +257,7 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         } catch {
             await pairing.recordInvalidPayload()
             if await pairing.isRateLimited() {
-                return HTTPResponse.error(status: 429, reason: "Too Many Requests", code: "pairing_rate_limited")
+                return HTTPResponse.rateLimited(retryAfterSeconds: await pairing.retryAfterSeconds())
             }
             return HTTPResponse.error(status: 400, reason: "Bad Request", code: "invalid_pairing_payload")
         }
@@ -269,7 +271,7 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         } catch PairingFailure.alreadyPaired {
             return HTTPResponse.error(status: 409, reason: "Conflict", code: "already_paired")
         } catch PairingFailure.rateLimited {
-            return HTTPResponse.error(status: 429, reason: "Too Many Requests", code: "pairing_rate_limited")
+            return HTTPResponse.rateLimited(retryAfterSeconds: await pairing.retryAfterSeconds())
         } catch {
             return HTTPResponse.error(status: 500, reason: "Internal Server Error", code: "pair_failed")
         }
@@ -279,6 +281,7 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         do {
             let device = try await pairing.authenticate(request.authorization)
             try await pairing.revoke(token: DeviceToken(device.token))
+            await sessions.close(deviceId: device.deviceId, reason: .unauthorized)
             return HTTPResponse.empty(status: 204, reason: "No Content")
         } catch {
             return HTTPResponse.error(status: 401, reason: "Unauthorized", code: "unauthorized")
@@ -291,7 +294,7 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
             io.cancel()
             return
         }
-        if request.query.keys.contains(where: { $0.lowercased() == "access_token" }) {
+        if request.hasQueryString {
             try? await io.send(HTTPResponse.error(status: 401, reason: "Unauthorized", code: "unauthorized").serialize())
             io.cancel()
             return

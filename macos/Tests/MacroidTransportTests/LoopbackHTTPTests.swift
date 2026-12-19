@@ -91,7 +91,7 @@ final class LoopbackHTTPTests: XCTestCase {
         XCTAssertEqual(staleStatus, 429)
 
         let locked = try await server.beginPairing()
-        let (limitedStatus, limitedBody) = try await TestSupport.http(
+        let (limitedStatus, limitedHeaders, limitedBody) = try await TestSupport.httpResponse(
             port: server.boundPort,
             method: "POST",
             path: MacroidConstants.pairPath,
@@ -101,6 +101,10 @@ final class LoopbackHTTPTests: XCTestCase {
         )
         XCTAssertEqual(limitedStatus, 429)
         XCTAssertTrue(String(decoding: limitedBody, as: UTF8.self).contains("pairing_rate_limited"))
+        let retryAfter = Int(limitedHeaders["retry-after"] ?? "")
+        XCTAssertNotNil(retryAfter)
+        XCTAssertGreaterThanOrEqual(retryAfter ?? 0, 1)
+        XCTAssertLessThanOrEqual(retryAfter ?? 0, Int(MacroidConstants.pairingTTLSeconds))
 
         clock.advance(by: MacroidConstants.pairingTTLSeconds + 1)
         let recovered = try await server.beginPairing()
@@ -137,5 +141,25 @@ final class LoopbackHTTPTests: XCTestCase {
         let hello = try MacroidJSON.decode(DeviceHello.self, from: data)
         XCTAssertTrue(hello.capabilities.contains("clipboard.text"))
         XCTAssertEqual(hello.deviceId, TestSupport.hostId)
+    }
+
+    func testIdleHTTPConnectionTimesOut() async throws {
+        server = try TestSupport.makeServer(httpReadTimeout: 0.4)
+        try await server.start()
+
+        let client = RawLoopbackClient(port: server.boundPort)
+        try await client.start()
+        try await client.sendHTTP("GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+
+        let closed = try await withTimeout(seconds: 3) {
+            do {
+                _ = try await client.readHTTPResponse()
+                return false
+            } catch {
+                return true
+            }
+        }
+        XCTAssertTrue(closed)
+        client.cancel()
     }
 }

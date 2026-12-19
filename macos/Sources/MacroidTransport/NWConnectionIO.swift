@@ -3,6 +3,7 @@ import Network
 
 enum ConnectionIOError: Error {
     case closed
+    case timedOut
     case failed(Error)
 }
 
@@ -55,7 +56,37 @@ final class NWConnectionIO: @unchecked Sendable {
         }
     }
 
-    func readHTTPRequest(maxHeaderBytes: Int, maxBodyBytes: Int) async throws -> HTTPRequest {
+    func readHTTPRequest(
+        maxHeaderBytes: Int,
+        maxBodyBytes: Int,
+        timeout: TimeInterval
+    ) async throws -> HTTPRequest {
+        try await withThrowingTaskGroup(of: HTTPRequest.self) { group in
+            group.addTask {
+                try await self.readHTTPRequestBody(
+                    maxHeaderBytes: maxHeaderBytes,
+                    maxBodyBytes: maxBodyBytes
+                )
+            }
+            group.addTask {
+                let nanoseconds = UInt64(max(timeout, 0.05) * 1_000_000_000)
+                do {
+                    try await Task.sleep(nanoseconds: nanoseconds)
+                } catch {
+                    throw error
+                }
+                self.cancel()
+                throw ConnectionIOError.timedOut
+            }
+            guard let request = try await group.next() else {
+                throw ConnectionIOError.closed
+            }
+            group.cancelAll()
+            return request
+        }
+    }
+
+    private func readHTTPRequestBody(maxHeaderBytes: Int, maxBodyBytes: Int) async throws -> HTTPRequest {
         while true {
             do {
                 if let parsed = try HTTPCodec.parseRequest(
