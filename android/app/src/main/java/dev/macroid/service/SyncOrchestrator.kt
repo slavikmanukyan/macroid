@@ -12,6 +12,7 @@ import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.MacroidSocketClient
 import dev.macroid.transport.PairingClient
 import dev.macroid.transport.PeerEndpoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,7 +71,8 @@ class SyncOrchestrator(
     ): PairingResponse {
         val reachable = try {
             pairingClient.health(endpoint)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             false
         }
         if (!reachable) {
@@ -120,7 +122,8 @@ class SyncOrchestrator(
         try {
             socketClient.connect(current.endpoint, current.token)
             _status.value = ConnectionStatus.CONNECTED
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             _status.value = ConnectionStatus.UNREACHABLE
         }
     }
@@ -128,7 +131,8 @@ class SyncOrchestrator(
     suspend fun disconnect() {
         try {
             socketClient.disconnect()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             // Best-effort close.
         }
         if (session == null) {
@@ -164,7 +168,8 @@ class SyncOrchestrator(
         if (current != null) {
             try {
                 pairingClient.unpair(current.endpoint, current.token)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 // Local unpair still proceeds if the host is unreachable.
             }
         }
@@ -205,7 +210,8 @@ class SyncOrchestrator(
         return try {
             socketClient.send(envelope)
             true
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
             _status.value = ConnectionStatus.UNREACHABLE
             false
         }

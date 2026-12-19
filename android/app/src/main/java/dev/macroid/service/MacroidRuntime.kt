@@ -28,6 +28,7 @@ import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
 import dev.macroid.ui.PairingFormState
 import dev.macroid.ui.SyncedClipboardItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -198,6 +199,8 @@ object MacroidRuntime : ClipboardPushTrigger {
                 status = orchestrator.status.value
             )
             startSyncService()
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Exception) {
             stateHolder.setPairingError(mapPairingFailure(error))
             orchestrator.disconnect()

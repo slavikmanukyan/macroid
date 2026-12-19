@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.Base64
@@ -86,13 +87,15 @@ interface TokenCipher {
  */
 class AesGcmTokenCipher(
     private val key: SecretKey,
-    private val random: SecureRandom = SecureRandom()
+    private val cipherFactory: () -> Cipher = { Cipher.getInstance(TRANSFORMATION) }
 ) : TokenCipher {
     override fun encrypt(plaintext: ByteArray): ByteArray {
-        val iv = ByteArray(IV_BYTES)
-        random.nextBytes(iv)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        val cipher = cipherFactory()
+        // Android Keystore rejects caller-supplied IVs when randomized
+        // encryption is required. Let the provider generate the IV.
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        require(iv != null && iv.size == IV_BYTES) { "Unexpected GCM IV length: ${iv?.size}" }
         val encrypted = cipher.doFinal(plaintext)
         return iv + encrypted
     }
@@ -101,7 +104,7 @@ class AesGcmTokenCipher(
         require(ciphertext.size > IV_BYTES) { "ciphertext too short" }
         val iv = ciphertext.copyOfRange(0, IV_BYTES)
         val payload = ciphertext.copyOfRange(IV_BYTES, ciphertext.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
+        val cipher = cipherFactory()
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
         return cipher.doFinal(payload)
     }
@@ -180,7 +183,10 @@ class EncryptedTokenStore(
         return try {
             val decrypted = cipher.decrypt(Base64.getDecoder().decode(encoded))
             DeviceToken(String(decrypted, StandardCharsets.UTF_8))
-        } catch (_: Exception) {
+        } catch (_: GeneralSecurityException) {
+            blobs.write(null)
+            null
+        } catch (_: IllegalArgumentException) {
             blobs.write(null)
             null
         }
