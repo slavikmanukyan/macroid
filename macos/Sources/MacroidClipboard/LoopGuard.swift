@@ -29,4 +29,10 @@ public struct LoopGuard: Sendable {
         lastRemoteAppliedHash = nil
         return true
     }
+
+    /// Local clipboard changed to an item we will not send (sensitive, excluded,
+    /// oversize). Clears suppression so a later re-copy of an earlier string emits.
+    public mutating func noteUnsyncedLocalChange() {
+        lastRemoteAppliedHash = nil
+    }
 }

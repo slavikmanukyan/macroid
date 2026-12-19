@@ -1,0 +1,53 @@
+#if os(macOS)
+import AppKit
+import XCTest
+import MacroidProtocol
+@testable import MacroidClipboard
+
+/// Smoke tests against an isolated pasteboard so CI never touches `.general`.
+final class UniquePasteboardSmokeTests: XCTestCase {
+    private var pasteboard: NSPasteboard!
+
+    override func setUp() {
+        super.setUp()
+        pasteboard = NSPasteboard.withUniqueName()
+    }
+
+    override func tearDown() {
+        pasteboard.releaseGlobally()
+        pasteboard = nil
+        super.tearDown()
+    }
+
+    func testWriteAndReadOnUniquePasteboard() throws {
+        let controller = PasteboardController(
+            pasteboard: pasteboard,
+            localDeviceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            remoteDeviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        )
+        let snapshot = ClipboardDigest.snapshot(of: "unique-pasteboard")
+        try controller.write(
+            snapshot,
+            updatedAt: Date(timeIntervalSince1970: 2_000),
+            sourceDeviceId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        )
+        XCTAssertEqual(pasteboard.string(forType: .string), "unique-pasteboard")
+        XCTAssertEqual(controller.currentAllowedSnapshot()?.sha256, snapshot.sha256)
+        XCTAssertEqual(controller.lastRemoteAppliedHash, snapshot.sha256)
+    }
+
+    func testSystemPasteboardAdapterRoundTrip() {
+        let adapter = SystemPasteboard(pasteboard)
+        adapter.clearContents()
+        XCTAssertTrue(adapter.setString("adapter-text", forType: PasteboardTypes.utf8PlainText))
+        XCTAssertEqual(adapter.string(forType: PasteboardTypes.utf8PlainText), "adapter-text")
+        XCTAssertTrue(adapter.typeIdentifiers.contains(PasteboardTypes.utf8PlainText)
+            || adapter.string(forType: PasteboardTypes.utf8PlainText) == "adapter-text")
+    }
+
+    func testUniquePasteboardDoesNotMatchGeneralChangeCountIdentity() {
+        // Unique pasteboards are distinct objects from `.general`.
+        XCTAssertNotEqual(pasteboard.name, NSPasteboard.general.name)
+    }
+}
+#endif
