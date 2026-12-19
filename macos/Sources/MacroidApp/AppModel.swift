@@ -24,6 +24,10 @@ final class AppModel {
     private(set) var mediaProgress: Double?
     private(set) var mediaTransferLabel: String?
     private(set) var peerCapabilities: [String] = DeviceHello.v1Capabilities
+    private(set) var pendingFileDrop: PendingFileDrop?
+    private(set) var fileDropProgress: FileDropProgress?
+    private(set) var lastReceivedFileName: String?
+    private(set) var peerSupportsFileDrop = false
 
     var autoSync: Bool
     var serverPort: Int
@@ -50,6 +54,7 @@ final class AppModel {
     private let launchAtLoginController: any LaunchAtLoginControlling
     private let pasteboardReader: any PasteboardReading
     private let hostBuilder: (any HostBuilding)?
+    let fileDrop: FileDropEngine
     private let actionExecutor: any ActionExecuting
 
     private var historyStore = ClipboardHistory()
@@ -76,6 +81,7 @@ final class AppModel {
         sender: (any SessionSending)? = nil,
         hostBuilder: (any HostBuilding)? = nil,
         hostTokenStore: (any TokenStore)? = nil,
+        fileDrop: FileDropEngine = FileDropEngine(),
         actionExecutor: any ActionExecuting = NativeActionExecutor(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
@@ -90,6 +96,7 @@ final class AppModel {
         self.launchAtLoginController = launchAtLogin
         self.pasteboardReader = pasteboardReader
         self.hostBuilder = hostBuilder
+        self.fileDrop = fileDrop
         self.actionExecutor = actionExecutor
         self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
@@ -556,6 +563,11 @@ final class AppModel {
             }
         )
         await router.register(
+            NamespaceHandler(namespace: "file") { [weak self] envelope in
+                await self?.dispatchFileDrop(envelope)
+            }
+        )
+        await router.register(
             NamespaceHandler(namespace: "action") { [weak self] envelope in
                 await self?.dispatchAction(envelope)
             }
@@ -659,6 +671,7 @@ final class AppModel {
         peerSessionActive = true
         pairingSession = nil
         peerCapabilities = hello.capabilities
+        peerSupportsFileDrop = hello.capabilities.contains("file.drop")
         if let index = pairedPeers.firstIndex(where: { $0.id == hello.deviceId.description }) {
             var peers = pairedPeers
             peers[index].deviceName = hello.deviceName
@@ -945,8 +958,12 @@ final class AppModel {
             peerSessionActive = true
             pairingSession = nil
             await reloadPairedPeersFromHost()
+            await resumeOutboundFileDropIfNeeded()
         case .disconnected:
             peerSessionActive = false
+            fileDrop.pauseInboundOnDisconnect()
+            pendingFileDrop = nil
+            fileDropProgress = fileDrop.outboundProgress
         }
         recomputeStatus()
     }
@@ -1102,5 +1119,216 @@ final class AppModel {
             }
         }
         return "Tailscale is unreachable."
+    }
+
+    func chooseAndSendFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Send"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await sendFile(at: url) }
+    }
+
+    func sendFile(at url: URL) async {
+        guard sender != nil else {
+            lastActionMessage = "Pair a phone before sending a file."
+            return
+        }
+        if peerSessionActive && !peerSupportsFileDrop {
+            lastActionMessage = "The paired phone does not advertise file drop yet."
+            return
+        }
+        do {
+            let engine = fileDrop
+            let offer = try await Task.detached(priority: .userInitiated) {
+                try engine.beginSend(fileURL: url)
+            }.value
+            try await sendFileDropEnvelope(type: .fileDropOffer, payload: offer)
+            fileDropProgress = fileDrop.outboundProgress
+            lastActionMessage = "Offered \(offer.filename) to the paired phone."
+            lastError = nil
+        } catch FileDropError.invalidFilename {
+            lastError = "That filename is not allowed."
+        } catch FileDropError.tooLarge {
+            lastError = "Files larger than 256 MiB cannot be sent."
+        } catch {
+            lastError = "Could not start the file transfer."
+        }
+    }
+
+    func acceptIncomingFileDrop() async {
+        do {
+            let accept = try fileDrop.acceptPending()
+            pendingFileDrop = nil
+            fileDropProgress = fileDrop.inboundProgress
+            try await sendFileDropEnvelope(type: .fileDropAccept, payload: accept)
+        } catch {
+            lastError = "Could not accept the incoming file."
+        }
+    }
+
+    func declineIncomingFileDrop() async {
+        do {
+            let decline = try fileDrop.decline()
+            pendingFileDrop = nil
+            try await sendFileDropEnvelope(type: .fileDropAccept, payload: decline)
+            lastActionMessage = "Declined the incoming file."
+        } catch {
+            lastError = "Could not decline the incoming file."
+        }
+    }
+
+    func cancelFileDrop() async {
+        if let cancel = fileDrop.cancelOutbound() ?? fileDrop.cancelInbound() {
+            pendingFileDrop = nil
+            fileDropProgress = nil
+            try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
+            lastActionMessage = "File transfer cancelled."
+        }
+    }
+
+    private func dispatchFileDrop(_ envelope: AnyEnvelope) async {
+        switch envelope.type {
+        case .fileDropOffer:
+            await handleFileDropOffer(envelope)
+        case .fileDropAccept:
+            await handleFileDropAccept(envelope)
+        case .fileDropChunk:
+            handleFileDropChunk(envelope)
+        case .fileDropComplete:
+            handleFileDropComplete(envelope)
+        case .fileDropCancel:
+            if let cancel = try? EnvelopePayload.decode(FileDropCancel.self, from: envelope) {
+                fileDrop.handleCancel(cancel)
+                pendingFileDrop = fileDrop.pendingIncoming
+                fileDropProgress = fileDrop.inboundProgress ?? fileDrop.outboundProgress
+                lastActionMessage = "The peer cancelled the file transfer."
+            }
+        default:
+            return
+        }
+    }
+
+    private func handleFileDropOffer(_ envelope: AnyEnvelope) async {
+        guard let offer = try? EnvelopePayload.decode(FileDropOffer.self, from: envelope) else {
+            return
+        }
+        let senderName = pairedPeers.first(where: { $0.id == envelope.sourceDeviceId.description })?.deviceName
+            ?? "Paired device"
+        do {
+            pendingFileDrop = try fileDrop.handleOffer(offer, senderName: senderName)
+            lastActionMessage = "Incoming file \(pendingFileDrop?.sanitizedFilename ?? offer.filename) needs confirmation."
+        } catch FileDropError.invalidFilename {
+            let decline = FileDropAccept(
+                transferId: offer.transferId,
+                accepted: false,
+                resumeOffset: 0,
+                reason: "invalid_filename"
+            )
+            try? await sendFileDropEnvelope(type: .fileDropAccept, payload: decline)
+        } catch FileDropError.tooLarge {
+            let decline = FileDropAccept(
+                transferId: offer.transferId,
+                accepted: false,
+                resumeOffset: 0,
+                reason: "too_large"
+            )
+            try? await sendFileDropEnvelope(type: .fileDropAccept, payload: decline)
+        } catch FileDropError.busy {
+            let decline = FileDropAccept(
+                transferId: offer.transferId,
+                accepted: false,
+                resumeOffset: 0,
+                reason: "busy"
+            )
+            try? await sendFileDropEnvelope(type: .fileDropAccept, payload: decline)
+        } catch {
+            lastError = "Incoming file offer was rejected."
+        }
+    }
+
+    private func handleFileDropAccept(_ envelope: AnyEnvelope) async {
+        guard let accept = try? EnvelopePayload.decode(FileDropAccept.self, from: envelope) else {
+            return
+        }
+        do {
+            try fileDrop.handleAccept(accept)
+            fileDropProgress = fileDrop.outboundProgress
+            try await pumpOutboundChunks()
+        } catch FileDropError.cancelled {
+            fileDropProgress = nil
+            lastActionMessage = "The phone declined the file."
+        } catch {
+            fileDropProgress = nil
+            lastError = "File transfer failed after the peer responded."
+        }
+    }
+
+    private func handleFileDropChunk(_ envelope: AnyEnvelope) {
+        guard let chunk = try? EnvelopePayload.decode(FileDropChunk.self, from: envelope) else {
+            Task { await cancelInboundFileDrop() }
+            return
+        }
+        do {
+            try fileDrop.handleChunk(chunk)
+            fileDropProgress = fileDrop.inboundProgress
+        } catch {
+            lastError = "A file chunk failed integrity checks."
+            Task { await cancelInboundFileDrop() }
+        }
+    }
+
+    private func cancelInboundFileDrop() async {
+        if let cancel = fileDrop.cancelInbound() {
+            pendingFileDrop = nil
+            fileDropProgress = fileDrop.outboundProgress
+            try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
+            lastActionMessage = "File transfer cancelled."
+        }
+    }
+
+    private func handleFileDropComplete(_ envelope: AnyEnvelope) {
+        guard let complete = try? EnvelopePayload.decode(FileDropComplete.self, from: envelope) else {
+            lastError = "The file checksum message was invalid."
+            Task { await cancelFileDrop() }
+            return
+        }
+        do {
+            let saved = try fileDrop.handleComplete(complete)
+            fileDropProgress = nil
+            lastReceivedFileName = saved.lastPathComponent
+            lastActionMessage = "Saved \(saved.lastPathComponent) to Downloads."
+        } catch {
+            fileDropProgress = nil
+            lastError = "The received file failed SHA-256 verification and was discarded."
+        }
+    }
+
+    private func pumpOutboundChunks() async throws {
+        while let chunk = try fileDrop.nextChunk() {
+            try await sendFileDropEnvelope(type: .fileDropChunk, payload: chunk)
+            fileDropProgress = fileDrop.outboundProgress
+        }
+        let complete = try fileDrop.completeMessage()
+        try await sendFileDropEnvelope(type: .fileDropComplete, payload: complete)
+        fileDropProgress = nil
+        lastActionMessage = "File sent."
+    }
+
+    private func resumeOutboundFileDropIfNeeded() async {
+        guard let offer = fileDrop.resumeOfferIfNeeded() else { return }
+        try? await sendFileDropEnvelope(type: .fileDropOffer, payload: offer)
+    }
+
+    private func sendFileDropEnvelope<T: Encodable>(type: MessageType, payload: T) async throws {
+        guard let sender else { throw TransportError.unauthorized }
+        let envelope = AnyEnvelope(
+            type: type,
+            sourceDeviceId: deviceId,
+            payload: try EnvelopePayload.encode(payload)
+        )
+        try await sender.send(envelope)
     }
 }

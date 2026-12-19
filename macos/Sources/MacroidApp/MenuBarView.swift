@@ -14,6 +14,7 @@ struct MenuBarView: View {
             syncToggle
             mediaProgressRow
             actionRow
+            fileDropSection
             quickActionsSection
             Divider()
             historySection
@@ -32,7 +33,7 @@ struct MenuBarView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Macroid")
                     .font(.headline)
-                Text("Clipboard sync over Tailscale")
+                Text("Clipboard and file drop over Tailscale")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -112,8 +113,64 @@ struct MenuBarView: View {
                 Label("Pair New Device…", systemImage: "qrcode")
                     .frame(maxWidth: .infinity)
             }
+
+            Button {
+                model.chooseAndSendFile()
+            } label: {
+                Label("Send File…", systemImage: "arrow.up.doc.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
         }
         .buttonStyle(.bordered)
+    }
+
+    private var fileDropSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let pending = model.pendingFileDrop {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Incoming file")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(pending.sanitizedFilename)
+                        .font(.body.weight(.medium))
+                    Text("\(pending.offer.byteLength) bytes from \(pending.senderName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("Accept") {
+                            Task { await model.acceptIncomingFileDrop() }
+                        }
+                        Button("Decline") {
+                            Task { await model.declineIncomingFileDrop() }
+                        }
+                    }
+                }
+                .padding(8)
+                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            if let progress = model.fileDropProgress {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(progress.direction == .inbound ? "Receiving \(progress.filename)" : "Sending \(progress.filename)")
+                        .font(.caption)
+                    ProgressView(value: progress.fraction)
+                    Text("\(progress.bytesTransferred) / \(progress.byteLength) bytes")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button("Cancel Transfer") {
+                        Task { await model.cancelFileDrop() }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+
+            if let name = model.lastReceivedFileName {
+                Text("Saved \(name) to Downloads")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var quickActionsSection: some View {

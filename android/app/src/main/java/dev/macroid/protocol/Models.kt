@@ -10,6 +10,9 @@ const val MAX_CLIPBOARD_IMAGE_BYTES = 8_388_608
 const val MAX_CLIPBOARD_IMAGE_DIMENSION = 4_096
 const val MAX_IMAGE_CHUNK_BYTES = 524_288
 const val MAX_FRAME_BYTES = 2_621_440
+const val MAX_FILE_DROP_BYTES = 268_435_456
+const val FILE_DROP_CHUNK_BYTES = 262_144
+const val MAX_FILE_DROP_CHUNK_BYTES = 524_288
 const val WS_PATH = "/v1/ws"
 const val HEALTH_PATH = "/v1/health"
 const val PAIR_PATH = "/v1/pair"
@@ -26,6 +29,11 @@ object MessageTypes {
     const val ACTION_RESULT = "action.result"
     const val PING = "ping"
     const val PONG = "pong"
+    const val FILE_DROP_OFFER = "file.drop.offer"
+    const val FILE_DROP_ACCEPT = "file.drop.accept"
+    const val FILE_DROP_CHUNK = "file.drop.chunk"
+    const val FILE_DROP_COMPLETE = "file.drop.complete"
+    const val FILE_DROP_CANCEL = "file.drop.cancel"
 }
 
 @Serializable
@@ -54,6 +62,7 @@ data class DeviceHello(
         val maxClipboardHtmlBytes: Int? = MAX_CLIPBOARD_HTML_BYTES,
         val maxClipboardImageBytes: Int? = MAX_CLIPBOARD_IMAGE_BYTES,
         val maxClipboardImageDimension: Int? = MAX_CLIPBOARD_IMAGE_DIMENSION,
+        val maxFileDropBytes: Int? = MAX_FILE_DROP_BYTES
     )
 
     companion object {
@@ -61,7 +70,8 @@ data class DeviceHello(
             "action.invoke",
             "clipboard.request",
             "clipboard.sensitive",
-            "clipboard.text"
+            "clipboard.text",
+            "file.drop"
         )
         val V11_CAPABILITIES = listOf(
             "action.invoke",
@@ -69,7 +79,8 @@ data class DeviceHello(
             "clipboard.image",
             "clipboard.request",
             "clipboard.sensitive",
-            "clipboard.text"
+            "clipboard.text",
+            "file.drop"
         )
     }
 }

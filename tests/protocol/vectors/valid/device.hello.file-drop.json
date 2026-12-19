@@ -1,0 +1,18 @@
+{
+  "id": "device-hello-file-drop",
+  "description": "Hello advertising clipboard sync plus the file.drop capability.",
+  "schema": "device.hello",
+  "expect": "valid",
+  "document": {
+    "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "deviceName": "My Mac",
+    "platform": "macos",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": ["clipboard.request", "clipboard.sensitive", "clipboard.text", "file.drop"],
+    "limits": {
+      "maxClipboardBytes": 1048576,
+      "maxFileDropBytes": 268435456
+    }
+  }
+}

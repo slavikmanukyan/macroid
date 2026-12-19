@@ -1,0 +1,21 @@
+{
+  "id": "envelope-file-drop-offer",
+  "description": "file.drop.offer wrapped in a v1 envelope.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440101",
+    "type": "file.drop.offer",
+    "timestamp": "2026-12-19T13:00:02.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "transferId": "11111111-1111-4111-8111-111111111101",
+      "filename": "hello.txt",
+      "byteLength": 5,
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      "mimeType": "text/plain",
+      "chunkSize": 262144
+    }
+  }
+}

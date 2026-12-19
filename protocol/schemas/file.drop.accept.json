@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/file.drop.accept.json",
+  "title": "file.drop.accept payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["transferId", "accepted", "resumeOffset"],
+  "properties": {
+    "transferId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "accepted": {
+      "type": "boolean"
+    },
+    "resumeOffset": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 268435456
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/file.drop.complete.json",
+  "title": "file.drop.complete payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["transferId", "sha256", "byteLength"],
+  "properties": {
+    "transferId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "sha256": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/sha256"
+    },
+    "byteLength": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 268435456
+    }
+  }
+}

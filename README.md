@@ -8,7 +8,7 @@
 [![macOS](https://img.shields.io/badge/macOS-14%2B-black.svg)](macos/)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84.svg)](android/)
 
-Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. The wire protocol is intentionally small, versioned, and extensible so file drop and notification mirroring can land as new message types — not as a rewrite. Clipboard images, HTML/RTF, and allowlisted quick actions already use that additive path.
+Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. File drop sends a user-confirmed file over the same WebSocket. The wire protocol is intentionally small, versioned, and extensible so notification mirroring can land as new message types — not as a rewrite. Clipboard images, HTML/RTF, and allowlisted quick actions already use that additive path.
 
 Traffic stays on [Tailscale](https://tailscale.com/) WireGuard. There is **no Macroid cloud**, no account, and no clipboard content leaving your tailnet.
 
@@ -62,13 +62,14 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 
 | Now | Next |
 | --- | --- |
-| Bidirectional UTF-8 clipboard sync | File drop / AirDrop-style send |
-| Image / HTML / RTF clipboard media | Notification mirroring |
-| Optional Shizuku background Android → Mac sync | Multi-peer (more than one phone) |
+| Bidirectional UTF-8 clipboard sync | Notification mirroring |
+| Image / HTML / RTF clipboard media | Multi-peer (more than one phone) |
+| Optional Shizuku background Android → Mac sync | |
 | Device pairing (6-digit code + QR) | |
+| File drop / AirDrop-style send | |
+| Allowlisted quick actions | |
 | Capability negotiation (`device.hello`) | |
 | SHA-256 loop prevention | |
-| Allowlisted quick actions | |
 | Heartbeats, health, Tailscale bind policy | |
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.

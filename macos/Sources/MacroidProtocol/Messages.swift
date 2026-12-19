@@ -19,17 +19,20 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         public var maxClipboardHtmlBytes: Int?
         public var maxClipboardImageBytes: Int?
         public var maxClipboardImageDimension: Int?
+        public var maxFileDropBytes: Int?
 
         public init(
             maxClipboardBytes: Int = MacroidConstants.maxClipboardBytes,
             maxClipboardHtmlBytes: Int? = MacroidConstants.maxClipboardHtmlBytes,
             maxClipboardImageBytes: Int? = MacroidConstants.maxClipboardImageBytes,
-            maxClipboardImageDimension: Int? = MacroidConstants.maxClipboardImageDimension
+            maxClipboardImageDimension: Int? = MacroidConstants.maxClipboardImageDimension,
+            maxFileDropBytes: Int? = MacroidConstants.maxFileDropBytes
         ) {
             self.maxClipboardBytes = maxClipboardBytes
             self.maxClipboardHtmlBytes = maxClipboardHtmlBytes
             self.maxClipboardImageBytes = maxClipboardImageBytes
             self.maxClipboardImageDimension = maxClipboardImageDimension
+            self.maxFileDropBytes = maxFileDropBytes
         }
     }
 
@@ -55,7 +58,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "action.invoke",
         "clipboard.request",
         "clipboard.sensitive",
-        "clipboard.text"
+        "clipboard.text",
+        "file.drop"
     ]
 
     public static let v11Capabilities = [
@@ -64,7 +68,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.image",
         "clipboard.request",
         "clipboard.sensitive",
-        "clipboard.text"
+        "clipboard.text",
+        "file.drop"
     ]
 }
 

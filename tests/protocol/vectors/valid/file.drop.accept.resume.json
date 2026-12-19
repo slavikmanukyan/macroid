@@ -1,0 +1,11 @@
+{
+  "id": "file-drop-accept-resume",
+  "description": "Receiver accepted and asked the sender to resume after a partial write.",
+  "schema": "file.drop.accept",
+  "expect": "valid",
+  "document": {
+    "transferId": "11111111-1111-4111-8111-111111111101",
+    "accepted": true,
+    "resumeOffset": 262144
+  }
+}
