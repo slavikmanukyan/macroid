@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse secrets, env files, and private keys in a public repository."""
+"""Refuse secrets, env files, private keys, and real tailnet identifiers."""
 
 from __future__ import annotations
 
@@ -31,25 +31,45 @@ FORBIDDEN_SUFFIXES = (
     ".keystore",
 )
 
-# Patterns that should never appear in a public Macroid checkout.
 CONTENT_PATTERNS = [
     (re.compile(r"BEGIN (RSA |OPENSSH |EC |DSA )?PRIVATE KEY"), "private key block"),
-    (re.compile(r"tskey-auth-[A-Za-z0-9]{20,}"), "Tailscale auth key"),
-    (re.compile(r"tskey-api-[A-Za-z0-9]{20,}"), "Tailscale API key"),
+    (re.compile(r"tskey-auth-[A-Za-z0-9]{8,}"), "Tailscale auth key"),
+    (re.compile(r"tskey-api-[A-Za-z0-9]{8,}"), "Tailscale API key"),
     (re.compile(r"AKIA[0-9A-Z]{16}"), "AWS access key id"),
+    (re.compile(r"ghp_[A-Za-z0-9]{20,}"), "GitHub personal access token"),
+    (re.compile(r"gho_[A-Za-z0-9]{20,}"), "GitHub OAuth token"),
+    (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "GitHub fine-grained PAT"),
+    (re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"), "Slack token"),
+    (re.compile(r"sk-(?:live|proj|ant)-[A-Za-z0-9_-]{10,}"), "API secret key"),
+    (re.compile(r"AIza[0-9A-Za-z_-]{20,}"), "Google API key"),
 ]
 
-SKIP_DIR_NAMES = {
-    ".git",
-    ".build",
-    "build",
-    ".gradle",
-    "DerivedData",
-    "node_modules",
-    ".venv",
-    "venv",
-    "__pycache__",
+# Documented public examples only.
+ALLOWED_CGNAT_IPS = {
+    "100.64.0.0",  # CIDR prefix 100.64.0.0/10
+    "100.64.0.10",  # generic example node
+    "100.100.100.100",  # Tailscale LocalAPI (public documentation)
 }
+
+ALLOWED_TS_NET_HOSTS = {
+    "ts.net",
+    "tailnet.ts.net",
+    "my-mac.tailnet.ts.net",
+    "my-phone.tailnet.ts.net",
+}
+
+ALLOWED_EMAIL_DOMAINS = {
+    "example.com",
+    "example.org",
+    "example.net",
+    "macroid.dev",
+}
+
+CGNAT_IP = re.compile(r"\b(100\.\d{1,3}\.\d{1,3}\.\d{1,3})\b")
+TS_NET_HOST = re.compile(r"\b((?:[a-z0-9-]+\.)+ts\.net)\b", re.IGNORECASE)
+EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+
+SKIP_SUFFIXES = {".jar", ".png", ".jpg", ".webp", ".zip", ".aab", ".apk"}
 
 
 def tracked_files() -> list[Path]:
@@ -57,6 +77,27 @@ def tracked_files() -> list[Path]:
     if not raw:
         return []
     return [ROOT / Path(item) for item in raw.decode().split("\0") if item]
+
+
+def scan_text(rel: Path, text: str, failures: list[str]) -> None:
+    for pattern, label in CONTENT_PATTERNS:
+        if pattern.search(text):
+            failures.append(f"{rel}: matched {label}")
+
+    for match in CGNAT_IP.finditer(text):
+        ip = match.group(1)
+        if ip not in ALLOWED_CGNAT_IPS:
+            failures.append(f"{rel}: non-example Tailscale IPv4 {ip}")
+
+    for match in TS_NET_HOST.finditer(text):
+        host = match.group(1).lower().rstrip(".")
+        if host not in ALLOWED_TS_NET_HOSTS:
+            failures.append(f"{rel}: non-example MagicDNS host {host}")
+
+    for match in EMAIL.finditer(text):
+        domain = match.group(1).lower()
+        if domain not in ALLOWED_EMAIL_DOMAINS:
+            failures.append(f"{rel}: email address ({match.group(0)})")
 
 
 def main() -> int:
@@ -68,21 +109,20 @@ def main() -> int:
 
     for path in files:
         name = path.name
+        rel = path.relative_to(ROOT)
         if name in FORBIDDEN_NAMES:
-            failures.append(f"{path.relative_to(ROOT)}: forbidden filename")
+            failures.append(f"{rel}: forbidden filename")
             continue
         if name.endswith(FORBIDDEN_SUFFIXES):
-            failures.append(f"{path.relative_to(ROOT)}: forbidden secret-like suffix")
+            failures.append(f"{rel}: forbidden secret-like suffix")
             continue
-        if not path.is_file():
+        if path.suffix.lower() in SKIP_SUFFIXES or not path.is_file():
             continue
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        for pattern, label in CONTENT_PATTERNS:
-            if pattern.search(text):
-                failures.append(f"{path.relative_to(ROOT)}: matched {label}")
+        scan_text(rel, text, failures)
 
     if failures:
         print("hygiene check failed (public repo must not contain secrets):", file=sys.stderr)
