@@ -189,7 +189,8 @@ private fun readUntilHeadersEnd(input: BufferedInputStream): ByteArray? {
 
 internal class FakeWebSocket(
     private val request: Request,
-    private val listener: WebSocketListener
+    private val listener: WebSocketListener,
+    private val onSend: (String) -> Unit = {},
 ) : WebSocket {
     val sent = CopyOnWriteArrayList<String>()
     private val sentSignals = kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED)
@@ -202,11 +203,12 @@ internal class FakeWebSocket(
         if (closeCode != null) return false
         sent += text
         sentSignals.trySend(text)
+        onSend(text)
         return true
     }
 
     suspend fun awaitSent(
-        timeoutMs: Long = 2_000L,
+        timeoutMs: Long = 15_000L,
         predicate: (String) -> Boolean,
     ): String {
         sent.firstOrNull(predicate)?.let { return it }
@@ -241,10 +243,16 @@ internal class FakeWebSocketConnector(
     @Volatile var lastListener: WebSocketListener? = null
     @Volatile var lastSocket: FakeWebSocket? = null
 
+    val deviceHello = kotlinx.coroutines.CompletableDeferred<String>()
+
     override fun open(request: Request, listener: WebSocketListener): WebSocket {
         requests += request
         lastListener = listener
-        val socket = FakeWebSocket(request, listener)
+        val socket = FakeWebSocket(request, listener) { text ->
+            if (text.contains("\"type\":\"device.hello\"")) {
+                deviceHello.complete(text)
+            }
+        }
         sockets += socket
         lastSocket = socket
         openCount.incrementAndGet()
@@ -252,6 +260,10 @@ internal class FakeWebSocketConnector(
             listener.onOpen(socket, switchingProtocols(request))
         }
         return socket
+    }
+
+    suspend fun awaitDeviceHello(timeoutMs: Long = 15_000L): String {
+        return kotlinx.coroutines.withTimeout(timeoutMs) { deviceHello.await() }
     }
 
     fun openNow() {

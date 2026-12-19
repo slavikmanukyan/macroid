@@ -194,8 +194,7 @@ class OkHttpMacroidSocketClientTest {
             }
         )
         session.connect(PeerEndpoint(MAGIC_DNS), DeviceToken(FAKE_TOKEN))
-        val socket = connector.sockets.single()
-        val helloJson = socket.awaitSent { it.contains("\"type\":\"device.hello\"") }
+        val helloJson = connector.awaitDeviceHello()
         val hello = MacroidJson.decodeEnvelope(helloJson)
         assertEquals(MessageTypes.DEVICE_HELLO, hello.type)
         assertEquals(LOCAL_DEVICE_ID, hello.sourceDeviceId)
