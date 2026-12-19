@@ -49,7 +49,12 @@ final class TransferFormattingTests: XCTestCase {
     }
 
     func testIncomingNotificationCopyIsReadable() {
-        let offer = IncomingFileDropNotification(filename: "photo.jpg", byteLength: 4096, senderName: "Pixel")
+        let offer = IncomingFileDropNotification(
+            transferId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            filename: "photo.jpg",
+            byteLength: 4096,
+            senderName: "Pixel"
+        )
         XCTAssertEqual(offer.title, "Incoming file")
         XCTAssertTrue(offer.body.contains("photo.jpg"))
         XCTAssertTrue(offer.body.contains("from Pixel"))

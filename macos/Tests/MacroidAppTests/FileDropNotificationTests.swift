@@ -41,6 +41,7 @@ final class FileDropNotificationTests: XCTestCase {
         XCTAssertEqual(model.pendingFileDrop?.sanitizedFilename, "photo.jpg")
         XCTAssertEqual(presenter.presented.count, 1)
         XCTAssertEqual(presenter.presented.first?.filename, "photo.jpg")
+        XCTAssertEqual(presenter.presented.first?.transferId, offer.transferId.description)
         XCTAssertEqual(presenter.presented.first?.senderName, "Paired device")
         XCTAssertTrue(presenter.authorizationRequested)
         XCTAssertEqual(model.menuBarSymbol, SyncStatus.pendingFileDropMenuBarSymbol)
@@ -101,6 +102,146 @@ final class FileDropNotificationTests: XCTestCase {
         XCTAssertNil(model.lastReceivedFileURL)
     }
 
+    func testStaleNotificationAcceptDoesNotAcceptNewerOffer() async throws {
+        let presenter = FakeFileDropNotificationPresenter()
+        let sender = RecordingSender()
+        let model = makeModel(presenter: presenter, sender: sender)
+        let offerA = try makeOffer(named: "first.txt", contents: Data("aaaa".utf8))
+        await model.dispatchFileDrop(try envelope(type: .fileDropOffer, payload: offerA))
+        await model.declineIncomingFileDrop()
+        XCTAssertThrowsError(
+            try senderEngine.handleAccept(
+                FileDropAccept(transferId: offerA.transferId, accepted: false, resumeOffset: 0, reason: "user_declined")
+            )
+        )
+
+        let offerB = try makeOffer(named: "second.txt", contents: Data("bbbb".utf8))
+        await model.dispatchFileDrop(try envelope(type: .fileDropOffer, payload: offerB))
+        XCTAssertEqual(model.pendingFileDrop?.offer.transferId, offerB.transferId)
+
+        presenter.simulateAccept(transferId: offerA.transferId.description)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(model.pendingFileDrop?.offer.transferId, offerB.transferId)
+        XCTAssertNil(model.fileDropProgress)
+        XCTAssertEqual(presenter.currentTransferId, offerB.transferId.description)
+        XCTAssertFalse(sender.envelopes.contains { envelope in
+            envelope.type == .fileDropAccept && envelopeAccepts(envelope, transferId: offerB.transferId)
+        })
+    }
+
+    func testStaleNotificationDeclineDoesNotDeclineNewerOffer() async throws {
+        let presenter = FakeFileDropNotificationPresenter()
+        let sender = RecordingSender()
+        let model = makeModel(presenter: presenter, sender: sender)
+        let offerA = try makeOffer(named: "first.txt", contents: Data("aaaa".utf8))
+        await model.dispatchFileDrop(try envelope(type: .fileDropOffer, payload: offerA))
+        await model.declineIncomingFileDrop()
+        XCTAssertThrowsError(
+            try senderEngine.handleAccept(
+                FileDropAccept(transferId: offerA.transferId, accepted: false, resumeOffset: 0, reason: "user_declined")
+            )
+        )
+
+        let offerB = try makeOffer(named: "second.txt", contents: Data("bbbb".utf8))
+        await model.dispatchFileDrop(try envelope(type: .fileDropOffer, payload: offerB))
+
+        presenter.simulateDecline(transferId: offerA.transferId.description)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(model.pendingFileDrop?.sanitizedFilename, "second.txt")
+        XCTAssertEqual(model.pendingFileDrop?.offer.transferId, offerB.transferId)
+        XCTAssertEqual(presenter.currentTransferId, offerB.transferId.description)
+    }
+
+    func testAuthorizationWaitDoesNotPostBannerAfterDisconnect() async throws {
+        let presenter = FakeFileDropNotificationPresenter()
+        let gate = NotificationAuthGate()
+        presenter.authorizationGate = { await gate.pause() }
+        let model = makeModel(presenter: presenter)
+        let offer = try makeOffer(named: "ghost.txt", contents: Data("ghost".utf8))
+
+        let offerEnvelope = try envelope(type: .fileDropOffer, payload: offer)
+        let handling = Task { @MainActor in
+            await model.dispatchFileDrop(offerEnvelope)
+        }
+        await gate.waitUntilPaused()
+        XCTAssertEqual(model.pendingFileDrop?.offer.transferId, offer.transferId)
+        await model.handleSessionEvent(
+            .disconnected(
+                deviceId: LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!,
+                reason: .peerClosed
+            )
+        )
+        await gate.release()
+        await handling.value
+
+        XCTAssertNil(model.pendingFileDrop)
+        XCTAssertTrue(presenter.presented.isEmpty)
+    }
+
+    func testAuthorizationWaitDoesNotOverwriteNewerOfferBanner() async throws {
+        let presenter = FakeFileDropNotificationPresenter()
+        let gate = NotificationAuthGate()
+        presenter.authorizationGate = { await gate.pause() }
+        let model = makeModel(presenter: presenter)
+        let offerA = try makeOffer(named: "first.txt", contents: Data("aaaa".utf8))
+
+        let offerAEnvelope = try envelope(type: .fileDropOffer, payload: offerA)
+        let handlingA = Task { @MainActor in
+            await model.dispatchFileDrop(offerAEnvelope)
+        }
+        await gate.waitUntilPaused()
+        await model.declineIncomingFileDrop()
+        XCTAssertThrowsError(
+            try senderEngine.handleAccept(
+                FileDropAccept(transferId: offerA.transferId, accepted: false, resumeOffset: 0, reason: "user_declined")
+            )
+        )
+
+        presenter.authorizationGate = nil
+        let offerB = try makeOffer(named: "second.txt", contents: Data("bbbb".utf8))
+        await model.dispatchFileDrop(try envelope(type: .fileDropOffer, payload: offerB))
+        XCTAssertEqual(presenter.presented.map(\.filename), ["second.txt"])
+
+        await gate.release()
+        await handlingA.value
+
+        XCTAssertEqual(model.pendingFileDrop?.offer.transferId, offerB.transferId)
+        XCTAssertEqual(presenter.presented.map(\.filename), ["second.txt"])
+        XCTAssertEqual(presenter.currentTransferId, offerB.transferId.description)
+    }
+
+    func testDisconnectDismissDoesNotClearNewerOfferBanner() async throws {
+        let presenter = FakeFileDropNotificationPresenter()
+        let model = makeModel(presenter: presenter)
+        let offerA = try makeOffer(named: "first.txt", contents: Data("aaaa".utf8))
+        await model.dispatchFileDrop(try envelope(type: .fileDropOffer, payload: offerA))
+        await model.handleSessionEvent(
+            .disconnected(
+                deviceId: LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!,
+                reason: .peerClosed
+            )
+        )
+        XCTAssertThrowsError(
+            try senderEngine.handleAccept(
+                FileDropAccept(transferId: offerA.transferId, accepted: false, resumeOffset: 0, reason: "busy")
+            )
+        )
+
+        let offerB = try makeOffer(named: "second.txt", contents: Data("bbbb".utf8))
+        await model.dispatchFileDrop(try envelope(type: .fileDropOffer, payload: offerB))
+        await presenter.dismissIncomingFileDrop(matching: offerA.transferId.description)
+
+        XCTAssertEqual(model.pendingFileDrop?.offer.transferId, offerB.transferId)
+        XCTAssertEqual(presenter.currentTransferId, offerB.transferId.description)
+    }
+
+    private func envelopeAccepts(_ envelope: AnyEnvelope, transferId: LowercaseUUID) -> Bool {
+        (try? EnvelopePayload.decode(FileDropAccept.self, from: envelope))?.transferId == transferId
+            && (try? EnvelopePayload.decode(FileDropAccept.self, from: envelope))?.accepted == true
+    }
+
     private func waitUntil(
         timeoutNanoseconds: UInt64 = 1_000_000_000,
         _ predicate: @escaping () -> Bool
@@ -150,5 +291,33 @@ final class FileDropNotificationTests: XCTestCase {
             sourceDeviceId: LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!,
             payload: try EnvelopePayload.encode(payload)
         )
+    }
+}
+
+private actor NotificationAuthGate {
+    private var paused = false
+    private var pauseWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+    func pause() async {
+        paused = true
+        let waiters = pauseWaiters
+        pauseWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+        await withCheckedContinuation { continuation in
+            releaseContinuation = continuation
+        }
+    }
+
+    func waitUntilPaused() async {
+        if paused { return }
+        await withCheckedContinuation { continuation in
+            pauseWaiters.append(continuation)
+        }
+    }
+
+    func release() {
+        releaseContinuation?.resume()
+        releaseContinuation = nil
     }
 }

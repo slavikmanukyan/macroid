@@ -7,13 +7,14 @@ import UserNotifications
 final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPresenting, FileDropNotificationPresenting, UNUserNotificationCenterDelegate, @unchecked Sendable {
     var onAction: (@Sendable (String, String, String?) -> Void)?
     var onDismiss: (@Sendable (String) -> Void)?
-    var onAccept: (@Sendable () -> Void)?
-    var onDecline: (@Sendable () -> Void)?
+    var onAccept: (@Sendable (String?) -> Void)?
+    var onDecline: (@Sendable (String?) -> Void)?
 
     private let center: UNUserNotificationCenter
     private let lock = NSLock()
     private var suppressedDismissals: Set<String> = []
     private var categories = ActiveNotificationCategorySet()
+    private var presentedFileDropTransferId: String?
 
     init(center: UNUserNotificationCenter = .current()) {
         self.center = center
@@ -95,8 +96,12 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         content.body = offer.body
         content.sound = .default
         content.categoryIdentifier = FileDropNotificationAction.categoryId
-        content.userInfo = ["macroidFileDrop": true]
+        content.userInfo = [
+            "macroidFileDrop": true,
+            FileDropNotificationAction.transferIdKey: offer.transferId
+        ]
         content.threadIdentifier = FileDropNotificationAction.notificationId
+        withLock { presentedFileDropTransferId = offer.transferId }
 
         let request = UNNotificationRequest(
             identifier: FileDropNotificationAction.notificationId,
@@ -106,7 +111,15 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         try? await center.add(request)
     }
 
-    func dismissIncomingFileDrop() async {
+    func dismissIncomingFileDrop(matching transferId: String?) async {
+        let shouldDismiss = withLock { () -> Bool in
+            if let transferId, let current = presentedFileDropTransferId, current != transferId {
+                return false
+            }
+            presentedFileDropTransferId = nil
+            return true
+        }
+        guard shouldDismiss else { return }
         let active = withLock { categories.remove(identifier: FileDropNotificationAction.categoryId) }
         center.setNotificationCategories(Set(active))
         center.removeDeliveredNotifications(withIdentifiers: [FileDropNotificationAction.notificationId])
@@ -145,11 +158,12 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
     }
 
     private func handleFileDropResponse(_ response: UNNotificationResponse) {
+        let transferId = response.notification.request.content.userInfo[FileDropNotificationAction.transferIdKey] as? String
         switch response.actionIdentifier {
         case FileDropNotificationAction.accept:
-            onAccept?()
+            onAccept?(transferId)
         case FileDropNotificationAction.decline:
-            onDecline?()
+            onDecline?(transferId)
         default:
             break
         }

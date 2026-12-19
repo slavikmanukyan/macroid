@@ -2,29 +2,39 @@ import Foundation
 @testable import MacroidApp
 
 final class FakeFileDropNotificationPresenter: FileDropNotificationPresenting, @unchecked Sendable {
-    var onAccept: (@Sendable () -> Void)?
-    var onDecline: (@Sendable () -> Void)?
+    var onAccept: (@Sendable (String?) -> Void)?
+    var onDecline: (@Sendable (String?) -> Void)?
     var presented: [IncomingFileDropNotification] = []
-    var dismissCount = 0
+    var dismissedTransferIds: [String?] = []
     var authorizationRequested = false
+    var authorizationGate: (@Sendable () async -> Void)?
+    private(set) var currentTransferId: String?
+
+    var dismissCount: Int { dismissedTransferIds.count }
 
     func requestAuthorization() async {
         authorizationRequested = true
+        await authorizationGate?()
     }
 
     func presentIncomingFileDrop(_ offer: IncomingFileDropNotification) async {
         presented.append(offer)
+        currentTransferId = offer.transferId
     }
 
-    func dismissIncomingFileDrop() async {
-        dismissCount += 1
+    func dismissIncomingFileDrop(matching transferId: String?) async {
+        if let transferId, let currentTransferId, currentTransferId != transferId {
+            return
+        }
+        dismissedTransferIds.append(transferId)
+        currentTransferId = nil
     }
 
-    func simulateAccept() {
-        onAccept?()
+    func simulateAccept(transferId: String? = nil) {
+        onAccept?(transferId ?? presented.last?.transferId)
     }
 
-    func simulateDecline() {
-        onDecline?()
+    func simulateDecline(transferId: String? = nil) {
+        onDecline?(transferId ?? presented.last?.transferId)
     }
 }

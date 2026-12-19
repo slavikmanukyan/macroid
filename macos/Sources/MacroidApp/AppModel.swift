@@ -140,14 +140,14 @@ final class AppModel {
         self.notificationMirror.sendAction = { [weak self] key, actionId, reply, peerId in
             await self?.sendNotificationAction(key: key, actionId: actionId, replyText: reply, to: peerId)
         }
-        fileDropPresenter.onAccept = { [weak self] in
+        fileDropPresenter.onAccept = { [weak self] transferId in
             Task { @MainActor in
-                await self?.acceptIncomingFileDrop()
+                await self?.handleFileDropNotificationAction(accept: true, transferId: transferId)
             }
         }
-        fileDropPresenter.onDecline = { [weak self] in
+        fileDropPresenter.onDecline = { [weak self] transferId in
             Task { @MainActor in
-                await self?.declineIncomingFileDrop()
+                await self?.handleFileDropNotificationAction(accept: false, transferId: transferId)
             }
         }
         reloadPairedPeers()
@@ -1097,9 +1097,12 @@ final class AppModel {
         case .disconnected:
             peerSessionActive = false
             fileDrop.pauseInboundOnDisconnect()
+            let dismissedTransferId = pendingFileDrop?.offer.transferId.description
             pendingFileDrop = nil
             fileDropProgress = fileDrop.outboundProgress
-            Task { await fileDropNotificationPresenter.dismissIncomingFileDrop() }
+            if let dismissedTransferId {
+                await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: dismissedTransferId)
+            }
         }
         recomputeStatus()
     }
@@ -1296,11 +1299,12 @@ final class AppModel {
     }
 
     func acceptIncomingFileDrop() async {
+        let transferId = pendingFileDrop?.offer.transferId.description
         do {
             let accept = try fileDrop.acceptPending()
             pendingFileDrop = nil
             fileDropProgress = fileDrop.inboundProgress
-            await fileDropNotificationPresenter.dismissIncomingFileDrop()
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try await sendFileDropEnvelope(type: .fileDropAccept, payload: accept)
         } catch {
             lastError = "Could not accept the incoming file."
@@ -1308,10 +1312,11 @@ final class AppModel {
     }
 
     func declineIncomingFileDrop() async {
+        let transferId = pendingFileDrop?.offer.transferId.description
         do {
             let decline = try fileDrop.decline()
             pendingFileDrop = nil
-            await fileDropNotificationPresenter.dismissIncomingFileDrop()
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try await sendFileDropEnvelope(type: .fileDropAccept, payload: decline)
             lastActionMessage = "Declined the incoming file."
         } catch {
@@ -1320,12 +1325,26 @@ final class AppModel {
     }
 
     func cancelFileDrop() async {
+        let transferId = pendingFileDrop?.offer.transferId.description
         if let cancel = fileDrop.cancelOutbound() ?? fileDrop.cancelInbound() {
             pendingFileDrop = nil
             fileDropProgress = nil
-            await fileDropNotificationPresenter.dismissIncomingFileDrop()
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
             lastActionMessage = "File transfer cancelled."
+        }
+    }
+
+    private func handleFileDropNotificationAction(accept: Bool, transferId: String?) async {
+        guard let transferId else { return }
+        guard pendingFileDrop?.offer.transferId.description == transferId else {
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
+            return
+        }
+        if accept {
+            await acceptIncomingFileDrop()
+        } else {
+            await declineIncomingFileDrop()
         }
     }
 
@@ -1346,7 +1365,7 @@ final class AppModel {
                 fileDropProgress = fileDrop.inboundProgress ?? fileDrop.outboundProgress
                 lastActionMessage = "The peer cancelled the file transfer."
                 if pendingFileDrop == nil {
-                    await fileDropNotificationPresenter.dismissIncomingFileDrop()
+                    await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: cancel.transferId.description)
                 }
             }
         default:
@@ -1365,13 +1384,20 @@ final class AppModel {
             lastActionMessage = "Incoming file \(pendingFileDrop?.sanitizedFilename ?? offer.filename) needs confirmation."
             if let pending = pendingFileDrop {
                 await fileDropNotificationPresenter.requestAuthorization()
+                guard pendingFileDrop?.offer.transferId == offer.transferId else { return }
                 await fileDropNotificationPresenter.presentIncomingFileDrop(
                     IncomingFileDropNotification(
+                        transferId: pending.offer.transferId.description,
                         filename: pending.sanitizedFilename,
                         byteLength: pending.offer.byteLength,
                         senderName: pending.senderName
                     )
                 )
+                if pendingFileDrop?.offer.transferId != offer.transferId {
+                    await fileDropNotificationPresenter.dismissIncomingFileDrop(
+                        matching: offer.transferId.description
+                    )
+                }
             }
         } catch FileDropError.invalidFilename {
             let decline = FileDropAccept(
@@ -1437,7 +1463,7 @@ final class AppModel {
         if let cancel = fileDrop.cancelInbound() {
             pendingFileDrop = nil
             fileDropProgress = fileDrop.outboundProgress
-            await fileDropNotificationPresenter.dismissIncomingFileDrop()
+            await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: cancel.transferId.description)
             try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
             lastActionMessage = "File transfer cancelled."
         }
