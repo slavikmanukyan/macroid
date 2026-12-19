@@ -10,16 +10,25 @@ public struct PeerEndpoint: Hashable, Sendable {
         self.port = port
     }
 
+    /// Host prepared for URL construction. IPv6 literals are bracketed.
+    public var urlHost: String {
+        TailscaleHost.urlHost(host)
+    }
+
     public var httpBase: URL? {
-        URL(string: "http://\(host):\(port)")
+        URL(string: "http://\(urlHost):\(port)")
     }
 
     public var wsURL: URL? {
-        URL(string: "ws://\(host):\(port)\(MacroidConstants.wsPath)")
+        URL(string: "ws://\(urlHost):\(port)\(MacroidConstants.wsPath)")
+    }
+
+    public var wssURL: URL? {
+        URL(string: "wss://\(urlHost):\(port)\(MacroidConstants.wsPath)")
     }
 }
 
-public struct DeviceToken: Hashable, Sendable {
+public struct DeviceToken: Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public var raw: String
 
     public init(_ raw: String) {
@@ -29,6 +38,10 @@ public struct DeviceToken: Hashable, Sendable {
     public var authorizationHeader: String {
         "Bearer \(raw)"
     }
+
+    public var description: String { "DeviceToken(***)" }
+
+    public var debugDescription: String { "DeviceToken(***)" }
 }
 
 public protocol MacroidServing: AnyObject, Sendable {
@@ -68,4 +81,17 @@ public enum TransportError: Error, Equatable, Sendable {
     case capabilityMismatch
     case heartbeatTimeout
     case frameTooLarge
+}
+
+public enum TransportBindPolicy: Sendable {
+    /// Production bind / source check: CGNAT `100.64.0.0/10`, Tailscale IPv6 ULA, or loopback in development.
+    public static func isAllowedBindAddress(_ address: String, allowLoopback: Bool) -> Bool {
+        if TailscaleHost.isCgnatIPv4(address) || TailscaleHost.isTailscaleIPv6ULA(address) {
+            return true
+        }
+        if allowLoopback && (address == "127.0.0.1" || address == "::1") {
+            return true
+        }
+        return false
+    }
 }

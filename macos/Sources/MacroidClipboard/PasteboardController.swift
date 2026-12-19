@@ -32,7 +32,16 @@ public final class PasteboardController: ClipboardSyncing, @unchecked Sendable {
     }
 
     public func write(_ snapshot: ClipboardSnapshot) throws {
-        try ClipboardUpdate.utf8Text(snapshot.text).validateInvariants()
+        let expected = ClipboardDigest.snapshot(of: snapshot.text)
+        guard expected.byteLength == snapshot.byteLength else {
+            throw MacroidProtocolError.byteLengthMismatch
+        }
+        guard expected.sha256 == snapshot.sha256 else {
+            throw MacroidProtocolError.hashMismatch
+        }
+        guard snapshot.byteLength <= MacroidConstants.maxClipboardBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
         guardState.noteRemoteApply(snapshot: snapshot)
         pasteboard.clearContents()
         pasteboard.setString(snapshot.text, forType: .string)

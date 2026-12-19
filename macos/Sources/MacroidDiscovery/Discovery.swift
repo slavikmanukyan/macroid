@@ -27,8 +27,8 @@ public struct TailscalePeer: Hashable, Sendable, Codable {
 
     /// Prefer MagicDNS, then the first CGNAT IPv4.
     public var preferredHost: String {
-        if dnsName.hasSuffix(".ts.net") { return dnsName }
-        if let ip = tailscaleIPs.first(where: { $0.hasPrefix("100.") }) { return ip }
+        if TailscaleHost.isMagicDNS(dnsName) { return dnsName }
+        if let ip = tailscaleIPs.first(where: { TailscaleHost.isCgnatIPv4($0) }) { return ip }
         return hostname
     }
 }

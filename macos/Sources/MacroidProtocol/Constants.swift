@@ -5,7 +5,7 @@ public enum MacroidConstants: Sendable {
     public static let protocolVersion = 1
     public static let defaultPort = 17_490
     public static let maxClipboardBytes = 1_048_576
-    public static let maxFrameBytes = 1_114_112
+    public static let maxFrameBytes = 2_621_440
     public static let heartbeatIntervalSeconds: TimeInterval = 15
     public static let heartbeatTimeoutSeconds: TimeInterval = 45
     public static let pairingCodeDigits = 6

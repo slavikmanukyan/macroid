@@ -48,6 +48,8 @@ final class ISO8601CodingTests: XCTestCase {
                 return candidate
             }
         }
-        throw XCTSkip("golden vectors not found relative to \(#filePath)")
+        XCTFail("golden vectors not found relative to \(#filePath)")
+        struct MissingGoldenVectors: Error {}
+        throw MissingGoldenVectors()
     }
 }
