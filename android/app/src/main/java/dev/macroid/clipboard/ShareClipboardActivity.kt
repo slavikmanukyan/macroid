@@ -14,7 +14,10 @@ class ShareClipboardActivity : Activity() {
         super.onCreate(savedInstanceState)
         val text = intent?.getStringExtra(Intent.EXTRA_TEXT)
         if (!text.isNullOrEmpty()) {
-            ClipboardPushBus.publish(ClipboardDigest.snapshot(text), ClipboardPushReason.SHARE_SHEET)
+            ClipboardPushBus.publish(
+                ClipboardDigest.snapshot(text),
+                ClipboardPushReason.SHARE_SHEET
+            )
         }
         finish()
     }
