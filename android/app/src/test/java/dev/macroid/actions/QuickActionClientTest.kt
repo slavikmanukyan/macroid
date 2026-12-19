@@ -1,5 +1,6 @@
 package dev.macroid.actions
 
+import dev.macroid.i18n.XmlStringCatalog
 import dev.macroid.protocol.ActionInvoke
 import dev.macroid.protocol.ActionResult
 import dev.macroid.protocol.Envelope
@@ -14,6 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuickActionClientTest {
+    private val strings = XmlStringCatalog.resolver()
+
     @Test
     fun rejectsUnknownActionWithoutSending() = runBlocking {
         val sent = mutableListOf<Envelope>()
@@ -66,7 +69,7 @@ class QuickActionClientTest {
         )
         val deniedOutcome = denied.await() as QuickActionOutcome.Completed
         assertEquals(ActionResult.DENIED, deniedOutcome.result.status)
-        assertTrue(QuickActionFeedback.fromResult(deniedOutcome.result).contains("denied on Mac"))
+        assertTrue(QuickActionFeedback.fromResult(strings, deniedOutcome.result).contains("denied on Mac"))
 
         sent.clear()
         val ok = async {
@@ -85,7 +88,7 @@ class QuickActionClientTest {
         )
         val okOutcome = ok.await() as QuickActionOutcome.Completed
         assertEquals(ActionResult.OK, okOutcome.result.status)
-        assertEquals("Open URL succeeded", QuickActionFeedback.fromResult(okOutcome.result))
+        assertEquals("Open URL succeeded", QuickActionFeedback.fromResult(strings, okOutcome.result))
     }
 
     private fun client(sent: MutableList<Envelope>, connected: Boolean) = QuickActionClient(

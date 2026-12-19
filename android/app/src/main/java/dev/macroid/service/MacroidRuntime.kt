@@ -21,6 +21,8 @@ import dev.macroid.actions.ActionResultHandler
 import dev.macroid.actions.QuickActionClient
 import dev.macroid.actions.QuickActionFeedback
 import dev.macroid.actions.QuickActionOutcome
+import dev.macroid.i18n.ContextStringResolver
+import dev.macroid.i18n.StringResolver
 import dev.macroid.discovery.MacroidQrParser
 import dev.macroid.discovery.TailscaleInterfaces
 import dev.macroid.protocol.ClipboardCapabilities
@@ -48,7 +50,6 @@ import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
 import dev.macroid.ui.PairingFormState
 import dev.macroid.shizuku.ClipboardAutoSyncPolicy
-import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import dev.macroid.shizuku.ShizukuClipboardController
 import dev.macroid.ui.FileDropProgressUi
 import dev.macroid.ui.IncomingFileDropUi
@@ -75,6 +76,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     private val qrParser = MacroidQrParser()
 
     private lateinit var appContext: Context
+    private lateinit var strings: StringResolver
     private lateinit var prefs: SharedPreferences
     private lateinit var orchestrator: SyncOrchestrator
     private lateinit var tokenStore: TokenStore
@@ -122,6 +124,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     fun ensureInitialized(context: Context) {
         if (initialized) return
         appContext = context.applicationContext
+        strings = ContextStringResolver(appContext)
         prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // Drop any leftover plaintext token from earlier builds. Tokens live in TokenStore.
         if (prefs.contains(KEY_TOKEN)) {
@@ -171,7 +174,7 @@ object MacroidRuntime : ClipboardPushTrigger {
             if (progress < 0f) {
                 stateHolder.setMediaProgress(null, null)
             } else {
-                stateHolder.setMediaProgress(progress, label.ifBlank { "Receiving image" })
+                stateHolder.setMediaProgress(progress, label.ifBlank { RuntimeCopy.receivingImage(strings) })
             }
             publish()
         }
@@ -181,7 +184,7 @@ object MacroidRuntime : ClipboardPushTrigger {
             )
             stateHolder.addRecent(
                 SyncedClipboardItem(
-                    text = "[image] ${image.mimeType} ${image.width}×${image.height}",
+                    text = RuntimeCopy.clipboardImageRecent(strings, image.mimeType, image.width, image.height),
                     sha256 = image.sha256,
                     direction = "in"
                 )
@@ -219,7 +222,7 @@ object MacroidRuntime : ClipboardPushTrigger {
             engine = fileDropEngine,
             localDeviceId = deviceId,
             send = { envelope -> transport.socket.send(envelope) },
-            senderName = { orchestrator.session?.peerDeviceName ?: "Paired Mac" },
+            senderName = { orchestrator.session?.peerDeviceName ?: RuntimeCopy.pairedMac(strings) },
             onPending = { pending ->
                 scope.launch {
                     stateHolder.setPendingFileDrop(
@@ -229,7 +232,7 @@ object MacroidRuntime : ClipboardPushTrigger {
                             senderName = pending.senderName
                         )
                     )
-                    publish(feedback = "Incoming file ${pending.sanitizedFilename} needs confirmation.")
+                    publish(feedback = RuntimeCopy.incomingFileNeedsConfirmation(strings, pending.sanitizedFilename))
                     FileDropNotifier.showIncoming(appContext, pending.sanitizedFilename, pending.offer.byteLength, pending.senderName)
                 }
             },
@@ -244,7 +247,13 @@ object MacroidRuntime : ClipboardPushTrigger {
                         stateHolder.setFileDropProgress(null)
                         stateHolder.setLastReceivedFile(file.name)
                         FileDropNotifier.clear(appContext)
-                        publish(feedback = if (published != null) "Saved ${file.name} to Downloads" else "Saved ${file.name}")
+                        publish(
+                            feedback = if (published != null) {
+                                RuntimeCopy.savedToDownloads(strings, file.name)
+                            } else {
+                                RuntimeCopy.savedFile(strings, file.name)
+                            }
+                        )
                     }
                 }
             },
@@ -673,7 +682,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     fun cancelMediaTransfer() {
         mediaCancelled = true
         stateHolder.setMediaProgress(null, null)
-        publish(feedback = "Media transfer cancelled")
+        publish(feedback = RuntimeCopy.mediaTransferCancelled(strings))
     }
 
     fun setSyncSensitive(enabled: Boolean) {
@@ -759,7 +768,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         scope.launch(Dispatchers.IO) {
             val cached = MediaStoreDownloads.copyUriToCache(appContext, uri)
             if (cached == null) {
-                scope.launch { publish(feedback = "That file could not be read.") }
+                scope.launch { publish(feedback = RuntimeCopy.fileUnreadable(strings)) }
                 return@launch
             }
             sendCachedFile(cached, appContext.contentResolver.getType(uri))
@@ -780,7 +789,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            publish(feedback = "Could not accept the incoming file.")
+            publish(feedback = RuntimeCopy.fileAcceptFailed(strings))
         }
     }
 
@@ -790,11 +799,11 @@ object MacroidRuntime : ClipboardPushTrigger {
             stateHolder.setPendingFileDrop(null)
             FileDropNotifier.clear(appContext)
             fileDropHandler.sendAccept(decline)
-            publish(feedback = "Declined the incoming file.")
+            publish(feedback = RuntimeCopy.fileDeclined(strings))
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            publish(feedback = "Could not decline the incoming file.")
+            publish(feedback = RuntimeCopy.fileDeclineFailed(strings))
         }
     }
 
@@ -807,14 +816,14 @@ object MacroidRuntime : ClipboardPushTrigger {
         stateHolder.setPendingFileDrop(null)
         stateHolder.setFileDropProgress(null)
         FileDropNotifier.clear(appContext)
-        publish(feedback = "File transfer cancelled.")
+        publish(feedback = RuntimeCopy.fileTransferCancelled(strings))
     }
 
     private suspend fun sendCachedFile(file: File, mimeType: String?) {
         try {
             if (orchestrator.session == null) {
                 file.delete()
-                scope.launch { publish(feedback = "Pair with a Mac before sending a file") }
+                scope.launch { publish(feedback = RuntimeCopy.pairBeforeSendingFile(strings)) }
                 return
             }
             outboundCacheFile = file
@@ -822,13 +831,13 @@ object MacroidRuntime : ClipboardPushTrigger {
             fileDropHandler.sendOffer(offer)
             scope.launch {
                 publishFileDropProgress()
-                publish(feedback = "Offered ${offer.filename} to the Mac.")
+                publish(feedback = RuntimeCopy.fileOffered(strings, offer.filename))
             }
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             deleteOutboundCache()
-            scope.launch { publish(feedback = "Could not start the file transfer.") }
+            scope.launch { publish(feedback = RuntimeCopy.fileTransferStartFailed(strings)) }
         }
     }
 
@@ -848,27 +857,33 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     suspend fun invokeQuickActionNow(action: String, url: String? = null): String {
-        if (!initialized) return QuickActionFeedback.disconnected()
+        if (!initialized) {
+            return if (::strings.isInitialized) {
+                QuickActionFeedback.disconnected(strings)
+            } else {
+                ""
+            }
+        }
         if (orchestrator.session == null) {
-            val message = "Pair with a Mac before sending quick actions"
+            val message = RuntimeCopy.pairBeforeQuickActions(strings)
             publish(feedback = message)
             return message
         }
         if (!stateHolder.state.value.syncEnabled || stateHolder.state.value.paused) {
-            val message = QuickActionFeedback.disconnected()
+            val message = QuickActionFeedback.disconnected(strings)
             publish(feedback = message)
             return message
         }
-        publish(feedback = QuickActionFeedback.sending(action))
+        publish(feedback = QuickActionFeedback.sending(strings, action))
         if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
             orchestrator.connect()
         }
         val outcome = quickActionClient.invoke(action, url)
         val message = when (outcome) {
-            is QuickActionOutcome.Completed -> QuickActionFeedback.fromResult(outcome.result)
-            is QuickActionOutcome.LocalReject -> QuickActionFeedback.localReject(outcome.action, outcome.reason)
-            QuickActionOutcome.Disconnected -> QuickActionFeedback.disconnected()
-            QuickActionOutcome.TimedOut -> "No response from the Mac"
+            is QuickActionOutcome.Completed -> QuickActionFeedback.fromResult(strings, outcome.result)
+            is QuickActionOutcome.LocalReject -> QuickActionFeedback.localReject(strings, outcome.action, outcome.reason)
+            QuickActionOutcome.Disconnected -> QuickActionFeedback.disconnected(strings)
+            QuickActionOutcome.TimedOut -> RuntimeCopy.quickActionTimedOut(strings)
         }
         publish(feedback = message)
         return message
@@ -893,28 +908,13 @@ object MacroidRuntime : ClipboardPushTrigger {
     fun onServiceTimeout() {
         scope.launch {
             orchestrator.disconnect()
-            publish(feedback = "Sync service timed out")
+            publish(feedback = RuntimeCopy.serviceTimedOut(strings))
         }
     }
 
     fun notificationStatusText(): String {
-        val state = stateHolder.state.value
-        return when {
-            !state.syncEnabled -> "Sync off"
-            state.paused -> "Paused"
-            state.connection == ConnectionStatus.CONNECTED -> {
-                val peer = state.peerName ?: state.pairedHost ?: "Mac"
-                if (state.shizukuStatus == ShizukuAutoSyncStatus.ACTIVE) {
-                    "Connected to $peer · Auto-sync"
-                } else {
-                    "Connected to $peer"
-                }
-            }
-            state.connection == ConnectionStatus.CONNECTING -> "Connecting…"
-            state.connection == ConnectionStatus.UNREACHABLE -> "Tailnet unreachable"
-            state.pairedHost != null -> "Waiting for ${state.pairedHost}"
-            else -> "Not paired"
-        }
+        if (!::strings.isInitialized) return ""
+        return RuntimeCopy.notificationStatusText(strings, stateHolder.state.value)
     }
 
     private fun localCapabilities(): List<String> =
@@ -938,15 +938,15 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     private suspend fun send(decision: PushDecision.Send, sensitive: Boolean, quiet: Boolean = false) {
         if (orchestrator.session == null) {
-            if (!quiet) publish(feedback = "Pair with a Mac before pushing")
+            if (!quiet) publish(feedback = RuntimeCopy.pairBeforePush(strings))
             return
         }
         if (!stateHolder.state.value.syncEnabled) {
-            if (!quiet) publish(feedback = "Sync is off")
+            if (!quiet) publish(feedback = RuntimeCopy.syncOff(strings))
             return
         }
         if (stateHolder.state.value.paused) {
-            if (!quiet) publish(feedback = "Sync is paused")
+            if (!quiet) publish(feedback = RuntimeCopy.syncPaused(strings))
             return
         }
         val outbound = stampOutbound(decision, sensitive)
@@ -969,9 +969,9 @@ object MacroidRuntime : ClipboardPushTrigger {
                     direction = "out"
                 )
             )
-            if (!quiet) publish(feedback = "Clipboard pushed") else publish()
+            if (!quiet) publish(feedback = RuntimeCopy.clipboardPushed(strings)) else publish()
         } else if (!quiet) {
-            publish(feedback = "Could not reach the paired Mac")
+            publish(feedback = RuntimeCopy.peerUnreachable(strings))
         }
     }
 
@@ -1082,28 +1082,10 @@ object MacroidRuntime : ClipboardPushTrigger {
     private fun tailscaleHint(status: ConnectionStatus, host: String?): String {
         val link = runCatching { TailscaleInterfaces.detectLocal() }.getOrNull()
         val tailscaleUp = link?.active == true
-        return when {
-            !tailscaleUp ->
-                "Tailscale does not look connected on this phone. Open Tailscale and confirm both devices are on the same tailnet."
-            status == ConnectionStatus.UNREACHABLE ->
-                "Tailscale is up, but MagicDNS did not resolve or the Mac did not answer. Confirm Macroid is running on the Mac."
-            status == ConnectionStatus.UNPAIRED ->
-                "Keep Tailscale connected. Android cleartext ws:// needs a MagicDNS host such as my-mac.tailnet.ts.net."
-            else ->
-                host?.let { "Dialing $it over the tailnet." }
-                    ?: "Keep Tailscale connected while Macroid syncs."
-        }
+        return RuntimeCopy.tailscaleHint(strings, tailscaleUp, status, host)
     }
 
-    private fun skipMessage(reason: SkipReason): String? = when (reason) {
-        SkipReason.UNCHANGED -> null
-        SkipReason.EMPTY -> "Clipboard is empty"
-        SkipReason.TOO_LARGE -> "Clipboard is larger than 1 MiB"
-        SkipReason.REMOTE_ECHO -> null
-        SkipReason.DUPLICATE_TRIGGER -> null
-        SkipReason.AUTO_SYNC_OFF -> null
-        else -> null
-    }
+    private fun skipMessage(reason: SkipReason): String? = RuntimeCopy.skipMessage(strings, reason)
 
     private fun mapPairingFailure(error: Exception): PairingError {
         val message = (error.message ?: "").lowercase()
@@ -1135,23 +1117,23 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     private suspend fun sendImage(image: PreparedClipboardImage, quiet: Boolean) {
         if (orchestrator.session == null) {
-            if (!quiet) publish(feedback = "Pair with a Mac before pushing")
+            if (!quiet) publish(feedback = RuntimeCopy.pairBeforePush(strings))
             return
         }
         if (!stateHolder.state.value.syncEnabled || stateHolder.state.value.paused) return
         if (!stateHolder.state.value.syncMedia) return
         if (!peerSupportsImage()) {
-            if (!quiet) publish(feedback = "The paired Mac does not advertise clipboard.image")
+            if (!quiet) publish(feedback = RuntimeCopy.peerMissingImageCapability(strings))
             return
         }
         mediaCancelled = false
-        stateHolder.setMediaProgress(0f, "Sending image")
+        stateHolder.setMediaProgress(0f, RuntimeCopy.sendingImage(strings))
         publish()
         val sent = orchestrator.pushImage(
             image = image,
             cancelled = { mediaCancelled },
             onProgress = { progress ->
-                stateHolder.setMediaProgress(progress.toFloat(), "Sending image")
+                stateHolder.setMediaProgress(progress.toFloat(), RuntimeCopy.sendingImage(strings))
                 publish()
             },
         )
@@ -1159,14 +1141,20 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (sent) {
             stateHolder.addRecent(
                 SyncedClipboardItem(
-                    text = "[image] ${image.mimeType} ${image.width}×${image.height}",
+                    text = RuntimeCopy.clipboardImageRecent(strings, image.mimeType, image.width, image.height),
                     sha256 = image.sha256,
                     direction = "out"
                 )
             )
-            if (!quiet) publish(feedback = "Clipboard image pushed") else publish()
+            if (!quiet) publish(feedback = RuntimeCopy.clipboardImagePushed(strings)) else publish()
         } else if (!quiet) {
-            publish(feedback = if (mediaCancelled) "Media transfer cancelled" else "Could not reach the paired Mac")
+            publish(
+                feedback = if (mediaCancelled) {
+                    RuntimeCopy.mediaTransferCancelled(strings)
+                } else {
+                    RuntimeCopy.peerUnreachable(strings)
+                }
+            )
         } else {
             publish()
         }

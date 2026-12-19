@@ -9,9 +9,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -21,14 +25,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
+import dev.macroid.service.ConnectionStatus
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
+import dev.macroid.ui.ChecklistMark
 import dev.macroid.ui.MacroidUiState
+import dev.macroid.ui.NotificationSetupChecklist
+import dev.macroid.ui.SetupChecklistStep
+import dev.macroid.ui.ShizukuSetupAction
+import dev.macroid.ui.ShizukuSetupChecklist
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,9 +61,11 @@ fun SettingsScreen(
     onNotificationMirroringChange: (Boolean) -> Unit,
     onNotificationFullTextChange: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
+    onPairAnother: () -> Unit,
     onUnpair: () -> Unit
 ) {
     val context = LocalContext.current
+    var confirmUnpair by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -67,144 +84,102 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.auto_sync_on_focus), style = MaterialTheme.typography.titleMedium)
+            SettingsSection(title = stringResource(R.string.settings_section_clipboard)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.auto_sync_on_focus),
+                    body = stringResource(R.string.auto_sync_on_focus_body),
+                    checked = state.autoSyncOnFocus,
+                    onCheckedChange = onAutoSyncChange
+                )
+                SettingsSwitchRow(
+                    title = stringResource(R.string.sync_sensitive),
+                    body = stringResource(R.string.sync_sensitive_body),
+                    checked = state.syncSensitive,
+                    onCheckedChange = onSyncSensitiveChange
+                )
+                SettingsSwitchRow(
+                    title = stringResource(R.string.sync_media),
+                    body = stringResource(R.string.sync_media_body),
+                    checked = state.syncMedia,
+                    onCheckedChange = onSyncMediaChange
+                )
+                ImageCapRow(
+                    label = stringResource(R.string.max_image_size, state.maxImageBytes / 1_048_576),
+                    enabled = state.syncMedia,
+                    onDecrease = { onMaxImageBytesChange(state.maxImageBytes - 1_048_576) },
+                    onIncrease = { onMaxImageBytesChange(state.maxImageBytes + 1_048_576) }
+                )
+                ImageCapRow(
+                    label = stringResource(R.string.max_image_dimension, state.maxImageDimension),
+                    enabled = state.syncMedia,
+                    onDecrease = { onMaxImageDimensionChange(state.maxImageDimension - 256) },
+                    onIncrease = { onMaxImageDimensionChange(state.maxImageDimension + 256) }
+                )
+            }
+
+            SettingsSection(title = stringResource(R.string.settings_section_background_sync)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.shizuku_auto_sync),
+                    body = stringResource(R.string.shizuku_auto_sync_body),
+                    checked = state.shizukuAutoSync,
+                    onCheckedChange = onShizukuAutoSyncChange
+                )
+                if (state.shizukuAutoSync) {
                     Text(
-                        stringResource(R.string.auto_sync_on_focus_body),
+                        stringResource(
+                            R.string.shizuku_status_label,
+                            shizukuStatusLabel(state.shizukuStatus)
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        stringResource(R.string.shizuku_setup_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    SetupChecklist(
+                        steps = ShizukuSetupChecklist.steps(state.shizukuStatus),
+                        labelFor = { key -> shizukuStepLabel(key) }
+                    )
+                    when (ShizukuSetupChecklist.action(state.shizukuStatus)) {
+                        ShizukuSetupAction.GRANT_PERMISSION -> {
+                            Button(onClick = onRequestShizukuPermission, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.shizuku_grant_permission))
+                            }
+                        }
+                        ShizukuSetupAction.OPEN_SHIZUKU -> {
+                            OutlinedButton(onClick = onOpenShizuku, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.shizuku_open_manager))
+                            }
+                        }
+                        ShizukuSetupAction.NONE -> Unit
+                    }
                 }
-                Switch(checked = state.autoSyncOnFocus, onCheckedChange = onAutoSyncChange)
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.sync_sensitive), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(R.string.sync_sensitive_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            SettingsSection(title = stringResource(R.string.settings_section_notifications)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.notification_mirroring),
+                    body = stringResource(R.string.notification_mirroring_body),
+                    checked = state.notificationMirroring,
+                    onCheckedChange = onNotificationMirroringChange
+                )
+                if (state.notificationMirroring) {
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.notification_full_text),
+                        body = stringResource(R.string.notification_full_text_body),
+                        checked = state.notificationFullText,
+                        onCheckedChange = onNotificationFullTextChange
                     )
                 }
-                Switch(checked = state.syncSensitive, onCheckedChange = onSyncSensitiveChange)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.sync_media), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(R.string.sync_media_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = state.syncMedia, onCheckedChange = onSyncMediaChange)
-            }
-            if (state.syncMedia) {
-                Text(stringResource(R.string.max_image_size, state.maxImageBytes / 1_048_576))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onMaxImageBytesChange(state.maxImageBytes - 1_048_576) }) {
-                        Text("−")
-                    }
-                    OutlinedButton(onClick = { onMaxImageBytesChange(state.maxImageBytes + 1_048_576) }) {
-                        Text("+")
-                    }
-                }
-                Text(stringResource(R.string.max_image_dimension, state.maxImageDimension))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onMaxImageDimensionChange(state.maxImageDimension - 256) }) {
-                        Text("−")
-                    }
-                    OutlinedButton(onClick = { onMaxImageDimensionChange(state.maxImageDimension + 256) }) {
-                        Text("+")
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.shizuku_auto_sync), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(R.string.shizuku_auto_sync_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = state.shizukuAutoSync, onCheckedChange = onShizukuAutoSyncChange)
-            }
-            if (state.shizukuAutoSync) {
-                Text(
-                    stringResource(
-                        R.string.shizuku_status_label,
-                        shizukuStatusLabel(state.shizukuStatus)
+                SetupChecklist(
+                    steps = NotificationSetupChecklist.steps(
+                        mirroringEnabled = state.notificationMirroring,
+                        accessGranted = state.notificationAccessGranted
                     ),
-                    style = MaterialTheme.typography.bodyMedium
+                    labelFor = { key -> notificationStepLabel(key) }
                 )
-                Text(
-                    stringResource(R.string.shizuku_setup_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (state.shizukuStatus == ShizukuAutoSyncStatus.PERMISSION_REQUIRED) {
-                    Button(onClick = onRequestShizukuPermission, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.shizuku_grant_permission))
-                    }
-                }
-                if (state.shizukuStatus == ShizukuAutoSyncStatus.NOT_INSTALLED ||
-                    state.shizukuStatus == ShizukuAutoSyncStatus.NOT_RUNNING
-                ) {
-                    OutlinedButton(onClick = onOpenShizuku, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.shizuku_open_manager))
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.notification_mirroring), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        stringResource(R.string.notification_mirroring_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(checked = state.notificationMirroring, onCheckedChange = onNotificationMirroringChange)
-            }
-            if (state.notificationMirroring) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.notification_full_text), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            stringResource(R.string.notification_full_text_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = state.notificationFullText, onCheckedChange = onNotificationFullTextChange)
-                }
-                if (!state.notificationAccessGranted) {
+                if (state.notificationMirroring && !state.notificationAccessGranted) {
                     Text(
                         stringResource(R.string.notification_access_required),
                         style = MaterialTheme.typography.bodySmall,
@@ -214,42 +189,198 @@ fun SettingsScreen(
                         Text(stringResource(R.string.notification_access_grant))
                     }
                 }
-            }
-            OutlinedButton(
-                onClick = {
-                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    }
-                    context.startActivity(intent)
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.notification_settings))
-            }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.paired_devices), style = MaterialTheme.typography.titleMedium)
-                    if (state.isPaired) {
-                        Text(state.peerName ?: stringResource(R.string.paired_mac))
-                        Text(
-                            state.pairedHost.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(onClick = onUnpair, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.unpair_device))
+                Text(
+                    stringResource(R.string.macroid_own_notifications),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         }
-                    } else {
-                        Text(stringResource(R.string.no_paired_devices))
+                        context.startActivity(intent)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.notification_settings))
+                }
+            }
+
+            SettingsSection(title = stringResource(R.string.settings_section_devices)) {
+                Text(stringResource(R.string.connection_status), style = MaterialTheme.typography.titleSmall)
+                Text(connectionLabel(state), style = MaterialTheme.typography.bodyLarge)
+                if (state.isPaired) {
+                    Text(state.peerName ?: stringResource(R.string.paired_mac))
+                    Text(
+                        state.pairedHost.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = onPairAnother, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.pair_another_mac))
+                    }
+                    Button(
+                        onClick = { confirmUnpair = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) {
+                        Text(stringResource(R.string.unpair_device))
+                    }
+                } else {
+                    Text(stringResource(R.string.no_paired_devices))
+                    Button(onClick = onPairAnother, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.pair_with_mac))
                     }
                 }
             }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.about), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.app_version_label, state.appVersion))
-                    Text(stringResource(R.string.protocol_version_label, state.protocolVersion))
+
+            SettingsSection(title = stringResource(R.string.about)) {
+                Text(stringResource(R.string.app_version_label, state.appVersion))
+                Text(stringResource(R.string.protocol_version_label, state.protocolVersion))
+            }
+        }
+    }
+
+    if (confirmUnpair) {
+        AlertDialog(
+            onDismissRequest = { confirmUnpair = false },
+            title = { Text(stringResource(R.string.unpair_confirm_title)) },
+            text = { Text(stringResource(R.string.unpair_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmUnpair = false
+                        onUnpair()
+                    }
+                ) {
+                    Text(
+                        stringResource(R.string.unpair_confirm_action),
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmUnpair = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            )
+        ) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    body: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun ImageCapRow(
+    label: String,
+    enabled: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit
+) {
+    Text(
+        label,
+        color = if (enabled) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        }
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onDecrease, enabled = enabled) {
+            Text(stringResource(R.string.decrease_image_cap))
+        }
+        OutlinedButton(onClick = onIncrease, enabled = enabled) {
+            Text(stringResource(R.string.increase_image_cap))
+        }
+    }
+}
+
+@Composable
+private fun SetupChecklist(
+    steps: List<SetupChecklistStep>,
+    labelFor: @Composable (String) -> String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        steps.forEachIndexed { index, step ->
+            val mark = when (step.mark) {
+                ChecklistMark.COMPLETE -> "✓"
+                ChecklistMark.CURRENT -> "${index + 1}"
+                ChecklistMark.PENDING -> "${index + 1}"
+            }
+            val color = when (step.mark) {
+                ChecklistMark.COMPLETE -> MaterialTheme.colorScheme.primary
+                ChecklistMark.CURRENT -> MaterialTheme.colorScheme.onSurface
+                ChecklistMark.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val stateLabel = when (step.mark) {
+                ChecklistMark.COMPLETE -> stringResource(R.string.checklist_step_complete)
+                ChecklistMark.CURRENT -> stringResource(R.string.checklist_step_current)
+                ChecklistMark.PENDING -> stringResource(R.string.checklist_step_pending)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(mark, color = color, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${labelFor(step.key)} · $stateLabel",
+                    color = color,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
     }
@@ -268,4 +399,37 @@ private fun shizukuStatusLabel(status: ShizukuAutoSyncStatus): String {
         ShizukuAutoSyncStatus.DISCONNECTED -> R.string.shizuku_status_disconnected
     }
     return stringResource(res)
+}
+
+@Composable
+private fun shizukuStepLabel(key: String): String = stringResource(
+    when (key) {
+        ShizukuSetupChecklist.INSTALLED -> R.string.shizuku_step_installed
+        ShizukuSetupChecklist.RUNNING -> R.string.shizuku_step_running
+        ShizukuSetupChecklist.PERMISSION -> R.string.shizuku_step_permission
+        else -> R.string.shizuku_step_active
+    }
+)
+
+@Composable
+private fun notificationStepLabel(key: String): String = stringResource(
+    when (key) {
+        NotificationSetupChecklist.TOGGLE -> R.string.notification_step_toggle
+        NotificationSetupChecklist.GRANT -> R.string.notification_step_grant
+        else -> R.string.notification_step_granted
+    }
+)
+
+@Composable
+private fun connectionLabel(state: MacroidUiState): String {
+    if (!state.syncEnabled) return stringResource(R.string.status_sync_off)
+    if (state.paused) return stringResource(R.string.status_paused)
+    return when (state.connection) {
+        ConnectionStatus.CONNECTED -> stringResource(R.string.status_connected)
+        ConnectionStatus.CONNECTING -> stringResource(R.string.status_connecting)
+        ConnectionStatus.UNREACHABLE -> stringResource(R.string.status_unreachable)
+        ConnectionStatus.PAUSED -> stringResource(R.string.status_paused)
+        ConnectionStatus.DISCONNECTED -> stringResource(R.string.status_disconnected)
+        ConnectionStatus.UNPAIRED -> stringResource(R.string.status_unpaired)
+    }
 }
