@@ -1,0 +1,9 @@
+{
+  "id": "action-invoke-toggle-mute",
+  "description": "Invoke toggle_mute.",
+  "schema": "action.invoke",
+  "expect": "valid",
+  "document": {
+    "action": "toggle_mute"
+  }
+}

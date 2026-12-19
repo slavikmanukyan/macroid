@@ -121,7 +121,7 @@ Revokes the token presented in `Authorization`. **204** on success. **401** if u
 2. After upgrade, **both** peers MUST send `device.hello` as their first envelope within **10 seconds**.
 3. If capability negotiation fails (see [§5](#5-capability-negotiation)), the socket is closed with code `4403`.
 4. Subsequent messages are JSON text frames, one envelope per frame.
-5. Binary frames are **reserved** for a future `file.drop.chunk` transport (see [§9](#9-extensibility)). v1 peers MUST close with `4400` if they receive a binary frame. Do not send binary in v1.
+5. Binary frames are **reserved** for a future `file.drop.chunk` transport (see [§10](#10-extensibility)). v1 peers MUST close with `4400` if they receive a binary frame. Do not send binary in v1.
 6. Maximum frame size: **2,621,440** bytes (2.5 MiB). A 1 MiB UTF-8 clipboard payload can expand under JSON escaping (`\"`, `\\`, `\u00XX`) plus envelope overhead; the frame cap MUST stay above that expanded size so the host returns a `too_large` ack instead of closing `4420`. Larger frames → close `4420`.
 
 Close codes (v1):
@@ -180,6 +180,8 @@ v1 registered types:
 | `clipboard.update` | both | [`clipboard.update.json`](schemas/clipboard.update.json) |
 | `clipboard.ack` | both | [`clipboard.ack.json`](schemas/clipboard.ack.json) |
 | `clipboard.request` | both | [`clipboard.request.json`](schemas/clipboard.request.json) |
+| `action.invoke` | Android → macOS | [`action.invoke.json`](schemas/action.invoke.json) |
+| `action.result` | macOS → Android | [`action.result.json`](schemas/action.result.json) |
 | `ping` | both | [`ping.json`](schemas/ping.json) |
 | `pong` | both | [`pong.json`](schemas/pong.json) |
 
@@ -228,6 +230,7 @@ v1 capability tokens:
 | `clipboard.text` | Send/receive `clipboard.update` with `text/plain`. |
 | `clipboard.request` | Honor `clipboard.request`. |
 | `clipboard.sensitive` | Understand optional `sensitive` on updates (v1 senders MAY omit). |
+| `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
 
 Intersection rules:
 
@@ -464,7 +467,76 @@ Recommended interval: **15s**. If no `pong` (or any other valid envelope) arrive
 
 ---
 
-## 9. Extensibility
+## 9. Quick actions
+
+Quick actions let the paired phone ask the Mac to perform a **fixed catalog** operation. There is **no remote shell**, no arbitrary command string, and no AppleScript payload on the wire.
+
+A feature is enabled only when **both** `device.hello` messages advertise `action.invoke`. The Mac MUST still default-deny every catalog action until the user grants it in Settings.
+
+### 9.1 Catalog
+
+| `action` | Arguments | Effect on the Mac |
+| --- | --- | --- |
+| `lock_mac` | none | Lock the login session / screen. |
+| `pause_media` | none | Send the system play/pause media key. |
+| `open_url` | `args.url` — absolute `http://` or `https://` URL | Open the URL in the default browser. |
+| `toggle_mute` | none | Toggle mute on the default output device. |
+
+Unknown `action` values MUST NOT be executed. The host replies `action.result` with `status: "unsupported"`.
+
+### 9.2 `action.invoke`
+
+```json
+{
+  "action": "open_url",
+  "args": {
+    "url": "https://example.com/docs"
+  }
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `action` | yes | One of `lock_mac`, `pause_media`, `open_url`, `toggle_mute`. |
+| `args` | for `open_url` | Object. Other catalog actions MAY omit `args` or send `{}`. |
+| `args.url` | for `open_url` | Absolute URL whose scheme is `http` or `https` (lowercase on the wire). Maximum 2048 characters. |
+
+`open_url` MUST reject every other scheme, including `file:`, `javascript:`, `ssh:`, and custom schemes such as `macroid:`. Hosts MUST validate the URL again before calling `NSWorkspace` (or equivalent), even if the payload already passed schema checks.
+
+### 9.3 Allowlist (normative)
+
+The Mac stores a per-action allowlist. Defaults are **deny**. An inbound `action.invoke` for a catalog action that the user has not granted MUST return `action.result` with `status: "denied"` and MUST NOT run the handler.
+
+### 9.4 `action.result`
+
+```json
+{
+  "messageId": "550e8400-e29b-41d4-a716-446655440210",
+  "action": "lock_mac",
+  "status": "ok"
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `messageId` | Envelope `id` of the `action.invoke` being answered. |
+| `action` | Catalog name, or the unknown name that was requested. |
+| `status` | `ok`, `denied`, `unsupported`, `invalid_argument`, or `failed`. |
+| `error` | Optional stable snake_case token (`not_allowlisted`, `unknown_action`, `invalid_url`, `handler_failed`). |
+
+| `status` | Meaning |
+| --- | --- |
+| `ok` | The allowlisted handler ran. |
+| `denied` | Catalog action, but the user has not granted it. |
+| `unsupported` | Action is not in the catalog, or `action.invoke` was not negotiated. |
+| `invalid_argument` | Payload/schema failure, missing `url`, or disallowed URL scheme. |
+| `failed` | Handler ran and the OS reported an error. |
+
+Receivers of `action.invoke` SHOULD reply within **5 seconds**. Missing results are not retried automatically.
+
+---
+
+## 10. Extensibility
 
 New features MUST:
 
@@ -474,9 +546,9 @@ New features MUST:
 4. Add a JSON Schema under `protocol/schemas/` and golden vectors under `tests/protocol/vectors/`.
 5. Bump `protocolVersion` only for **breaking** envelope changes. Additive types keep `version: 1`.
 
-v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields.
+v1 peers ignore unknown types, unknown capabilities, and unknown **payload** fields. They reject unknown **envelope** fields. Known types such as `action.invoke` still produce a typed `action.result` when the payload is understood.
 
-### 9.1 Reserved binary / chunk framing
+### 10.1 Reserved binary / chunk framing
 
 v1 uses JSON **text** frames only. Binary WebSocket frames are reserved for `file.drop.chunk` (and similar bulk transfers). When that feature lands it MUST:
 
@@ -488,7 +560,7 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 
 ---
 
-## 10. Implementation notes
+## 11. Implementation notes
 
 - JSON: UTF-8, no BOM, `application/json` for HTTP.
 - UUID: lowercase, RFC 4122 variant; version 4 recommended.
@@ -499,7 +571,7 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 
 ---
 
-## 11. Schema index
+## 12. Schema index
 
 | File | Validates |
 | --- | --- |
@@ -508,6 +580,8 @@ Until then, receiving a binary frame is a protocol error (`4400`).
 | [`clipboard.update.json`](schemas/clipboard.update.json) | Clipboard payload |
 | [`clipboard.ack.json`](schemas/clipboard.ack.json) | Ack payload |
 | [`clipboard.request.json`](schemas/clipboard.request.json) | Request payload |
+| [`action.invoke.json`](schemas/action.invoke.json) | Quick-action invoke payload |
+| [`action.result.json`](schemas/action.result.json) | Quick-action result payload |
 | [`ping.json`](schemas/ping.json) | Ping payload |
 | [`pong.json`](schemas/pong.json) | Pong payload |
 | [`pairing.qr.json`](schemas/pairing.qr.json) | QR / bootstrap payload |

@@ -1,4 +1,5 @@
 import AppKit
+import MacroidProtocol
 import SwiftUI
 
 struct SettingsView: View {
@@ -57,6 +58,18 @@ struct SettingsView: View {
                 Text("Default port is 17490. The host listens on the Tailscale interface only.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            Section("Quick Actions") {
+                Text("Remote actions stay denied until you grant each one. Macroid never runs arbitrary shell commands.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                ForEach(QuickAction.allCases, id: \.rawValue) { action in
+                    Toggle(action.displayName, isOn: Binding(
+                        get: { model.isActionAllowed(action) },
+                        set: { model.setActionAllowed(action, $0) }
+                    ))
+                }
             }
 
             Section("Paired devices") {

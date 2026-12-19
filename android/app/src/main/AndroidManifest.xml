@@ -57,6 +57,14 @@
             android:theme="@style/Theme.Macroid" />
 
         <activity
+            android:name=".service.QuickActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@style/Theme.Macroid.Transparent"
+            android:taskAffinity="" />
+
+        <activity
             android:name=".service.ClipboardPushActivity"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -91,6 +99,17 @@
             android:icon="@drawable/ic_launcher"
             android:label="@string/tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" />
+
+        <service
+            android:name=".service.QuickActionTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="@string/quick_action_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".service.ClipboardPushTileService"

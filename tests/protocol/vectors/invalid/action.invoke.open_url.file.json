@@ -1,0 +1,12 @@
+{
+  "id": "action-invoke-open-url-file",
+  "description": "file:// URLs are rejected.",
+  "schema": "action.invoke",
+  "expect": "schema_invalid",
+  "document": {
+    "action": "open_url",
+    "args": {
+      "url": "file:///tmp/notes.txt"
+    }
+  }
+}

@@ -82,6 +82,19 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(try tokens.token(for: peerId))
     }
 
+    func testQuickActionAllowlistDefaultsToDenyAndPersistsToggle() {
+        let settings = InMemorySettingsStore()
+        let model = makeModel(discovery: OnlineDiscovery(), settingsStore: settings)
+        XCTAssertFalse(model.isActionAllowed(.lockMac))
+        XCTAssertFalse(model.isActionAllowed(.openUrl))
+        model.setActionAllowed(.pauseMedia, true)
+        XCTAssertTrue(model.isActionAllowed(.pauseMedia))
+        XCTAssertFalse(model.isActionAllowed(.toggleMute))
+        XCTAssertEqual(settings.load().allowedActions, ["pause_media"])
+        model.setActionAllowed(.pauseMedia, false)
+        XCTAssertTrue(settings.load().allowedActions.isEmpty)
+    }
+
     func testCopyHistoryWritesThroughClipboardSeam() {
         let clipboard = MockClipboard()
         let model = makeModel(discovery: OnlineDiscovery(), clipboard: clipboard)
@@ -190,6 +203,7 @@ final class AppModelTests: XCTestCase {
         clipboard: any ClipboardSyncing = MockClipboard(),
         tokenStore: any TokenStoring = InMemoryTokenStore(),
         metadataStore: any PeerMetadataStoring = InMemoryPeerMetadataStore(),
+        settingsStore: any SettingsStoring = InMemorySettingsStore(),
         pasteboard: any PasteboardReading = StaticPasteboardReader(text: nil)
     ) -> AppModel {
         AppModel(
@@ -199,7 +213,7 @@ final class AppModelTests: XCTestCase {
             server: nil,
             tokenStore: tokenStore,
             metadataStore: metadataStore,
-            settingsStore: InMemorySettingsStore(),
+            settingsStore: settingsStore,
             launchAtLogin: NoOpLaunchAtLoginController(),
             pasteboardReader: pasteboard,
             deviceName: "Mac"

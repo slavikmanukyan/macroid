@@ -50,6 +50,10 @@ Never log `deviceToken`, `pairingCode`, or clipboard `text`. Log `type`, envelop
 
 Optional v1 HMAC (`X-Macroid-Signature`) is specified in PROTOCOL.md §7.5 so we can require it later without a new envelope version.
 
+## Quick actions
+
+Remote actions are a fixed catalog (`lock_mac`, `pause_media`, `open_url`, `toggle_mute`). There is no remote shell. The Mac default-denies every action until the user grants it in Settings. `open_url` accepts only `http://` and `https://` URLs; `file:`, `javascript:`, `ssh:`, and custom schemes are rejected before the OS opener runs.
+
 ## Clipboard privacy
 
 Clipboard data is **sensitive by default**. Controls:

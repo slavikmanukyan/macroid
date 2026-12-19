@@ -1,0 +1,17 @@
+{
+  "id": "device-hello-actions",
+  "description": "Host hello advertising clipboard sync and quick actions.",
+  "schema": "device.hello",
+  "expect": "valid",
+  "document": {
+    "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "deviceName": "My Mac",
+    "platform": "macos",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": ["action.invoke", "clipboard.request", "clipboard.sensitive", "clipboard.text"],
+    "limits": {
+      "maxClipboardBytes": 1048576
+    }
+  }
+}

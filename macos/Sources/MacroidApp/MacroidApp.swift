@@ -1,4 +1,5 @@
 import AppKit
+import MacroidActions
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidTransport
@@ -32,6 +33,7 @@ struct MacroidApp: App {
                 pasteboardReader: SystemPasteboardReader(),
                 hostBuilder: LiveHostBuilder(tokenStore: hostTokens),
                 hostTokenStore: hostTokens,
+                actionExecutor: NativeActionExecutor(),
                 deviceName: deviceName
             )
         )
