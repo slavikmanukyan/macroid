@@ -49,6 +49,17 @@ class FileDropEngineTest {
         assertNull(FileNameSanitizer.sanitize("."))
         assertNull(FileNameSanitizer.sanitize(".."))
         assertNull(FileNameSanitizer.sanitize(""))
+        assertEquals("bashrc", FileNameSanitizer.sanitize(".bashrc"))
+        assertEquals("DS_Store", FileNameSanitizer.sanitize(".DS_Store"))
+        assertNull(FileNameSanitizer.sanitize("..."))
+        assertEquals("a".repeat(255), FileNameSanitizer.sanitize("a".repeat(255)))
+        assertNull(FileNameSanitizer.sanitize("a".repeat(256)))
+        assertNull(FileNameSanitizer.sanitize("é".repeat(128)))
+        assertEquals("é".repeat(127), FileNameSanitizer.sanitize("é".repeat(127)))
+        val longExisting = "b".repeat(255)
+        val collided = FileNameSanitizer.collisionSafeName(longExisting, setOf(longExisting))
+        assertTrue(FileNameSanitizer.utf8ByteCount(collided) <= 255)
+        assertTrue(collided != longExisting)
     }
 
     @Test
@@ -91,6 +102,102 @@ class FileDropEngineTest {
             assertEquals(FileDropError.CANCELLED, error.error)
         }
         assertTrue(downloads.list().isNullOrEmpty())
+    }
+
+    @Test
+    fun invalidTransferIdIsRejected() {
+        val offer = FileDropOffer(
+            transferId = "../escape-id",
+            filename = "hello.txt",
+            byteLength = 5,
+            sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        )
+        try {
+            receiver.handleOffer(offer, "My Mac")
+            throw AssertionError("expected unknown transfer")
+        } catch (error: FileDropException) {
+            assertEquals(FileDropError.UNKNOWN_TRANSFER, error.error)
+        }
+        assertNull(receiver.pendingIncoming)
+        assertTrue(temp.list().isNullOrEmpty())
+    }
+
+    @Test
+    fun mismatchedCompleteTransferIdKeepsInbound() {
+        val source = writeSource("hello.txt", "hello".toByteArray())
+        val offer = sender.beginSend(source)
+        receiver.handleOffer(offer, "My Mac")
+        sender.handleAccept(receiver.acceptPending())
+        while (true) {
+            val chunk = sender.nextChunk() ?: break
+            receiver.handleChunk(chunk)
+        }
+        try {
+            receiver.handleComplete(
+                FileDropComplete("22222222-2222-4222-8222-222222222202", offer.sha256, offer.byteLength)
+            )
+            throw AssertionError("expected unknown transfer")
+        } catch (error: FileDropException) {
+            assertEquals(FileDropError.UNKNOWN_TRANSFER, error.error)
+        }
+        assertEquals(offer.byteLength, receiver.inboundProgress?.bytesTransferred)
+        assertTrue(temp.list()?.any { it.endsWith(".part") } == true)
+        val saved = receiver.handleComplete(sender.completeMessage())
+        assertEquals("hello", saved.readText())
+    }
+
+    @Test
+    fun reconnectResumeReusesSameReceiverInstance() {
+        val payload = ByteArray(FILE_DROP_CHUNK_BYTES + 16) { index -> (index % 251).toByte() }
+        val source = writeSource("blob.bin", payload)
+        val offer = sender.beginSend(source)
+        receiver.handleOffer(offer, "My Mac")
+        sender.handleAccept(receiver.acceptPending())
+        val first = sender.nextChunk()!!
+        receiver.handleChunk(first)
+        assertEquals(first.byteLength, receiver.inboundProgress?.bytesTransferred)
+
+        receiver.pauseInboundOnDisconnect()
+        assertNull(receiver.inboundProgress)
+        assertTrue(temp.list()?.any { it.endsWith(".part") } == true)
+
+        receiver.handleOffer(offer, "My Mac")
+        val resumeAccept = receiver.acceptPending()
+        assertEquals(first.byteLength, resumeAccept.resumeOffset)
+
+        val resumedSender = FileDropEngine(FileDropStorage(downloads, temp))
+        resumedSender.beginSend(source, transferId = offer.transferId)
+        resumedSender.handleAccept(resumeAccept)
+        while (true) {
+            val chunk = resumedSender.nextChunk() ?: break
+            receiver.handleChunk(chunk)
+        }
+        val saved = receiver.handleComplete(resumedSender.completeMessage())
+        assertTrue(payload.contentEquals(saved.readBytes()))
+    }
+
+    @Test
+    fun quotedFilenameRoundTripsThroughMetaJson() {
+        val source = writeSource("say \"hi\".txt", "hello".toByteArray())
+        val offer = sender.beginSend(source)
+        assertEquals("say \"hi\".txt", offer.filename)
+        receiver.handleOffer(offer, "My Mac")
+        sender.handleAccept(receiver.acceptPending())
+        val first = sender.nextChunk()!!
+        receiver.handleChunk(first)
+
+        receiver.pauseInboundOnDisconnect()
+        receiver.handleOffer(offer, "My Mac")
+        val resumeAccept = receiver.acceptPending()
+        assertEquals(first.byteLength, resumeAccept.resumeOffset)
+        sender.handleAccept(resumeAccept)
+        while (true) {
+            val chunk = sender.nextChunk() ?: break
+            receiver.handleChunk(chunk)
+        }
+        val saved = receiver.handleComplete(sender.completeMessage())
+        assertEquals("say \"hi\".txt", saved.name)
+        assertEquals("hello", saved.readText())
     }
 
     @Test

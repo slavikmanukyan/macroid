@@ -12,9 +12,12 @@ import dev.macroid.protocol.FileDropOffer
 import dev.macroid.protocol.FileDropProgress
 import dev.macroid.protocol.FileNameSanitizer
 import dev.macroid.protocol.MAX_FILE_DROP_BYTES
+import dev.macroid.protocol.MAX_FILE_DROP_CHUNK_BYTES
+import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.PendingFileDrop
 import java.io.File
 import java.io.RandomAccessFile
+import kotlinx.serialization.Serializable
 
 data class FileDropStorage(
     val downloadsDirectory: File,
@@ -67,6 +70,7 @@ class FileDropEngine(
     fun beginSend(file: File, mimeType: String? = null, transferId: String = dev.macroid.protocol.newTransferId()): FileDropOffer =
         synchronized(lock) {
             if (outbound != null) throw FileDropException(FileDropError.BUSY)
+            requireTransferId(transferId)
             val filename = FileNameSanitizer.sanitize(file.name)
                 ?: throw FileDropException(FileDropError.INVALID_FILENAME)
             val (hash, length) = FileDropDigest.sha256(file)
@@ -136,12 +140,23 @@ class FileDropEngine(
     }
 
     fun handleOffer(offer: FileDropOffer, senderName: String): PendingFileDrop = synchronized(lock) {
-        if (pendingOffer != null || inbound != null) throw FileDropException(FileDropError.BUSY)
+        requireTransferId(offer.transferId)
+        if (offer.chunkSize !in 1..MAX_FILE_DROP_CHUNK_BYTES) {
+            throw FileDropException(FileDropError.INVALID_CHUNK)
+        }
         if (offer.byteLength < 0 || offer.byteLength > MAX_FILE_DROP_BYTES) {
             throw FileDropException(FileDropError.TOO_LARGE)
         }
         val sanitized = FileNameSanitizer.sanitize(offer.filename)
             ?: throw FileDropException(FileDropError.INVALID_FILENAME)
+        val matchingInbound = inbound?.takeIf { matchesResume(it.offer, offer) }
+        val matchingPending = pendingOffer?.takeIf { matchesResume(it.offer, offer) }
+        if ((pendingOffer != null || inbound != null) && matchingInbound == null && matchingPending == null) {
+            throw FileDropException(FileDropError.BUSY)
+        }
+        if (matchingInbound != null) {
+            inbound = null
+        }
         val pending = PendingFileDrop(offer, senderName, sanitized)
         pendingOffer = pending
         pending
@@ -170,11 +185,10 @@ class FileDropEngine(
                 part.delete()
                 0
             }
-            if (resume == 0 && !part.exists()) part.writeBytes(ByteArray(0))
         } else {
             part.delete()
-            part.writeBytes(ByteArray(0))
         }
+        if (!part.exists()) part.writeBytes(ByteArray(0))
         saveMeta(meta, TransferMeta(pending.offer.transferId, pending.sanitizedFilename, pending.offer.sha256, pending.offer.byteLength))
         inbound = InboundTransfer(pending.offer, pending.sanitizedFilename, part, meta, resume)
         FileDropAccept(pending.offer.transferId, accepted = true, resumeOffset = resume)
@@ -185,6 +199,7 @@ class FileDropEngine(
         if (current.offer.transferId != chunk.transferId) {
             throw FileDropException(FileDropError.UNKNOWN_TRANSFER)
         }
+        assertContained(current.partFile, storage.temporaryDirectory)
         val bytes = chunk.decodedBytes()
         if (chunk.offset != current.bytesReceived) {
             throw FileDropException(FileDropError.UNEXPECTED_OFFSET)
@@ -201,6 +216,9 @@ class FileDropEngine(
 
     fun handleComplete(complete: FileDropComplete): File = synchronized(lock) {
         val current = inbound ?: throw FileDropException(FileDropError.UNKNOWN_TRANSFER)
+        if (current.offer.transferId != complete.transferId) {
+            throw FileDropException(FileDropError.UNKNOWN_TRANSFER)
+        }
         inbound = null
         try {
             if (complete.byteLength != current.offer.byteLength ||
@@ -209,6 +227,7 @@ class FileDropEngine(
             ) {
                 throw FileDropException(FileDropError.HASH_MISMATCH)
             }
+            assertContained(current.partFile, storage.temporaryDirectory)
             val (hash, length) = FileDropDigest.sha256(current.partFile)
             if (length != current.offer.byteLength || hash != current.offer.sha256) {
                 throw FileDropException(FileDropError.HASH_MISMATCH)
@@ -217,6 +236,7 @@ class FileDropEngine(
             val existing = storage.downloadsDirectory.list()?.toSet() ?: emptySet()
             val finalName = FileNameSanitizer.collisionSafeName(current.sanitizedFilename, existing)
             val destination = File(storage.downloadsDirectory, finalName)
+            assertContained(destination, storage.downloadsDirectory)
             if (destination.exists()) throw FileDropException(FileDropError.IO_FAILURE)
             if (!current.partFile.renameTo(destination)) {
                 current.partFile.copyTo(destination, overwrite = false)
@@ -256,6 +276,11 @@ class FileDropEngine(
         FileDropCancel(current.offer.transferId, reason)
     }
 
+    fun pauseInboundOnDisconnect() = synchronized(lock) {
+        inbound = null
+        pendingOffer = null
+    }
+
     fun resumeOfferIfNeeded(): FileDropOffer? = synchronized(lock) { outbound?.offer }
 
     private fun prepareDirectories() {
@@ -263,23 +288,50 @@ class FileDropEngine(
         storage.downloadsDirectory.mkdirs()
     }
 
-    private fun partFile(transferId: String) = File(storage.temporaryDirectory, "$transferId.part")
-    private fun metaFile(transferId: String) = File(storage.temporaryDirectory, "$transferId.json")
+    private fun partFile(transferId: String): File {
+        requireTransferId(transferId)
+        val file = File(storage.temporaryDirectory, "$transferId.part")
+        assertContained(file, storage.temporaryDirectory)
+        return file
+    }
+
+    private fun metaFile(transferId: String): File {
+        requireTransferId(transferId)
+        val file = File(storage.temporaryDirectory, "$transferId.json")
+        assertContained(file, storage.temporaryDirectory)
+        return file
+    }
 
     private fun saveMeta(file: File, meta: TransferMeta) {
-        file.writeText(
-            """{"transferId":"${meta.transferId}","filename":"${meta.filename}","sha256":"${meta.sha256}","byteLength":${meta.byteLength}}"""
-        )
+        assertContained(file, storage.temporaryDirectory)
+        file.writeText(MacroidJson.format.encodeToString(TransferMeta.serializer(), meta))
     }
 
     private fun loadMeta(file: File): TransferMeta? {
         if (!file.exists()) return null
-        val text = file.readText()
-        val sha = Regex(""""sha256"\s*:\s*"([0-9a-f]{64})"""").find(text)?.groupValues?.get(1) ?: return null
-        val length = Regex(""""byteLength"\s*:\s*(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-        val name = Regex(""""filename"\s*:\s*"([^"]+)"""").find(text)?.groupValues?.get(1) ?: return null
-        val id = Regex(""""transferId"\s*:\s*"([^"]+)"""").find(text)?.groupValues?.get(1) ?: return null
-        return TransferMeta(id, name, sha, length)
+        assertContained(file, storage.temporaryDirectory)
+        return runCatching {
+            MacroidJson.format.decodeFromString(TransferMeta.serializer(), file.readText())
+        }.getOrNull()
+    }
+
+    private fun requireTransferId(transferId: String) {
+        if (!TRANSFER_ID_PATTERN.matches(transferId)) {
+            throw FileDropException(FileDropError.UNKNOWN_TRANSFER)
+        }
+    }
+
+    private fun matchesResume(current: FileDropOffer, offer: FileDropOffer): Boolean =
+        current.transferId == offer.transferId &&
+            current.sha256 == offer.sha256 &&
+            current.byteLength == offer.byteLength
+
+    private fun assertContained(file: File, root: File) {
+        val rootPath = root.canonicalFile.toPath()
+        val filePath = file.canonicalFile.toPath()
+        if (!filePath.startsWith(rootPath) || filePath == rootPath) {
+            throw FileDropException(FileDropError.IO_FAILURE)
+        }
     }
 
     private data class OutboundTransfer(
@@ -297,10 +349,16 @@ class FileDropEngine(
         var bytesReceived: Int
     )
 
+    @Serializable
     private data class TransferMeta(
         val transferId: String,
         val filename: String,
         val sha256: String,
         val byteLength: Int
     )
+
+    companion object {
+        private val TRANSFER_ID_PATTERN =
+            Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    }
 }

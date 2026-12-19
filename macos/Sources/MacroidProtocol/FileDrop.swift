@@ -144,6 +144,8 @@ public enum FileDropDigest: Sendable {
 
 /// Strict drop-filename sanitizer. Strips path components and rejects traversal.
 public enum FileNameSanitizer: Sendable {
+    public static let nameMaxBytes = 255
+
     public static func sanitize(_ raw: String) -> String? {
         if raw.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || $0.value == 0x7F }) {
             return nil
@@ -156,31 +158,61 @@ public enum FileNameSanitizer: Sendable {
         if parts.contains(where: { $0 == ".." || $0 == "." }) {
             return nil
         }
-        guard let base = parts.last else { return nil }
+        guard var base = parts.last else { return nil }
         if base == "." || base == ".." { return nil }
         if base.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
             return nil
         }
         if base.contains("/") || base.contains("\\") { return nil }
-        if base.count > 255 { return nil }
+        while base.hasPrefix(".") {
+            base.removeFirst()
+        }
+        if base.isEmpty || base == "." || base == ".." { return nil }
+        if utf8ByteCount(base) > nameMaxBytes { return nil }
         return base
     }
 
     public static func collisionSafeName(_ filename: String, existing: Set<String>) -> String {
-        if !existing.contains(filename) {
-            return filename
+        let fitted = fitToNameMax(filename)
+        if !existing.contains(fitted) {
+            return fitted
         }
-        let ns = filename as NSString
+        let ns = fitted as NSString
         let ext = ns.pathExtension
-        let stem = ext.isEmpty ? filename : ns.deletingPathExtension
+        let stem = ext.isEmpty ? fitted : ns.deletingPathExtension
         var index = 1
         while true {
-            let candidate = ext.isEmpty ? "\(stem) (\(index))" : "\(stem) (\(index)).\(ext)"
+            let suffix = ext.isEmpty ? " (\(index))" : " (\(index)).\(ext)"
+            let candidate = fitStem(stem, suffix: suffix)
             if !existing.contains(candidate) {
                 return candidate
             }
             index += 1
         }
+    }
+
+    public static func utf8ByteCount(_ value: String) -> Int {
+        value.utf8.count
+    }
+
+    private static func fitToNameMax(_ filename: String) -> String {
+        if utf8ByteCount(filename) <= nameMaxBytes { return filename }
+        return truncateUTF8(filename, maxBytes: nameMaxBytes)
+    }
+
+    private static func fitStem(_ stem: String, suffix: String) -> String {
+        let budget = max(1, nameMaxBytes - utf8ByteCount(suffix))
+        let fittedStem = utf8ByteCount(stem) <= budget ? stem : truncateUTF8(stem, maxBytes: budget)
+        return fittedStem + suffix
+    }
+
+    private static func truncateUTF8(_ value: String, maxBytes: Int) -> String {
+        guard maxBytes > 0 else { return "" }
+        var end = value.endIndex
+        while end > value.startIndex && utf8ByteCount(String(value[..<end])) > maxBytes {
+            end = value.index(before: end)
+        }
+        return String(value[..<end])
     }
 }
 

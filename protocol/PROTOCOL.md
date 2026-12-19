@@ -615,13 +615,13 @@ Either peer MAY send `file.drop.cancel` at any time. On cancel or checksum failu
 | Field | Rules |
 | --- | --- |
 | `transferId` | UUID minted by the sender. Resume reuses the same id. |
-| `filename` | Single path segment, 1–255 characters. No `/`, `\`, or control characters. |
+| `filename` | Single path segment, 1–255 UTF-8 bytes. No `/`, `\`, control characters, or leading dots. |
 | `byteLength` | Full file size. `0` is allowed. Max `268435456`. |
 | `sha256` | Lowercase hex SHA-256 of the **entire file**. |
 | `mimeType` | Optional IANA media type. |
 | `chunkSize` | Sender’s preferred raw chunk size. Default `262144`. Max `524288`. |
 
-Receivers MUST sanitize `filename` again before saving: strip path components, reject `.`, `..`, traversal, and hidden control characters. Save under a collision-safe name in the platform Downloads location.
+Receivers MUST sanitize `filename` again before saving: strip path components, strip leading dots, reject `.`, `..`, traversal, and hidden control characters, and keep the saved name within 255 UTF-8 bytes including any collision suffix. Save under a collision-safe name in the platform Downloads location. The resolved destination MUST stay inside that Downloads directory.
 
 ### 12.3 `file.drop.accept`
 

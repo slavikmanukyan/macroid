@@ -744,6 +744,9 @@ final class AppModel {
             await resumeOutboundFileDropIfNeeded()
         case .disconnected:
             peerSessionActive = false
+            fileDrop.pauseInboundOnDisconnect()
+            pendingFileDrop = nil
+            fileDropProgress = fileDrop.outboundProgress
         }
         recomputeStatus()
     }
@@ -911,7 +914,10 @@ final class AppModel {
             return
         }
         do {
-            let offer = try fileDrop.beginSend(fileURL: url)
+            let engine = fileDrop
+            let offer = try await Task.detached(priority: .userInitiated) {
+                try engine.beginSend(fileURL: url)
+            }.value
             try await sendFileDropEnvelope(type: .fileDropOffer, payload: offer)
             fileDropProgress = fileDrop.outboundProgress
             lastActionMessage = "Offered \(offer.filename) to the paired phone."
@@ -1035,7 +1041,7 @@ final class AppModel {
 
     private func handleFileDropChunk(_ envelope: AnyEnvelope) {
         guard let chunk = try? EnvelopePayload.decode(FileDropChunk.self, from: envelope) else {
-            Task { await cancelFileDrop() }
+            Task { await cancelInboundFileDrop() }
             return
         }
         do {
@@ -1043,7 +1049,16 @@ final class AppModel {
             fileDropProgress = fileDrop.inboundProgress
         } catch {
             lastError = "A file chunk failed integrity checks."
-            Task { await cancelFileDrop() }
+            Task { await cancelInboundFileDrop() }
+        }
+    }
+
+    private func cancelInboundFileDrop() async {
+        if let cancel = fileDrop.cancelInbound() {
+            pendingFileDrop = nil
+            fileDropProgress = fileDrop.outboundProgress
+            try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
+            lastActionMessage = "File transfer cancelled."
         }
     }
 

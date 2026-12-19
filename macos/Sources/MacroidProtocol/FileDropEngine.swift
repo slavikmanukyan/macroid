@@ -171,14 +171,22 @@ public final class FileDropEngine: @unchecked Sendable {
     @discardableResult
     public func handleOffer(_ offer: FileDropOffer, senderName: String) throws -> PendingFileDrop {
         lock.lock(); defer { lock.unlock() }
-        if pendingOffer != nil || inbound != nil {
-            throw FileDropError.busy
+        guard offer.chunkSize >= 1, offer.chunkSize <= MacroidConstants.maxFileDropChunkBytes else {
+            throw FileDropError.invalidChunk
         }
         guard offer.byteLength >= 0, offer.byteLength <= MacroidConstants.maxFileDropBytes else {
             throw FileDropError.tooLarge
         }
         guard let sanitized = FileNameSanitizer.sanitize(offer.filename) else {
             throw FileDropError.invalidFilename
+        }
+        let matchingInbound = inbound.map { matchesResume($0.offer, offer) } ?? false
+        let matchingPending = pendingOffer.map { matchesResume($0.offer, offer) } ?? false
+        if (pendingOffer != nil || inbound != nil) && !matchingInbound && !matchingPending {
+            throw FileDropError.busy
+        }
+        if matchingInbound {
+            inbound = nil
         }
         let pending = PendingFileDrop(offer: offer, senderName: senderName, sanitizedFilename: sanitized)
         pendingOffer = pending
@@ -202,8 +210,8 @@ public final class FileDropEngine: @unchecked Sendable {
         guard let pending = pendingOffer else { throw FileDropError.unknownTransfer }
         pendingOffer = nil
         try prepareDirectories()
-        let partURL = partFileURL(for: pending.offer.transferId)
-        let metaURL = metaFileURL(for: pending.offer.transferId)
+        let partURL = try partFileURL(for: pending.offer.transferId)
+        let metaURL = try metaFileURL(for: pending.offer.transferId)
         var resume = 0
         if fileManager.fileExists(atPath: partURL.path),
            let meta = loadMeta(metaURL),
@@ -217,6 +225,8 @@ public final class FileDropEngine: @unchecked Sendable {
             }
         } else {
             try? fileManager.removeItem(at: partURL)
+        }
+        if !fileManager.fileExists(atPath: partURL.path) {
             fileManager.createFile(atPath: partURL.path, contents: Data())
         }
         try saveMeta(
@@ -247,12 +257,16 @@ public final class FileDropEngine: @unchecked Sendable {
         guard var current = inbound, current.offer.transferId == chunk.transferId else {
             throw FileDropError.unknownTransfer
         }
+        try assertContained(current.partURL, in: storage.temporaryDirectory)
         let bytes = try chunk.decodedBytes()
         guard chunk.offset == current.bytesReceived else {
             throw FileDropError.unexpectedOffset
         }
         guard current.bytesReceived + bytes.count <= current.offer.byteLength else {
             throw FileDropError.tooLarge
+        }
+        if !fileManager.fileExists(atPath: current.partURL.path) {
+            fileManager.createFile(atPath: current.partURL.path, contents: Data())
         }
         let handle = try FileHandle(forWritingTo: current.partURL)
         defer { try? handle.close() }
@@ -275,6 +289,7 @@ public final class FileDropEngine: @unchecked Sendable {
                   current.bytesReceived == current.offer.byteLength else {
                 throw FileDropError.hashMismatch
             }
+            try assertContained(current.partURL, in: storage.temporaryDirectory)
             let digest = try FileDropDigest.sha256(ofFile: current.partURL)
             guard digest.byteLength == current.offer.byteLength, digest.hash == current.offer.sha256 else {
                 throw FileDropError.hashMismatch
@@ -283,6 +298,7 @@ public final class FileDropEngine: @unchecked Sendable {
             let existing = Set((try? fileManager.contentsOfDirectory(atPath: storage.downloadsDirectory.path)) ?? [])
             let finalName = FileNameSanitizer.collisionSafeName(current.sanitizedFilename, existing: existing)
             let destination = storage.downloadsDirectory.appendingPathComponent(finalName)
+            try assertContained(destination, in: storage.downloadsDirectory)
             if fileManager.fileExists(atPath: destination.path) {
                 throw FileDropError.ioFailure
             }
@@ -322,6 +338,12 @@ public final class FileDropEngine: @unchecked Sendable {
         return FileDropCancel(transferId: current.offer.transferId, reason: reason)
     }
 
+    public func pauseInboundOnDisconnect() {
+        lock.lock(); defer { lock.unlock() }
+        inbound = nil
+        pendingOffer = nil
+    }
+
     public func resumeOfferIfNeeded() -> FileDropOffer? {
         lock.lock(); defer { lock.unlock() }
         return outbound?.offer
@@ -334,12 +356,31 @@ public final class FileDropEngine: @unchecked Sendable {
         try fileManager.createDirectory(at: storage.downloadsDirectory, withIntermediateDirectories: true)
     }
 
-    private func partFileURL(for transferId: LowercaseUUID) -> URL {
-        storage.temporaryDirectory.appendingPathComponent("\(transferId.description).part")
+    private func partFileURL(for transferId: LowercaseUUID) throws -> URL {
+        let url = storage.temporaryDirectory.appendingPathComponent("\(transferId.description).part")
+        try assertContained(url, in: storage.temporaryDirectory)
+        return url
     }
 
-    private func metaFileURL(for transferId: LowercaseUUID) -> URL {
-        storage.temporaryDirectory.appendingPathComponent("\(transferId.description).json")
+    private func metaFileURL(for transferId: LowercaseUUID) throws -> URL {
+        let url = storage.temporaryDirectory.appendingPathComponent("\(transferId.description).json")
+        try assertContained(url, in: storage.temporaryDirectory)
+        return url
+    }
+
+    private func matchesResume(_ current: FileDropOffer, _ offer: FileDropOffer) -> Bool {
+        current.transferId == offer.transferId &&
+            current.sha256 == offer.sha256 &&
+            current.byteLength == offer.byteLength
+    }
+
+    private func assertContained(_ url: URL, in directory: URL) throws {
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        guard resolved.path.hasPrefix(rootPath) else {
+            throw FileDropError.ioFailure
+        }
     }
 
     private func cleanup(part: URL, meta: URL) {
@@ -348,11 +389,13 @@ public final class FileDropEngine: @unchecked Sendable {
     }
 
     private func saveMeta(_ meta: TransferMeta, to url: URL) throws {
+        try assertContained(url, in: storage.temporaryDirectory)
         let data = try JSONEncoder().encode(meta)
         try data.write(to: url, options: .atomic)
     }
 
     private func loadMeta(_ url: URL) -> TransferMeta? {
+        guard (try? assertContained(url, in: storage.temporaryDirectory)) != nil else { return nil }
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(TransferMeta.self, from: data)
     }

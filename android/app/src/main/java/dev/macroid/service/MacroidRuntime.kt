@@ -73,6 +73,8 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var localDeviceId: String
     private lateinit var fileDropEngine: FileDropEngine
     private lateinit var fileDropHandler: FileDropMessageHandler
+    @Volatile
+    private var outboundCacheFile: File? = null
     private lateinit var shizukuController: ShizukuClipboardController
     private lateinit var quickActionClient: QuickActionClient
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
@@ -163,13 +165,15 @@ object MacroidRuntime : ClipboardPushTrigger {
                 scope.launch { publishFileDropProgress() }
             },
             onSaved = { file, offer ->
-                scope.launch {
+                scope.launch(Dispatchers.IO) {
                     val published = MediaStoreDownloads.publish(appContext, file, offer?.mimeType)
-                    stateHolder.setPendingFileDrop(null)
-                    stateHolder.setFileDropProgress(null)
-                    stateHolder.setLastReceivedFile(file.name)
-                    FileDropNotifier.clear(appContext)
-                    publish(feedback = if (published != null) "Saved ${file.name} to Downloads" else "Saved ${file.name}")
+                    scope.launch {
+                        stateHolder.setPendingFileDrop(null)
+                        stateHolder.setFileDropProgress(null)
+                        stateHolder.setLastReceivedFile(file.name)
+                        FileDropNotifier.clear(appContext)
+                        publish(feedback = if (published != null) "Saved ${file.name} to Downloads" else "Saved ${file.name}")
+                    }
                 }
             },
             onFailed = { message ->
@@ -181,7 +185,8 @@ object MacroidRuntime : ClipboardPushTrigger {
                     FileDropNotifier.clear(appContext)
                     publish(feedback = message)
                 }
-            }
+            },
+            onOutboundFinished = { deleteOutboundCache() }
         )
         transport.session.register(fileDropHandler)
         orchestrator = SyncOrchestrator(
@@ -245,6 +250,8 @@ object MacroidRuntime : ClipboardPushTrigger {
                     fileDropEngine.resumeOfferIfNeeded()?.let { offer ->
                         runCatching { fileDropHandler.sendOffer(offer) }
                     }
+                } else if (status == ConnectionStatus.DISCONNECTED) {
+                    fileDropEngine.pauseInboundOnDisconnect()
                 }
             }
         }
@@ -598,6 +605,11 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
         publish(feedback = message)
         return message
+    }
+
+    private fun deleteOutboundCache() {
+        outboundCacheFile?.delete()
+        outboundCacheFile = null
     }
 
     private fun recordInboundRecent(update: ClipboardUpdate) {

@@ -14,6 +14,7 @@ import dev.macroid.clipboard.ClipboardTimestamps
 import dev.macroid.protocol.MessageTypes
 import java.time.Instant
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
@@ -26,6 +27,7 @@ class FileDropMessageHandler(
     private val onProgress: () -> Unit,
     private val onSaved: (java.io.File, FileDropOffer?) -> Unit,
     private val onFailed: (String) -> Unit,
+    private val onOutboundFinished: () -> Unit = {},
     private val clock: () -> Instant = Instant::now,
     private val idFactory: () -> String = { UUID.randomUUID().toString() }
 ) : MessageHandling {
@@ -65,6 +67,8 @@ class FileDropMessageHandler(
         try {
             val pending = engine.handleOffer(offer, senderName())
             onPending(pending)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: FileDropException) {
             val reason = when (error.error) {
                 FileDropError.INVALID_FILENAME -> "invalid_filename"
@@ -82,12 +86,19 @@ class FileDropMessageHandler(
             engine.handleAccept(accept)
             onProgress()
             pumpOutbound()
+            onOutboundFinished()
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: FileDropException) {
+            onOutboundFinished()
             if (error.error == FileDropError.CANCELLED) {
                 onFailed("The Mac declined the file.")
             } else {
                 onFailed("File transfer failed after the peer responded.")
             }
+        } catch (error: Exception) {
+            onOutboundFinished()
+            onFailed("File transfer failed after the peer responded.")
         }
     }
 
@@ -100,6 +111,8 @@ class FileDropMessageHandler(
         try {
             engine.handleChunk(chunk)
             onProgress()
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             engine.cancelInbound("hash_mismatch")?.let { sendCancel(it) }
             onFailed("A file chunk failed integrity checks.")
@@ -115,6 +128,8 @@ class FileDropMessageHandler(
         try {
             val saved = engine.handleComplete(complete)
             onSaved(saved, lastOffer)
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             onFailed("The received file failed SHA-256 verification and was discarded.")
         }
@@ -123,6 +138,7 @@ class FileDropMessageHandler(
     private fun handleCancel(envelope: Envelope) {
         val cancel = runCatching { MacroidJson.decodePayload<FileDropCancel>(envelope.payload) }.getOrNull() ?: return
         engine.handleCancel(cancel)
+        onOutboundFinished()
         onProgress()
         onFailed("The peer cancelled the file transfer.")
     }

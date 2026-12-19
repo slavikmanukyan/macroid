@@ -47,7 +47,7 @@
       "minLength": 1,
       "maxLength": 255,
       "pattern": "^[^/\\\\\\u0000-\\u001F\\u007F]+$",
-      "description": "Single path segment. Implementations MUST still reject '.', '..', and traversal after sanitizing."
+      "description": "Single path segment. Implementations MUST still reject '.', '..', leading dots, traversal, and names longer than 255 UTF-8 bytes after sanitizing."
     },
     "port": {
       "type": "integer",

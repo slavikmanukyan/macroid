@@ -33,6 +33,17 @@ final class FileDropEngineTests: XCTestCase {
         XCTAssertNil(FileNameSanitizer.sanitize("."))
         XCTAssertNil(FileNameSanitizer.sanitize(".."))
         XCTAssertNil(FileNameSanitizer.sanitize(""))
+        XCTAssertEqual(FileNameSanitizer.sanitize(".bashrc"), "bashrc")
+        XCTAssertEqual(FileNameSanitizer.sanitize(".DS_Store"), "DS_Store")
+        XCTAssertNil(FileNameSanitizer.sanitize("..."))
+        XCTAssertEqual(FileNameSanitizer.sanitize(String(repeating: "a", count: 255)), String(repeating: "a", count: 255))
+        XCTAssertNil(FileNameSanitizer.sanitize(String(repeating: "a", count: 256)))
+        XCTAssertNil(FileNameSanitizer.sanitize(String(repeating: "é", count: 128)))
+        XCTAssertEqual(FileNameSanitizer.sanitize(String(repeating: "é", count: 127)), String(repeating: "é", count: 127))
+        let longExisting = String(repeating: "b", count: 255)
+        let collided = FileNameSanitizer.collisionSafeName(longExisting, existing: [longExisting])
+        XCTAssertLessThanOrEqual(FileNameSanitizer.utf8ByteCount(collided), 255)
+        XCTAssertNotEqual(collided, longExisting)
     }
 
     func testCollisionSafeName() {
@@ -77,6 +88,85 @@ final class FileDropEngineTests: XCTestCase {
         XCTAssertEqual(decline.reason, "user_declined")
         XCTAssertThrowsError(try sender.handleAccept(decline))
         XCTAssertTrue((try FileManager.default.contentsOfDirectory(atPath: downloads.path)).isEmpty)
+    }
+
+    func testMismatchedCompleteTransferIdKeepsInbound() throws {
+        let source = try writeSource(named: "hello.txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let mismatched = FileDropComplete(
+            transferId: LowercaseUUID(string: "22222222-2222-4222-8222-222222222202")!,
+            sha256: offer.sha256,
+            byteLength: offer.byteLength
+        )
+        XCTAssertThrowsError(try receiver.handleComplete(mismatched)) { error in
+            XCTAssertEqual(error as? FileDropError, .unknownTransfer)
+        }
+        XCTAssertEqual(receiver.inboundProgress?.bytesTransferred, offer.byteLength)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
+        XCTAssertTrue(leftovers.contains { $0.hasSuffix(".part") })
+        let saved = try receiver.handleComplete(try sender.completeMessage())
+        XCTAssertEqual(try Data(contentsOf: saved), Data("hello".utf8))
+    }
+
+    func testReconnectResumeReusesSameReceiverInstance() throws {
+        var payload = Data(count: MacroidConstants.fileDropChunkBytes + 16)
+        for index in payload.indices {
+            payload[index] = UInt8(index % 251)
+        }
+        let source = try writeSource(named: "blob.bin", contents: payload)
+        let offer = try sender.beginSend(fileURL: source)
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        let first = try XCTUnwrap(try sender.nextChunk())
+        try receiver.handleChunk(first)
+        XCTAssertEqual(receiver.inboundProgress?.bytesTransferred, first.byteLength)
+
+        receiver.pauseInboundOnDisconnect()
+        XCTAssertNil(receiver.inboundProgress)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: temp.path)
+        XCTAssertTrue(leftovers.contains { $0.hasSuffix(".part") })
+
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        let resumeAccept = try receiver.acceptPending()
+        XCTAssertEqual(resumeAccept.resumeOffset, first.byteLength)
+
+        let resumedSender = FileDropEngine(
+            storage: DirectoryFileDropStorage(downloadsDirectory: downloads, temporaryDirectory: temp)
+        )
+        _ = try resumedSender.beginSend(fileURL: source, transferId: offer.transferId)
+        try resumedSender.handleAccept(resumeAccept)
+        while let chunk = try resumedSender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let saved = try receiver.handleComplete(try resumedSender.completeMessage())
+        XCTAssertEqual(try Data(contentsOf: saved), payload)
+    }
+
+    func testQuotedFilenameRoundTripsThroughMetaJson() throws {
+        let source = try writeSource(named: "say \"hi\".txt", contents: Data("hello".utf8))
+        let offer = try sender.beginSend(fileURL: source)
+        XCTAssertEqual(offer.filename, "say \"hi\".txt")
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        try sender.handleAccept(try receiver.acceptPending())
+        let first = try XCTUnwrap(try sender.nextChunk())
+        try receiver.handleChunk(first)
+
+        receiver.pauseInboundOnDisconnect()
+        _ = try receiver.handleOffer(offer, senderName: "My Phone")
+        let resumeAccept = try receiver.acceptPending()
+        XCTAssertEqual(resumeAccept.resumeOffset, first.byteLength)
+        try sender.handleAccept(resumeAccept)
+        while let chunk = try sender.nextChunk() {
+            try receiver.handleChunk(chunk)
+        }
+        let saved = try receiver.handleComplete(try sender.completeMessage())
+        XCTAssertEqual(saved.lastPathComponent, "say \"hi\".txt")
+        XCTAssertEqual(try Data(contentsOf: saved), Data("hello".utf8))
     }
 
     func testResumeOffsetContinuesPartialFile() throws {
