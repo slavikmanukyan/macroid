@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MacroidActions
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
@@ -25,6 +26,8 @@ final class AppModel {
     var serverPort: Int
     var launchAtLogin: Bool
     var portDraft: String
+    private(set) var allowedActions: Set<String>
+    private(set) var lastQuickActionMessage: String?
 
     let deviceId: LowercaseUUID
     let deviceName: String
@@ -41,6 +44,7 @@ final class AppModel {
     private let launchAtLoginController: any LaunchAtLoginControlling
     private let pasteboardReader: any PasteboardReading
     private let hostBuilder: (any HostBuilding)?
+    private let actionExecutor: any ActionExecuting
 
     private var historyStore = ClipboardHistory()
     private var started = false
@@ -64,6 +68,7 @@ final class AppModel {
         sender: (any SessionSending)? = nil,
         hostBuilder: (any HostBuilding)? = nil,
         hostTokenStore: (any TokenStore)? = nil,
+        actionExecutor: any ActionExecuting = NativeActionExecutor(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
@@ -77,6 +82,7 @@ final class AppModel {
         self.launchAtLoginController = launchAtLogin
         self.pasteboardReader = pasteboardReader
         self.hostBuilder = hostBuilder
+        self.actionExecutor = actionExecutor
         self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
@@ -87,6 +93,7 @@ final class AppModel {
         self.serverPort = settings.serverPort
         self.launchAtLogin = settings.launchAtLogin
         self.portDraft = String(settings.serverPort)
+        self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         reloadPairedPeers()
         recomputeStatus()
     }
@@ -173,6 +180,20 @@ final class AppModel {
             clipboard?.stop()
         }
         recomputeStatus()
+    }
+
+    func isActionAllowed(_ action: QuickAction) -> Bool {
+        allowedActions.contains(action.rawValue)
+    }
+
+    func setActionAllowed(_ action: QuickAction, _ allowed: Bool) {
+        var allowlist = ActionAllowlist(granted: allowedActions)
+        allowlist.setAllowed(action, allowed)
+        allowedActions = Set(allowlist.sortedGranted)
+        persistSettings()
+        lastQuickActionMessage = allowed
+            ? "\(action.displayName) is allowed from the paired phone."
+            : "\(action.displayName) is denied until you allow it."
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -462,6 +483,64 @@ final class AppModel {
                 await self?.dispatchDevice(envelope)
             }
         )
+        await router.register(
+            NamespaceHandler(namespace: "action") { [weak self] envelope in
+                await self?.dispatchAction(envelope)
+            }
+        )
+    }
+
+    private func dispatchAction(_ envelope: AnyEnvelope) async {
+        guard envelope.type == .actionInvoke else { return }
+        let result: ActionResult
+        if let invoke = try? EnvelopePayload.decode(ActionInvoke.self, from: envelope) {
+            result = currentDispatcher().handle(invoke, messageId: envelope.id)
+        } else {
+            result = currentDispatcher().invalidPayload(messageId: envelope.id)
+        }
+        lastQuickActionMessage = Self.describe(result)
+        await sendActionResult(result, to: envelope.sourceDeviceId.description)
+    }
+
+    private func currentDispatcher() -> ActionDispatcher {
+        ActionDispatcher(
+            allowlist: ActionAllowlist(granted: allowedActions),
+            executor: actionExecutor
+        )
+    }
+
+    private func sendActionResult(_ result: ActionResult, to sourceDeviceId: String) async {
+        guard let sender else { return }
+        do {
+            let envelope = AnyEnvelope(
+                type: .actionResult,
+                sourceDeviceId: deviceId,
+                payload: try EnvelopePayload.encode(result)
+            )
+            if let peer = LowercaseUUID(string: sourceDeviceId) {
+                try await sender.send(envelope, to: peer)
+            } else {
+                try await sender.send(envelope)
+            }
+        } catch {
+            lastError = "Could not send the quick-action result to the phone."
+        }
+    }
+
+    private static func describe(_ result: ActionResult) -> String {
+        let name = QuickAction(rawValue: result.action)?.displayName ?? result.action
+        switch result.status {
+        case .ok:
+            return "\(name) succeeded."
+        case .denied:
+            return "\(name) was denied. Allow it in Settings to run remote actions."
+        case .unsupported:
+            return "\(name) is not a supported quick action."
+        case .invalidArgument:
+            return "\(name) was rejected because the request was invalid."
+        case .failed:
+            return "\(name) failed on this Mac."
+        }
     }
 
     private func dispatchClipboard(_ envelope: AnyEnvelope) async {
@@ -756,7 +835,8 @@ final class AppModel {
             AppSettings(
                 autoSync: autoSync,
                 serverPort: serverPort,
-                launchAtLogin: launchAtLogin
+                launchAtLogin: launchAtLogin,
+                allowedActions: Array(allowedActions).sorted()
             )
         )
     }

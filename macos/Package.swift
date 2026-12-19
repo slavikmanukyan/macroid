@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "MacroidClipboard", targets: ["MacroidClipboard"]),
         .library(name: "MacroidTransport", targets: ["MacroidTransport"]),
         .library(name: "MacroidDiscovery", targets: ["MacroidDiscovery"]),
+        .library(name: "MacroidActions", targets: ["MacroidActions"]),
         .executable(name: "Macroid", targets: ["MacroidApp"])
     ],
     targets: [
@@ -35,13 +36,24 @@ let package = Package(
             dependencies: ["MacroidProtocol"],
             path: "Sources/MacroidDiscovery"
         ),
+        .target(
+            name: "MacroidActions",
+            dependencies: ["MacroidProtocol"],
+            path: "Sources/MacroidActions",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("AudioToolbox")
+            ]
+        ),
         .executableTarget(
             name: "MacroidApp",
             dependencies: [
                 "MacroidProtocol",
                 "MacroidClipboard",
                 "MacroidTransport",
-                "MacroidDiscovery"
+                "MacroidDiscovery",
+                "MacroidActions"
             ],
             path: "Sources/MacroidApp"
         ),
@@ -66,13 +78,19 @@ let package = Package(
             path: "Tests/MacroidDiscoveryTests"
         ),
         .testTarget(
+            name: "MacroidActionsTests",
+            dependencies: ["MacroidActions", "MacroidProtocol"],
+            path: "Tests/MacroidActionsTests"
+        ),
+        .testTarget(
             name: "MacroidAppTests",
             dependencies: [
                 "MacroidApp",
                 "MacroidProtocol",
                 "MacroidClipboard",
                 "MacroidTransport",
-                "MacroidDiscovery"
+                "MacroidDiscovery",
+                "MacroidActions"
             ],
             path: "Tests/MacroidAppTests"
         )
