@@ -1,0 +1,65 @@
+# Roadmap
+
+v1 is **bidirectional UTF-8 clipboard sync** plus the pairing, capability, and transport foundation. Everything below is additive: new `type` values, new capability tokens, same envelope.
+
+## v1 — Clipboard text (current)
+
+- [x] Protocol envelope, schemas, golden vectors
+- [x] Pairing (6-digit code / QR → device token)
+- [x] `device.hello` capability negotiation
+- [x] `clipboard.update` / `ack` / `request`
+- [x] SHA-256 loop prevention
+- [x] `ping` / `pong`
+- [ ] macOS NSPasteboard watcher/writer (skeleton in `MacroidClipboard`)
+- [ ] macOS Tailscale-bound HTTP/WS host (skeleton in `MacroidTransport`)
+- [ ] Android ClipboardManager + foreground service (skeletons in `clipboard` / `service`)
+- [ ] Android OkHttp client (skeleton in `transport`)
+
+## v1.1 — Clipboard media
+
+- `clipboard.image` with `image/png` / `image/jpeg`, size caps, downscaling
+- HTML / RTF as optional extra MIME alongside `text/plain`
+- Progress / cancellation for large payloads
+
+Capability tokens: `clipboard.image`, `clipboard.html`.
+
+## v1.2 — File drop
+
+AirDrop-like send from Finder / Sharesheet to the paired peer:
+
+- `file.drop.offer` / `file.drop.accept` / `file.drop.chunk` / `file.drop.complete`
+- Resume, checksums, user confirmation on the receiver
+- Default save locations (Downloads on Mac, Downloads/MediaStore on Android)
+
+Stay on the existing WebSocket **or** open a second Tailscale TCP stream negotiated in-band. Do not introduce a cloud bucket.
+
+## v1.3 — Notification mirroring
+
+- `notification.post` / `notification.dismiss` / `notification.action`
+- Android `NotificationListenerService` → macOS banners
+- macOS → Android is optional and easy to get wrong (Focus modes); ship Android→Mac first
+- Redact message bodies unless the user enables “full notification text”
+
+## v1.4 — Quick actions
+
+- `action.invoke` with a small catalog: “lock Mac”, “pause media”, “open URL”, “toggle mute”
+- Android Quick Settings tile and macOS menu extras
+- Explicit user-granted action allowlist (no silent remote shell)
+
+## Later
+
+| Idea | Notes |
+| --- | --- |
+| Multi-peer | One Mac, several phones; still no mesh routing through Macroid |
+| iOS client | Out of v1 scope; protocol is platform-tagged (`android` / `macos` only today) |
+| Shared clipboard history | Local-only, opt-in, encrypted at rest |
+| Required HMAC | Flip v1 optional HMAC to mandatory without changing the envelope |
+| Tailscale LocalAPI on Android | Richer discovery than QR / manual host |
+| Files as Tailscale Funnel | **Won’t do** — Funnel would expose Macroid to the Internet |
+
+## Stability rules
+
+- Additive message types keep `version: 1`.
+- Unknown types are ignored.
+- Breaking envelope changes require `version: 2` and a new schema directory.
+- Every new type ships with JSON Schema + golden vectors in the same PR.
