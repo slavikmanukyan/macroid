@@ -47,6 +47,12 @@ final class ScreenControlTests: XCTestCase {
         let status = try lastControlStatus(sender)
         XCTAssertEqual(status.state, .permissionRequired)
         XCTAssertEqual(status.reason, "accessibility_denied")
+
+        await model.dispatchScreen(try controlEnvelope(enabled: true))
+        XCTAssertEqual(injector.requestCalls, 1)
+        let retry = try lastControlStatus(sender)
+        XCTAssertEqual(retry.state, .permissionRequired)
+        XCTAssertEqual(retry.reason, "accessibility_denied")
     }
 
     func testControlRequiresActiveScreenStream() async throws {

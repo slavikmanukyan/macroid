@@ -119,7 +119,9 @@ object MacroidRuntime : ClipboardPushTrigger {
     @Volatile
     private var latestScreenFrame: ByteArray? = null
     private var screenControlRetryJob: Job? = null
+    private var screenControlRetryAttempt = 0
     private var screenControlLocalStop = false
+    private val screenControlRetryDelaysMs = longArrayOf(2_000, 4_000, 8_000)
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
         syncSensitive = { ::clipboardEngine.isInitialized && clipboardEngine.syncSensitive },
@@ -741,6 +743,9 @@ object MacroidRuntime : ClipboardPushTrigger {
             stopScreenControlRetry()
         }
         publish()
+        if (enabled) {
+            screenControlRetryAttempt = 0
+        }
         if (stateHolder.state.value.screenStatus != ScreenStatus.STREAMING) return
         if (!peerCapabilities.contains(Capabilities.SCREEN_CONTROL)) return
         scope.launch {
@@ -772,9 +777,11 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (!state.screenViewOpen || !state.screenControlRequested || state.screenControlPaused) return
         if (state.screenStatus != ScreenStatus.STREAMING) return
         if (!peerCapabilities.contains(Capabilities.SCREEN_CONTROL)) return
+        stopScreenControlRetry()
         scope.launch {
             runCatching { screenHandler.sendControl(true) }
         }
+        startScreenControlRetry()
     }
 
     fun sendScreenPointer(
@@ -835,7 +842,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         publish()
         if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
         val edit = ScreenKeyboardDiff.diff(previous, stateHolder.state.value.screenKeyboardDraft)
-        repeat(edit.backspaces) { sendScreenKey(key = "Backspace", modifiers = modifiers.ifEmpty { null }) }
+        repeat(edit.backspaces) { sendScreenKey(key = "Backspace") }
         if (edit.inserted.isNotEmpty()) {
             if (modifiers.isEmpty()) {
                 sendScreenKey(text = edit.inserted)
@@ -1028,9 +1035,10 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     private fun startScreenControlRetry() {
         if (screenControlRetryJob?.isActive == true) return
+        if (screenControlRetryAttempt >= screenControlRetryDelaysMs.size) return
         screenControlRetryJob = scope.launch {
-            while (isActive) {
-                delay(2_000)
+            while (isActive && screenControlRetryAttempt < screenControlRetryDelaysMs.size) {
+                delay(screenControlRetryDelaysMs[screenControlRetryAttempt])
                 val state = stateHolder.state.value
                 if (!state.screenViewOpen ||
                     !state.screenControlRequested ||
@@ -1039,6 +1047,7 @@ object MacroidRuntime : ClipboardPushTrigger {
                 ) {
                     break
                 }
+                screenControlRetryAttempt += 1
                 runCatching { screenHandler.sendControl(true) }
             }
         }
@@ -1047,6 +1056,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     private fun stopScreenControlRetry() {
         screenControlRetryJob?.cancel()
         screenControlRetryJob = null
+        screenControlRetryAttempt = 0
     }
 
     suspend fun unpair() {

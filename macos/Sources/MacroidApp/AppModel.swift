@@ -113,6 +113,7 @@ final class AppModel {
     private var terminalStopNotifyPeer = false
     private var terminalWorkingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     private var screenControlPeerId: LowercaseUUID?
+    private var accessibilityControlPrompted = false
     private var lastPointerMoveAt: Date?
     private let pointerMoveMinInterval: TimeInterval = 0.030
 
@@ -359,6 +360,7 @@ final class AppModel {
         persistSettings()
         refreshAccessibilityPermission()
         if !enabled {
+            accessibilityControlPrompted = false
             Task { await stopScreenControl(notifyPeer: true) }
         }
     }
@@ -1950,7 +1952,10 @@ final class AppModel {
             return
         }
         if !inputInjector.hasPermission() {
-            _ = inputInjector.requestPermission()
+            if !accessibilityControlPrompted {
+                accessibilityControlPrompted = true
+                _ = inputInjector.requestPermission()
+            }
         }
         refreshAccessibilityPermission()
         guard inputInjector.hasPermission() else {
@@ -2033,6 +2038,7 @@ final class AppModel {
         lastPointerMoveAt = nil
         screenControlPeerId = nil
         screenControlActive = false
+        accessibilityControlPrompted = false
         refreshAccessibilityPermission()
         if notifyPeer, wasActive, let peerId {
             await sendScreenControlStatus(ScreenControlStatus(state: .stopped), to: peerId)

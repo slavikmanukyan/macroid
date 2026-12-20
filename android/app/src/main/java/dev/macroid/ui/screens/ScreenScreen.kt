@@ -8,7 +8,8 @@ import android.graphics.BitmapFactory
 import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +55,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
@@ -146,6 +151,12 @@ fun ScreenScreen(
         if (optionOn) add(ScreenKey.OPTION)
         if (commandOn) add(ScreenKey.COMMAND)
     }
+    val currentControlReady by rememberUpdatedState(controlReady)
+    val currentScale by rememberUpdatedState(scale)
+    val currentOffsetX by rememberUpdatedState(offsetX)
+    val currentOffsetY by rememberUpdatedState(offsetY)
+    val currentViewSize by rememberUpdatedState(viewSize)
+    val currentState by rememberUpdatedState(state)
 
     LaunchedEffect(framesLive) {
         if (framesLive) {
@@ -182,40 +193,54 @@ fun ScreenScreen(
                         translationX = offsetX
                         translationY = offsetY
                     }
-                    .pointerInput(controlReady, state.screenFrameWidth, state.screenFrameHeight, viewSize, scale, offsetX, offsetY) {
+                    .pointerInput(Unit) {
                         detectTransformGestures { centroid, pan, zoom, _ ->
                             val pinching = ScreenScrollMapper.isPinch(zoom)
-                            val zoomed = scale > ScreenViewTransform.MIN_SCALE + 0.01f
-                            if (controlReady && !pinching && !zoomed) {
-                                mapTouch(centroid, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                            val zoomed = currentScale > ScreenViewTransform.MIN_SCALE + 0.01f
+                            if (currentControlReady && !pinching && !zoomed) {
+                                mapTouch(
+                                    centroid,
+                                    currentViewSize,
+                                    currentState,
+                                    currentScale,
+                                    currentOffsetX,
+                                    currentOffsetY
+                                )?.let { (x, y) ->
                                     lastPoint = x to y
                                     ScreenScrollMapper.deltas(pan.x, pan.y)?.let { (dx, dy) ->
                                         onPointer(ScreenPointer.SCROLL, x, y, ScreenPointer.LEFT, 1, dx, dy)
                                     }
                                 }
                             } else {
-                                val nextScale = ScreenViewTransform.nextScale(scale, zoom)
+                                val nextScale = ScreenViewTransform.nextScale(currentScale, zoom)
                                 scale = nextScale
                                 offsetX = ScreenViewTransform.nextOffset(
                                     nextScale,
-                                    offsetX,
+                                    currentOffsetX,
                                     pan.x,
-                                    viewSize.width.toFloat(),
+                                    currentViewSize.width.toFloat(),
                                 )
                                 offsetY = ScreenViewTransform.nextOffset(
                                     nextScale,
-                                    offsetY,
+                                    currentOffsetY,
                                     pan.y,
-                                    viewSize.height.toFloat(),
+                                    currentViewSize.height.toFloat(),
                                 )
                             }
                         }
                     }
-                    .pointerInput(controlReady, state.screenFrameWidth, state.screenFrameHeight, viewSize, scale, offsetX, offsetY) {
+                    .pointerInput(Unit) {
                         detectTapGestures(
                             onTap = { offset ->
-                                if (controlReady) {
-                                    mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                                if (currentControlReady) {
+                                    mapTouch(
+                                        offset,
+                                        currentViewSize,
+                                        currentState,
+                                        currentScale,
+                                        currentOffsetX,
+                                        currentOffsetY
+                                    )?.let { (x, y) ->
                                         lastPoint = x to y
                                         onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.LEFT, 1, null, null)
                                     }
@@ -224,33 +249,62 @@ fun ScreenScreen(
                                 }
                             },
                             onDoubleTap = { offset ->
-                                if (!controlReady) return@detectTapGestures
-                                mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                                if (!currentControlReady) return@detectTapGestures
+                                mapTouch(
+                                    offset,
+                                    currentViewSize,
+                                    currentState,
+                                    currentScale,
+                                    currentOffsetX,
+                                    currentOffsetY
+                                )?.let { (x, y) ->
                                     lastPoint = x to y
                                     onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.LEFT, 2, null, null)
                                 }
                             },
                             onLongPress = { offset ->
-                                if (!controlReady) return@detectTapGestures
-                                mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                                if (!currentControlReady) return@detectTapGestures
+                                mapTouch(
+                                    offset,
+                                    currentViewSize,
+                                    currentState,
+                                    currentScale,
+                                    currentOffsetX,
+                                    currentOffsetY
+                                )?.let { (x, y) ->
                                     lastPoint = x to y
                                     onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.RIGHT, 1, null, null)
                                 }
                             }
                         )
                     }
-                    .pointerInput(controlReady, state.screenFrameWidth, state.screenFrameHeight, viewSize, scale, offsetX, offsetY) {
-                        if (!controlReady) return@pointerInput
-                        detectDragGestures(
+                    .pointerInput(Unit) {
+                        detectSingleFingerDragGestures(
                             onDragStart = { offset ->
+                                if (!currentControlReady) return@detectSingleFingerDragGestures
                                 moveThrottle.reset()
-                                mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                                mapTouch(
+                                    offset,
+                                    currentViewSize,
+                                    currentState,
+                                    currentScale,
+                                    currentOffsetX,
+                                    currentOffsetY
+                                )?.let { (x, y) ->
                                     lastPoint = x to y
                                     onPointer(ScreenPointer.DOWN, x, y, ScreenPointer.LEFT, 1, null, null)
                                 }
                             },
-                            onDrag = { change, _ ->
-                                mapTouch(change.position, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                            onDrag = { change ->
+                                if (!currentControlReady) return@detectSingleFingerDragGestures
+                                mapTouch(
+                                    change.position,
+                                    currentViewSize,
+                                    currentState,
+                                    currentScale,
+                                    currentOffsetX,
+                                    currentOffsetY
+                                )?.let { (x, y) ->
                                     lastPoint = x to y
                                     moveThrottle.offer(x, y)?.let { (mx, my) ->
                                         onPointer(ScreenPointer.MOVE, mx, my, ScreenPointer.LEFT, 1, null, null)
@@ -258,6 +312,7 @@ fun ScreenScreen(
                                 }
                             },
                             onDragEnd = {
+                                if (!currentControlReady) return@detectSingleFingerDragGestures
                                 moveThrottle.flush()?.let { (x, y) ->
                                     lastPoint = x to y
                                     onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT, 1, null, null)
@@ -268,6 +323,7 @@ fun ScreenScreen(
                                 moveThrottle.reset()
                             },
                             onDragCancel = {
+                                if (!currentControlReady) return@detectSingleFingerDragGestures
                                 moveThrottle.flush()?.let { (x, y) ->
                                     lastPoint = x to y
                                     onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT, 1, null, null)
@@ -434,6 +490,52 @@ private fun LiveChromeBar(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(start = MacroidSpacing.grid)
         )
+    }
+}
+
+private suspend fun PointerInputScope.detectSingleFingerDragGestures(
+    onDragStart: (Offset) -> Unit,
+    onDrag: (PointerInputChange) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit
+) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var dragging = false
+        var cancelled = false
+        var accumulated = Offset.Zero
+        val touchSlop = viewConfiguration.touchSlop
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.changes.count { it.pressed } > 1) {
+                cancelled = true
+                break
+            }
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null) {
+                cancelled = true
+                break
+            }
+            if (!change.pressed) {
+                break
+            }
+            val delta = change.position - change.previousPosition
+            if (!dragging) {
+                accumulated += delta
+                if (accumulated.getDistance() > touchSlop) {
+                    dragging = true
+                    onDragStart(down.position)
+                    onDrag(change)
+                    change.consume()
+                }
+            } else if (change.positionChanged()) {
+                onDrag(change)
+                change.consume()
+            }
+        }
+        if (dragging) {
+            if (cancelled) onDragCancel() else onDragEnd()
+        }
     }
 }
 
