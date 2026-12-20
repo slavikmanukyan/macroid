@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
 import dev.macroid.service.ConnectionStatus
@@ -90,6 +91,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = MacroidSpacing.screen)
+                .padding(top = MacroidSpacing.grid, bottom = MacroidSpacing.hero)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(MacroidSpacing.hero)
         ) {
@@ -279,7 +281,6 @@ fun SettingsScreen(
                     value = state.protocolVersion.toString()
                 )
             }
-            Box(Modifier.padding(bottom = MacroidSpacing.section))
         }
     }
 
@@ -420,13 +421,14 @@ private fun SetupChecklist(
                 ChecklistMark.PENDING -> stringResource(R.string.checklist_step_pending)
             }
             Row(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
             ) {
                 if (step.mark == ChecklistMark.COMPLETE) {
                     Icon(
                         imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = stateLabel,
+                        contentDescription = null,
                         tint = color,
                         modifier = Modifier.size(20.dp)
                     )
@@ -444,7 +446,7 @@ private fun SetupChecklist(
                             if (step.mark == ChecklistMark.PENDING) {
                                 Icon(
                                     imageVector = Icons.Outlined.RadioButtonUnchecked,
-                                    contentDescription = stateLabel,
+                                    contentDescription = null,
                                     tint = color,
                                     modifier = Modifier.size(16.dp)
                                 )

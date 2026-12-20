@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
@@ -64,17 +66,40 @@ fun MacroidTopBar(
 fun MacroidCard(
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
+    val colors = CardDefaults.cardColors(containerColor = containerColor)
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val cardModifier = modifier.fillMaxWidth()
+    val body: @Composable ColumnScope.() -> Unit = {
         Column(
             modifier = Modifier.padding(MacroidSpacing.card),
             verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section),
             content = content
+        )
+    }
+    if (onClick != null) {
+        Card(
+            onClick = onClick,
+            modifier = if (onClickLabel != null) {
+                cardModifier.semantics {
+                    onClick(label = onClickLabel, action = null)
+                }
+            } else {
+                cardModifier
+            },
+            colors = colors,
+            elevation = elevation,
+            content = body
+        )
+    } else {
+        Card(
+            modifier = cardModifier,
+            colors = colors,
+            elevation = elevation,
+            content = body
         )
     }
 }

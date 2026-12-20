@@ -126,16 +126,18 @@ fun PairingQrScanner(
             factory = { previewView }
         )
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(240.dp)
-                .border(
-                    width = 2.dp,
-                    color = Color.White.copy(alpha = 0.92f),
-                    shape = RoundedCornerShape(24.dp)
-                )
-        )
+        if (!cameraError) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(240.dp)
+                    .border(
+                        width = 2.dp,
+                        color = Color.White.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+            )
+        }
 
         Column(
             modifier = Modifier

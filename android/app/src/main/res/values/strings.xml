@@ -140,8 +140,9 @@
     <string name="about">About</string>
     <string name="about_app_version">App version</string>
     <string name="about_protocol_version">Protocol version</string>
-    <string name="app_version_label">App version %1$s</string>
-    <string name="protocol_version_label">Protocol version %1$d</string>
+    <string name="copy_recent_item">Copy</string>
+    <string name="section_expanded">Expanded</string>
+    <string name="section_collapsed">Collapsed</string>
     <string name="push_clipboard_sent">Clipboard pushed to Mac</string>
     <string name="push_clipboard_empty">Clipboard is empty</string>
     <string name="share_sent">Sending to Macroid…</string>

@@ -1,6 +1,5 @@
 package dev.macroid.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,6 +130,7 @@ fun StatusScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = MacroidSpacing.screen)
+                .padding(top = MacroidSpacing.grid, bottom = MacroidSpacing.hero)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
@@ -186,7 +186,6 @@ fun StatusScreen(
                 onCopy = onCopyRecent,
                 onClear = onClearRecent
             )
-            Box(Modifier.padding(bottom = MacroidSpacing.hero))
         }
     }
 }
@@ -565,7 +564,8 @@ private fun RecentList(
     } else {
         items.forEach { item ->
             MacroidCard(
-                modifier = Modifier.clickable { onCopy(item) }
+                onClick = { onCopy(item) },
+                onClickLabel = stringResource(R.string.copy_recent_item)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.section),

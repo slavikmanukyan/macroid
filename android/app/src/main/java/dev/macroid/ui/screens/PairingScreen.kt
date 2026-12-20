@@ -42,6 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -122,6 +125,7 @@ fun PairingScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = MacroidSpacing.screen)
+                .padding(top = MacroidSpacing.grid, bottom = MacroidSpacing.hero)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
@@ -292,9 +296,7 @@ fun PairingScreen(
             Button(
                 onClick = onSubmit,
                 enabled = !state.pairingInProgress,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = MacroidSpacing.hero)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     if (state.pairingInProgress) {
@@ -323,10 +325,14 @@ private fun ExpanderHeader(
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
+    val expandedState = stringResource(
+        if (expanded) R.string.section_expanded else R.string.section_collapsed
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle)
+            .semantics { stateDescription = expandedState }
+            .clickable(role = Role.Button, onClick = onToggle)
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
