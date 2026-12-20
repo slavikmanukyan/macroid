@@ -1,5 +1,6 @@
 package dev.macroid.ui
 
+import dev.macroid.protocol.ScreenStatus
 import dev.macroid.transport.SocketSessionState
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,6 +16,8 @@ class ScreenViewPolicyTest {
                 syncEnabled = true,
                 paused = false,
                 peerSupportsScreenView = true,
+                screenStatus = ScreenStatus.STREAMING,
+                screenReconnecting = false,
             )
         )
         assertFalse(
@@ -24,6 +27,8 @@ class ScreenViewPolicyTest {
                 syncEnabled = true,
                 paused = false,
                 peerSupportsScreenView = true,
+                screenStatus = ScreenStatus.STREAMING,
+                screenReconnecting = false,
             )
         )
         assertFalse(
@@ -33,6 +38,8 @@ class ScreenViewPolicyTest {
                 syncEnabled = true,
                 paused = false,
                 peerSupportsScreenView = true,
+                screenStatus = ScreenStatus.STREAMING,
+                screenReconnecting = false,
             )
         )
         assertFalse(
@@ -42,6 +49,8 @@ class ScreenViewPolicyTest {
                 syncEnabled = false,
                 paused = false,
                 peerSupportsScreenView = true,
+                screenStatus = ScreenStatus.STREAMING,
+                screenReconnecting = false,
             )
         )
         assertFalse(
@@ -51,6 +60,8 @@ class ScreenViewPolicyTest {
                 syncEnabled = true,
                 paused = true,
                 peerSupportsScreenView = true,
+                screenStatus = ScreenStatus.STREAMING,
+                screenReconnecting = false,
             )
         )
         assertFalse(
@@ -60,26 +71,117 @@ class ScreenViewPolicyTest {
                 syncEnabled = true,
                 paused = false,
                 peerSupportsScreenView = false,
+                screenStatus = ScreenStatus.STREAMING,
+                screenReconnecting = false,
             )
         )
     }
 
     @Test
-    fun reconnectingStateOnlyWhileViewerIsOpen() {
-        assertTrue(
-            ScreenViewPolicy.shouldMarkReconnecting(true, SocketSessionState.RECONNECTING)
-        )
-        assertTrue(
-            ScreenViewPolicy.shouldMarkReconnecting(true, SocketSessionState.CONNECTING)
-        )
-        assertTrue(
-            ScreenViewPolicy.shouldMarkReconnecting(true, SocketSessionState.DISCONNECTED)
+    fun hostStopStaysFinalUntilTheViewerIsReopened() {
+        assertFalse(
+            ScreenViewPolicy.shouldResumeAfterReconnect(
+                screenViewOpen = true,
+                socketConnected = true,
+                syncEnabled = true,
+                paused = false,
+                peerSupportsScreenView = true,
+                screenStatus = ScreenStatus.STOPPED,
+                screenReconnecting = false,
+            )
         )
         assertFalse(
-            ScreenViewPolicy.shouldMarkReconnecting(true, SocketSessionState.CONNECTED)
+            ScreenViewPolicy.shouldResumeAfterReconnect(
+                screenViewOpen = true,
+                socketConnected = true,
+                syncEnabled = true,
+                paused = false,
+                peerSupportsScreenView = true,
+                screenStatus = ScreenStatus.UNAVAILABLE,
+                screenReconnecting = false,
+            )
+        )
+        assertTrue(
+            ScreenViewPolicy.shouldResumeAfterReconnect(
+                screenViewOpen = true,
+                socketConnected = true,
+                syncEnabled = true,
+                paused = false,
+                peerSupportsScreenView = true,
+                screenStatus = "connecting",
+                screenReconnecting = false,
+            )
+        )
+        assertTrue(
+            ScreenViewPolicy.shouldResumeAfterReconnect(
+                screenViewOpen = true,
+                socketConnected = true,
+                syncEnabled = true,
+                paused = false,
+                peerSupportsScreenView = true,
+                screenStatus = "connecting",
+                screenReconnecting = true,
+            )
+        )
+    }
+
+    @Test
+    fun reconnectingStateOnlyWhileViewerIsOpenAndStreamWasLive() {
+        assertTrue(
+            ScreenViewPolicy.shouldMarkReconnecting(
+                true,
+                SocketSessionState.RECONNECTING,
+                ScreenStatus.STREAMING,
+                screenReconnecting = false,
+            )
+        )
+        assertTrue(
+            ScreenViewPolicy.shouldMarkReconnecting(
+                true,
+                SocketSessionState.CONNECTING,
+                "connecting",
+                screenReconnecting = false,
+            )
+        )
+        assertTrue(
+            ScreenViewPolicy.shouldMarkReconnecting(
+                true,
+                SocketSessionState.DISCONNECTED,
+                ScreenStatus.STREAMING,
+                screenReconnecting = false,
+            )
         )
         assertFalse(
-            ScreenViewPolicy.shouldMarkReconnecting(false, SocketSessionState.RECONNECTING)
+            ScreenViewPolicy.shouldMarkReconnecting(
+                true,
+                SocketSessionState.CONNECTED,
+                ScreenStatus.STREAMING,
+                screenReconnecting = false,
+            )
+        )
+        assertFalse(
+            ScreenViewPolicy.shouldMarkReconnecting(
+                false,
+                SocketSessionState.RECONNECTING,
+                ScreenStatus.STREAMING,
+                screenReconnecting = false,
+            )
+        )
+        assertFalse(
+            ScreenViewPolicy.shouldMarkReconnecting(
+                true,
+                SocketSessionState.RECONNECTING,
+                ScreenStatus.STOPPED,
+                screenReconnecting = false,
+            )
+        )
+        assertFalse(
+            ScreenViewPolicy.shouldMarkReconnecting(
+                true,
+                SocketSessionState.RECONNECTING,
+                ScreenStatus.UNAVAILABLE,
+                screenReconnecting = false,
+            )
         )
     }
 

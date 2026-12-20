@@ -199,7 +199,7 @@ First WebSocket message from each side is `device.hello`. A feature is enabled o
 
 ## Screen view
 
-The paired phone can open a view-only Mac screen stream from the connected home screen. Screen view is off on the Mac until the user turns on **Allow screen view**. After that opt-in, the Mac captures the main display only after `screen.start`, JPEG-encodes downscaled frames, and sends `screen.frame` on the existing Bearer-authenticated WebSocket. Capture requires macOS Screen Recording permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state. The Mac menu bar shows an eye indicator and a **Stop viewing** button while a phone is watching. The phone viewer supports pinch-zoom, pan, and landscape, and hides the status card while frames are live. If the Tailscale socket reconnects while that screen route is still open, the phone shows a short reconnecting state and sends `screen.start` again. Backgrounding or leaving the route still sends `screen.stop` and does not resume capture. Remote click, keyboard, and a terminal tab are out of scope for this step.
+The paired phone can open a view-only Mac screen stream from the connected home screen. Screen view is off on the Mac until the user turns on **Allow screen view**. After that opt-in, the Mac captures the main display only after `screen.start`, JPEG-encodes downscaled frames, and sends `screen.frame` on the existing Bearer-authenticated WebSocket. Capture requires macOS Screen Recording permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state. The Mac menu bar shows an eye indicator and a **Stop viewing** button while a phone is watching. The phone viewer supports pinch-zoom, pan, and landscape, and hides the status card while frames are live. If the Tailscale socket reconnects while that screen route is still open and the stream was live or still starting, the phone shows a short reconnecting state and sends `screen.start` again. A Mac **Stop viewing** or opt-out stays in effect until the phone reopens the view. Backgrounding or leaving the route still sends `screen.stop` and does not resume capture. Remote click, keyboard, and a terminal tab are out of scope for this step.
 
 ## Notification mirroring (Android → Mac)
 
@@ -209,7 +209,7 @@ The Mac shows inbound posts as `UNUserNotificationCenter` banners behind `Mirror
 
 ## Heartbeats and reconnect
 
-Either side may `ping` with a UUID `nonce`. The other must `pong` the same nonce. Recommended interval 15s; 45s of silence closes the socket (`4408`) and the Android client reconnects with exponential backoff (cap 30s). After reconnect, the client SHOULD send `clipboard.request` so it catches up without waiting for the next copy. If the phone screen viewer is still open, the client SHOULD also send `screen.start` again.
+Either side may `ping` with a UUID `nonce`. The other must `pong` the same nonce. Recommended interval 15s; 45s of silence closes the socket (`4408`) and the Android client reconnects with exponential backoff (cap 30s). After reconnect, the client SHOULD send `clipboard.request` so it catches up without waiting for the next copy. If the phone screen viewer is still open and the host had not already stopped the stream, the client SHOULD also send `screen.start` again.
 
 ## Failure domains
 

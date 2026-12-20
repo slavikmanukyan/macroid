@@ -676,7 +676,14 @@ object MacroidRuntime : ClipboardPushTrigger {
             stopScreenView(sendStop = false)
             return
         }
-        if (ScreenViewPolicy.shouldMarkReconnecting(stateHolder.state.value.screenViewOpen, socketState)) {
+        val state = stateHolder.state.value
+        if (ScreenViewPolicy.shouldMarkReconnecting(
+                screenViewOpen = state.screenViewOpen,
+                socketState = socketState,
+                screenStatus = state.screenStatus,
+                screenReconnecting = state.screenReconnecting,
+            )
+        ) {
             latestScreenFrame = null
             stateHolder.setScreenReconnecting(true)
             stateHolder.setScreenStatus("connecting", null)
@@ -693,6 +700,8 @@ object MacroidRuntime : ClipboardPushTrigger {
                 syncEnabled = state.syncEnabled,
                 paused = state.paused,
                 peerSupportsScreenView = peerCapabilities.contains(Capabilities.SCREEN_VIEW),
+                screenStatus = state.screenStatus,
+                screenReconnecting = state.screenReconnecting,
             )
         ) {
             return

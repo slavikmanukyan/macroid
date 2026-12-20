@@ -45,8 +45,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import dev.macroid.R
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.service.ConnectionStatus
@@ -95,6 +97,7 @@ fun ScreenScreen(
     var scale by remember { mutableFloatStateOf(ScreenViewTransform.MIN_SCALE) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var chromeVisible by remember { mutableStateOf(true) }
 
     LaunchedEffect(framesLive) {
@@ -108,10 +111,16 @@ fun ScreenScreen(
         }
     }
 
+    LaunchedEffect(viewSize, scale) {
+        offsetX = ScreenViewTransform.clampOffset(scale, offsetX, viewSize.width.toFloat())
+        offsetY = ScreenViewTransform.clampOffset(scale, offsetY, viewSize.height.toFloat())
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onSizeChanged { viewSize = it }
     ) {
         if (framesLive && image != null) {
             Image(
@@ -125,12 +134,22 @@ fun ScreenScreen(
                         translationX = offsetX
                         translationY = offsetY
                     }
-                    .pointerInput(Unit) {
+                    .pointerInput(viewSize) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             val nextScale = ScreenViewTransform.nextScale(scale, zoom)
                             scale = nextScale
-                            offsetX = ScreenViewTransform.nextOffset(nextScale, offsetX, pan.x)
-                            offsetY = ScreenViewTransform.nextOffset(nextScale, offsetY, pan.y)
+                            offsetX = ScreenViewTransform.nextOffset(
+                                nextScale,
+                                offsetX,
+                                pan.x,
+                                viewSize.width.toFloat(),
+                            )
+                            offsetY = ScreenViewTransform.nextOffset(
+                                nextScale,
+                                offsetY,
+                                pan.y,
+                                viewSize.height.toFloat(),
+                            )
                         }
                     }
                     .pointerInput(Unit) {

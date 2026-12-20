@@ -1,10 +1,12 @@
 package dev.macroid.ui
 
+import dev.macroid.protocol.ScreenStatus
 import dev.macroid.transport.SocketSessionState
 
 /**
  * Phone-side rules for the Mac screen viewer. Zoom stays local. Capture
- * resumes after a Tailscale reconnect only while the screen route is open.
+ * resumes after a Tailscale reconnect only while the screen route is open
+ * and the host has not already ended the stream.
  */
 object ScreenViewPolicy {
     fun shouldResumeAfterReconnect(
@@ -13,21 +15,37 @@ object ScreenViewPolicy {
         syncEnabled: Boolean,
         paused: Boolean,
         peerSupportsScreenView: Boolean,
+        screenStatus: String?,
+        screenReconnecting: Boolean,
     ): Boolean =
         screenViewOpen &&
             socketConnected &&
             syncEnabled &&
             !paused &&
-            peerSupportsScreenView
+            peerSupportsScreenView &&
+            shouldResumeHostStream(screenStatus, screenReconnecting)
 
     fun shouldMarkReconnecting(
         screenViewOpen: Boolean,
         socketState: SocketSessionState,
+        screenStatus: String?,
+        screenReconnecting: Boolean,
     ): Boolean {
         if (!screenViewOpen) return false
-        return socketState == SocketSessionState.RECONNECTING ||
+        val socketDropped = socketState == SocketSessionState.RECONNECTING ||
             socketState == SocketSessionState.CONNECTING ||
             socketState == SocketSessionState.DISCONNECTED
+        return socketDropped && shouldResumeHostStream(screenStatus, screenReconnecting)
+    }
+
+    fun shouldResumeHostStream(
+        screenStatus: String?,
+        screenReconnecting: Boolean,
+    ): Boolean {
+        if (screenReconnecting) return true
+        return screenStatus == null ||
+            screenStatus == "connecting" ||
+            screenStatus == ScreenStatus.STREAMING
     }
 
     fun framesLive(
