@@ -59,6 +59,7 @@ Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Fun
 - [x] macOS Screen Recording permission request and missing-permission state
 - [x] Mac **Allow screen view** opt-in, off by default, with a Stop viewing control
 - [x] Android screen view opened from the connected home screen
+- [x] Pinch-zoom, pan, landscape, and a reconnect resume while the viewer stays open
 - [ ] Remote click / keyboard control
 - [ ] Terminal tab
 

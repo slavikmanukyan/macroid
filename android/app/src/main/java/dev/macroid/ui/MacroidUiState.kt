@@ -82,7 +82,8 @@ data class MacroidUiState(
     val screenReason: String? = null,
     val screenFrameWidth: Int? = null,
     val screenFrameHeight: Int? = null,
-    val screenFrameNonce: Long = 0
+    val screenFrameNonce: Long = 0,
+    val screenReconnecting: Boolean = false
 ) {
     val isPaired: Boolean get() = !pairedHost.isNullOrBlank()
 }

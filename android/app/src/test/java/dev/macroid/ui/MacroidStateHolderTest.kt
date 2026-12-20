@@ -122,6 +122,22 @@ class MacroidStateHolderTest {
     }
 
     @Test
+    fun screenReconnectKeepsViewerOpenUntilClose() {
+        val holder = MacroidStateHolder()
+        holder.setScreenView(open = true, status = "streaming")
+        holder.noteScreenFrame(1280, 800)
+        holder.setScreenReconnecting(true)
+        holder.setScreenStatus("connecting", null)
+        assertTrue(holder.state.value.screenViewOpen)
+        assertTrue(holder.state.value.screenReconnecting)
+        holder.noteScreenFrame(1280, 800)
+        assertFalse(holder.state.value.screenReconnecting)
+        holder.clearScreenView()
+        assertFalse(holder.state.value.screenViewOpen)
+        assertFalse(holder.state.value.screenReconnecting)
+    }
+
+    @Test
     fun pairingFailureStatesAreDistinct() {
         val holder = MacroidStateHolder()
         holder.setPairingError(PairingError.EXPIRED_CODE)

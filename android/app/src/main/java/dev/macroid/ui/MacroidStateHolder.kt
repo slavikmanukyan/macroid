@@ -193,7 +193,8 @@ class MacroidStateHolder(
             _state.value.copy(
                 screenViewOpen = open,
                 screenStatus = status,
-                screenReason = reason
+                screenReason = reason,
+                screenReconnecting = false
             )
         )
     }
@@ -216,9 +217,14 @@ class MacroidStateHolder(
                 screenReason = null,
                 screenFrameWidth = width,
                 screenFrameHeight = height,
-                screenFrameNonce = _state.value.screenFrameNonce + 1
+                screenFrameNonce = _state.value.screenFrameNonce + 1,
+                screenReconnecting = false
             )
         )
+    }
+
+    fun setScreenReconnecting(reconnecting: Boolean) {
+        replace(_state.value.copy(screenReconnecting = reconnecting))
     }
 
     fun clearScreenView() {
@@ -229,7 +235,8 @@ class MacroidStateHolder(
                 screenReason = null,
                 screenFrameWidth = null,
                 screenFrameHeight = null,
-                screenFrameNonce = 0
+                screenFrameNonce = 0,
+                screenReconnecting = false
             )
         )
     }

@@ -47,7 +47,9 @@ import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.EncryptedTokenStore
 import dev.macroid.transport.MacroidTransport
 import dev.macroid.transport.PeerEndpoint
+import dev.macroid.transport.SocketSessionState
 import dev.macroid.transport.TokenStore
+import dev.macroid.ui.ScreenViewPolicy
 import dev.macroid.ui.MacroidStateHolder
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
@@ -146,7 +148,10 @@ object MacroidRuntime : ClipboardPushTrigger {
         transport = MacroidTransport.create(
             tokenStore = tokenStore,
             localDeviceId = deviceId,
-            helloFactory = { localHello() }
+            helloFactory = { localHello() },
+            socketStateListener = { socketState, _ ->
+                scope.launch { onSocketSessionState(socketState) }
+            }
         )
         clipboardAccess = AndroidClipboardAccess(appContext)
         clipboardEngine = ClipboardEngine(
@@ -221,6 +226,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         transport.session.register(
             DeviceHelloHandler { hello ->
                 peerCapabilities = hello.capabilities.toSet()
+                scope.launch { resumeScreenViewIfOpen() }
             }
         )
         val downloads = File(appContext.cacheDir, "filedrop-verified").also { it.mkdirs() }
@@ -314,7 +320,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         screenHandler = ScreenMessageHandler(
             localDeviceId = deviceId,
             send = { envelope ->
-                if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
+                if (transport.socket.sessionState == SocketSessionState.CONNECTED) {
                     transport.socket.send(envelope)
                 }
             },
@@ -322,7 +328,9 @@ object MacroidRuntime : ClipboardPushTrigger {
                 scope.launch {
                     if (!stateHolder.state.value.screenViewOpen) return@launch
                     stateHolder.setScreenStatus(status.state, status.reason, status.width, status.height)
-                    if (status.state != ScreenStatus.STREAMING) {
+                    if (status.state == ScreenStatus.STREAMING) {
+                        stateHolder.setScreenReconnecting(false)
+                    } else {
                         latestScreenFrame = null
                     }
                     publish()
@@ -330,7 +338,7 @@ object MacroidRuntime : ClipboardPushTrigger {
             },
             onFrame = onFrame@{ frame, bytes ->
                 if (!stateHolder.state.value.screenViewOpen) {
-                    if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
+                    if (transport.socket.sessionState == SocketSessionState.CONNECTED) {
                         scope.launch { runCatching { screenHandler.sendStop() } }
                     }
                     return@onFrame
@@ -657,8 +665,44 @@ object MacroidRuntime : ClipboardPushTrigger {
         latestScreenFrame = null
         stateHolder.clearScreenView()
         publish()
-        if (sendStop && orchestrator.status.value == ConnectionStatus.CONNECTED) {
+        if (sendStop && transport.socket.sessionState == SocketSessionState.CONNECTED) {
             scope.launch { runCatching { screenHandler.sendStop() } }
+        }
+    }
+
+    private fun onSocketSessionState(socketState: SocketSessionState) {
+        if (!initialized) return
+        if (socketState == SocketSessionState.AUTH_REVOKED) {
+            stopScreenView(sendStop = false)
+            return
+        }
+        if (ScreenViewPolicy.shouldMarkReconnecting(stateHolder.state.value.screenViewOpen, socketState)) {
+            latestScreenFrame = null
+            stateHolder.setScreenReconnecting(true)
+            stateHolder.setScreenStatus("connecting", null)
+            publish()
+        }
+    }
+
+    private fun resumeScreenViewIfOpen() {
+        val state = stateHolder.state.value
+        if (!state.screenReconnecting) return
+        if (!ScreenViewPolicy.shouldResumeAfterReconnect(
+                screenViewOpen = state.screenViewOpen,
+                socketConnected = transport.socket.sessionState == SocketSessionState.CONNECTED,
+                syncEnabled = state.syncEnabled,
+                paused = state.paused,
+                peerSupportsScreenView = peerCapabilities.contains(Capabilities.SCREEN_VIEW),
+            )
+        ) {
+            return
+        }
+        latestScreenFrame = null
+        stateHolder.setScreenReconnecting(true)
+        stateHolder.setScreenStatus("connecting", null)
+        publish()
+        scope.launch {
+            runCatching { screenHandler.sendStart(ScreenStart()) }
         }
     }
 
