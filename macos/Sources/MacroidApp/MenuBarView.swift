@@ -8,7 +8,7 @@ struct MenuBarView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: MacroidTheme.stack) {
                 headerBar
                 statusHeaderCard
                 if model.pairedPeers.isEmpty {
@@ -21,22 +21,38 @@ struct MenuBarView: View {
                 historySection
                 footer
             }
-            .padding(12)
+            .padding(MacroidTheme.inset)
         }
-        .frame(width: 340)
-        .frame(maxHeight: 520)
+        .frame(width: MacroidTheme.popoverWidth)
+        .frame(maxHeight: MacroidTheme.popoverMaxHeight)
         .task {
             await model.start()
         }
     }
 
     private var headerBar: some View {
-        HStack(alignment: .center) {
-            Text("Macroid")
-                .font(.headline)
-            Spacer()
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: model.menuBarSymbol)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .symbolRenderingMode(.hierarchical)
+                .frame(width: 28, height: 28)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Macroid")
+                    .font(.headline)
+                Text(headerSubtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
             SettingsLink {
                 Image(systemName: "gearshape")
+                    .font(.body.weight(.medium))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .help("Settings")
@@ -45,36 +61,44 @@ struct MenuBarView: View {
         }
     }
 
-    private var onboardingCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Connect your Android phone")
-                .font(.subheadline.weight(.semibold))
-            VStack(alignment: .leading, spacing: 6) {
-                onboardingStep(1, "Install Tailscale on this Mac and your phone.")
-                onboardingStep(2, "Open Macroid on your phone.")
-                onboardingStep(3, "Scan the QR code or paste the pairing link.")
-            }
-            Button {
-                beginPairing()
-            } label: {
-                Label("Pair a Phone…", systemImage: "qrcode")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityHint("Opens the pairing window with a QR code")
+    private var headerSubtitle: String {
+        if let peer = model.activePeer {
+            return peer.deviceName
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        return "Android companion"
+    }
+
+    private var onboardingCard: some View {
+        MacroidCard(emphasis: .accent) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Connect your Android phone")
+                    .font(.subheadline.weight(.semibold))
+                VStack(alignment: .leading, spacing: 8) {
+                    onboardingStep(1, "Install Tailscale on this Mac and your phone.")
+                    onboardingStep(2, "Open Macroid on your phone.")
+                    onboardingStep(3, "Scan the QR code or paste the pairing link.")
+                }
+                Button {
+                    beginPairing()
+                } label: {
+                    Label("Pair a Phone…", systemImage: "qrcode")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .accessibilityHint("Opens the pairing window with a QR code")
+            }
+        }
         .accessibilityElement(children: .contain)
     }
 
     private func onboardingStep(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Text("\(number).")
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(number)")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 16, alignment: .trailing)
+                .foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(Color.accentColor, in: Circle())
             Text(text)
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
@@ -82,57 +106,73 @@ struct MenuBarView: View {
     }
 
     private var statusHeaderCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatusBadge(status: model.status)
-            peerSummary
-            Text(model.tailscaleStatusLine)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .textSelection(.enabled)
+        MacroidCard {
+            VStack(alignment: .leading, spacing: 10) {
+                StatusBadge(status: model.status)
+                Divider()
+                peerSummary
+                Label(model.tailscaleStatusLine, systemImage: "network")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                    .labelStyle(.titleAndIcon)
+            }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
     private var peerSummary: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let peer = model.activePeer {
-                Text(peer.deviceName)
-                    .font(.subheadline.weight(.medium))
-                Text(peer.displayHost)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            } else {
-                Text("No phone paired")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: model.activePeer == nil ? "iphone.slash" : "iphone")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                if let peer = model.activePeer {
+                    Text(peer.deviceName)
+                        .font(.subheadline.weight(.medium))
+                    Text(peer.displayHost)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } else {
+                    Text("No phone paired")
+                        .font(.subheadline.weight(.medium))
+                    Text("Pair a phone to start clipboard sync.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
     }
 
     private var controlsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(
-                get: { model.autoSync },
-                set: { model.setAutoSync($0) }
-            )) {
-                Text("Auto-sync clipboard")
-            }
-            .toggleStyle(.switch)
-            .accessibilityHint("Turns automatic clipboard sync on or off")
+        MacroidCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: Binding(
+                    get: { model.autoSync },
+                    set: { model.setAutoSync($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Auto-sync clipboard")
+                            .font(.subheadline.weight(.medium))
+                        Text("Keep the Mac and phone clipboards in step.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+                .accessibilityHint("Turns automatic clipboard sync on or off")
 
-            if !model.pairedPeers.isEmpty {
-                primaryActions
+                if !model.pairedPeers.isEmpty {
+                    primaryActions
+                }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var primaryActions: some View {
@@ -155,17 +195,25 @@ struct MenuBarView: View {
             .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
         }
         .buttonStyle(.bordered)
+        .controlSize(.regular)
     }
 
     @ViewBuilder
     private var quickActionsSummary: some View {
         let granted = QuickAction.allCases.filter { model.isActionAllowed($0) }
         if let summary = MenuBarPresentation.quickActionsSummary(grantedDisplayNames: granted.map(\.displayName)) {
-            Text(summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("Quick actions. \(summary)")
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 4)
+            .accessibilityLabel("Quick actions. \(summary)")
         }
     }
 
@@ -176,78 +224,69 @@ struct MenuBarView: View {
             lastActionMessage: model.lastActionMessage,
             lastQuickActionMessage: model.lastQuickActionMessage
         ) {
-            Text(status.text)
-                .font(.caption)
-                .foregroundStyle(status.isError ? Color.red : Color.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    (status.isError ? Color.red : Color.secondary).opacity(0.08),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
-                .accessibilityLabel(status.isError ? "Error. \(status.text)" : status.text)
+            MacroidStatusBanner(text: status.text, isError: status.isError)
         }
     }
 
     private var historySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Recent")
+        MacroidCard {
+            VStack(alignment: .leading, spacing: 10) {
+                MacroidSectionHeader("Recent") {
+                    Button("Clear") {
+                        model.clearHistory()
+                    }
+                    .buttonStyle(.borderless)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Clear") {
-                    model.clearHistory()
+                    .disabled(model.history.isEmpty)
+                    .accessibilityLabel("Clear clipboard history")
                 }
-                .buttonStyle(.borderless)
-                .disabled(model.history.isEmpty)
-                .accessibilityLabel("Clear clipboard history")
-            }
 
-            if model.history.isEmpty {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "doc.on.clipboard")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text("Synced items appear here. Sensitive clips are omitted.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(model.history.prefix(8)) { entry in
-                        Button {
-                            model.copyHistoryItem(entry)
-                        } label: {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: entry.direction == .remote ? "arrow.down.left" : "arrow.up.right")
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 14)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.preview)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                    Text(entry.recordedAt, style: .relative)
-                                        .font(.caption2)
+                if model.history.isEmpty {
+                    MacroidEmptyState(
+                        symbol: "doc.on.clipboard",
+                        title: "No recent clips",
+                        message: "Synced items appear here. Sensitive clips are omitted."
+                    )
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(model.history.prefix(8)) { entry in
+                            Button {
+                                model.copyHistoryItem(entry)
+                            } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: historySymbol(for: entry))
                                         .foregroundStyle(.secondary)
+                                        .frame(width: 16)
+                                        .padding(.top, 2)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(entry.preview)
+                                            .font(.callout)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                        Text(entry.recordedAt, style: .relative)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
-                                Spacer(minLength: 0)
+                                .padding(.vertical, 6)
+                                .padding(.horizontal, 4)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Copy \(entry.preview)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Copy \(entry.preview)")
                     }
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func historySymbol(for entry: ClipboardHistoryEntry) -> String {
+        if entry.kind == .image {
+            return "photo"
+        }
+        return entry.direction == .remote ? "arrow.down.left" : "arrow.up.right"
     }
 
     private var footer: some View {
@@ -263,8 +302,11 @@ struct MenuBarView: View {
             Button("Quit") {
                 NSApplication.shared.terminate(nil)
             }
+            .buttonStyle(.borderless)
+            .font(.caption)
             .keyboardShortcut("q", modifiers: [.command])
         }
+        .padding(.top, 2)
     }
 
     private func beginPairing() {
@@ -278,12 +320,15 @@ struct StatusBadge: View {
     let status: SyncStatus
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: status.badgeSymbol)
+                .font(.title3)
                 .foregroundStyle(color)
+                .symbolRenderingMode(.hierarchical)
+                .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 Text(status.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                 Text(status.detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -2,27 +2,69 @@ import AppKit
 import MacroidProtocol
 import SwiftUI
 
+private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
+    case general
+    case clipboard
+    case notifications
+    case quickActions
+    case devices
+    case advanced
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .clipboard: return "Clipboard"
+        case .notifications: return "Notifications"
+        case .quickActions: return "Quick Actions"
+        case .devices: return "Devices"
+        case .advanced: return "Advanced"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .clipboard: return "doc.on.clipboard"
+        case .notifications: return "bell"
+        case .quickActions: return "bolt"
+        case .devices: return "laptopcomputer.and.iphone"
+        case .advanced: return "slider.horizontal.3"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .general: return "Startup and how Macroid launches on this Mac."
+        case .clipboard: return "Sync behavior and media size limits."
+        case .notifications: return "Mirrored Android banners on this Mac."
+        case .quickActions: return "Remote actions stay denied until you grant them."
+        case .devices: return "Phones that can sync with this Mac."
+        case .advanced: return "Tailscale reachability and the local host port."
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @State private var pane: SettingsPane? = .general
     @State private var peerPendingUnpair: PairedPeer?
 
+    private var selectedPane: SettingsPane { pane ?? .general }
+
     var body: some View {
-        TabView {
-            generalTab
-                .tabItem { Label("General", systemImage: "gearshape") }
-            clipboardTab
-                .tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }
-            notificationsTab
-                .tabItem { Label("Notifications", systemImage: "bell") }
-            quickActionsTab
-                .tabItem { Label("Quick Actions", systemImage: "bolt") }
-            devicesTab
-                .tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
-            advancedTab
-                .tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
+        NavigationSplitView {
+            List(SettingsPane.allCases, selection: $pane) { item in
+                Label(item.title, systemImage: item.symbol)
+                    .tag(item)
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 168, ideal: 188, max: 220)
+        } detail: {
+            settingsDetail
         }
-        .frame(minWidth: 520, minHeight: 460)
-        .padding()
+        .frame(minWidth: MacroidTheme.settingsMinWidth, minHeight: MacroidTheme.settingsMinHeight)
         .task {
             await model.start()
         }
@@ -46,20 +88,65 @@ struct SettingsView: View {
         }
     }
 
-    private var generalTab: some View {
-        settingsForm {
-            Section("Startup") {
-                Toggle("Launch at login", isOn: Binding(
-                    get: { model.launchAtLogin },
-                    set: { model.setLaunchAtLogin($0) }
-                ))
+    private var settingsDetail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(selectedPane.title)
+                    .font(.title2.weight(.semibold))
+                Text(selectedPane.subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 8)
+
+            Form {
+                paneContent
+                if let error = model.lastError {
+                    Section {
+                        MacroidStatusBanner(text: error, isError: true)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+        }
+        .navigationTitle(selectedPane.title)
+    }
+
+    @ViewBuilder
+    private var paneContent: some View {
+        switch selectedPane {
+        case .general:
+            generalTab
+        case .clipboard:
+            clipboardTab
+        case .notifications:
+            notificationsTab
+        case .quickActions:
+            quickActionsTab
+        case .devices:
+            devicesTab
+        case .advanced:
+            advancedTab
+        }
+    }
+
+    private var generalTab: some View {
+        Section("Startup") {
+            Toggle("Launch at login", isOn: Binding(
+                get: { model.launchAtLogin },
+                set: { model.setLaunchAtLogin($0) }
+            ))
+            Text("Macroid stays in the menu bar. Launch at login starts the host after you sign in.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var clipboardTab: some View {
-        settingsForm {
-            Section("Clipboard") {
+        Group {
+            Section("Sync") {
                 Toggle("Auto-sync clipboard", isOn: Binding(
                     get: { model.autoSync },
                     set: { model.setAutoSync($0) }
@@ -68,6 +155,8 @@ struct SettingsView: View {
                     get: { model.syncMedia },
                     set: { model.setSyncMedia($0) }
                 ))
+            }
+            Section("Image limits") {
                 Stepper(
                     "Max image size: \(model.maxImageBytes / 1_048_576) MiB",
                     value: Binding(
@@ -96,79 +185,85 @@ struct SettingsView: View {
     }
 
     private var notificationsTab: some View {
-        settingsForm {
-            Section("Notifications") {
-                Toggle("Show mirrored Android notifications", isOn: Binding(
-                    get: { model.showMirroredNotifications },
-                    set: { model.setShowMirroredNotifications($0) }
-                ))
-                Text("When enabled, notifications posted on the paired phone appear as Mac banners. Dismissing a banner or clicking an action is sent back to the phone.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("Notification content redaction is controlled on the Android phone.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        Section("Mirroring") {
+            Toggle("Show mirrored Android notifications", isOn: Binding(
+                get: { model.showMirroredNotifications },
+                set: { model.setShowMirroredNotifications($0) }
+            ))
+            Text("When enabled, notifications posted on the paired phone appear as Mac banners. Dismissing a banner or clicking an action is sent back to the phone.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("Notification content redaction is controlled on the Android phone.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     private var quickActionsTab: some View {
-        settingsForm {
-            Section("Quick Actions") {
-                Text("Remote actions stay denied until you grant each one. Macroid never runs arbitrary shell commands.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                ForEach(QuickAction.allCases, id: \.rawValue) { action in
-                    Toggle(action.displayName, isOn: Binding(
-                        get: { model.isActionAllowed(action) },
-                        set: { model.setActionAllowed(action, $0) }
-                    ))
-                }
+        Section("Allowlist") {
+            Text("Remote actions stay denied until you grant each one. Macroid never runs arbitrary shell commands.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(QuickAction.allCases, id: \.rawValue) { action in
+                Toggle(action.displayName, isOn: Binding(
+                    get: { model.isActionAllowed(action) },
+                    set: { model.setActionAllowed(action, $0) }
+                ))
             }
         }
     }
 
     private var devicesTab: some View {
-        settingsForm {
-            Section("Paired devices") {
-                if model.pairedPeers.isEmpty {
-                    Text("No devices paired yet.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(model.pairedPeers) { peer in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(peer.deviceName)
-                                Text(peer.displayHost)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Unpair / Revoke", role: .destructive) {
-                                peerPendingUnpair = peer
-                            }
-                            .disabled(model.isBusy)
+        Section("Paired devices") {
+            if model.pairedPeers.isEmpty {
+                MacroidEmptyState(
+                    symbol: "iphone.slash",
+                    title: "No devices paired yet",
+                    message: "Open the menu bar extra and choose Pair a Phone to connect an Android device."
+                )
+            } else {
+                ForEach(model.pairedPeers) { peer in
+                    HStack(spacing: 12) {
+                        Image(systemName: "iphone")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(peer.deviceName)
+                                .font(.body.weight(.medium))
+                            Text(peer.displayHost)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
                         }
+                        Spacer()
+                        Button("Unpair / Revoke", role: .destructive) {
+                            peerPendingUnpair = peer
+                        }
+                        .disabled(model.isBusy)
                     }
+                    .padding(.vertical, 4)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Pairing tokens are stored in the macOS Keychain.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "questionmark.circle")
-                        .foregroundStyle(.secondary)
-                        .help("Device tokens stay in the Keychain under service dev.macroid.tokens.")
-                        .accessibilityLabel("Keychain storage details")
-                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Pairing tokens are stored in the macOS Keychain.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "questionmark.circle")
+                    .foregroundStyle(.secondary)
+                    .help("Device tokens stay in the Keychain under service dev.macroid.tokens.")
+                    .accessibilityLabel("Keychain storage details")
             }
         }
     }
 
     private var advancedTab: some View {
-        settingsForm {
+        Group {
             Section("Tailscale") {
                 LabeledContent("Status") {
                     Text(model.status == .tailscaleOffline ? "Offline" : "Online")
+                        .foregroundStyle(model.status == .tailscaleOffline ? Color.red : Color.primary)
                 }
                 LabeledContent("This Mac") {
                     Text(model.tailscaleStatusLine)
@@ -211,19 +306,5 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
-    }
-
-    @ViewBuilder
-    private func settingsForm<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        Form {
-            content()
-            if let error = model.lastError {
-                Section {
-                    Text(error)
-                        .foregroundStyle(.red)
-                }
-            }
-        }
-        .formStyle(.grouped)
     }
 }

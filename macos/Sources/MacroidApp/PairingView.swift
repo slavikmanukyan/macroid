@@ -5,15 +5,15 @@ struct PairingView: View {
     @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 20) {
             if let deviceName = model.justPairedDeviceName {
                 successBody(deviceName)
             } else {
                 pairingChrome
             }
         }
-        .padding(24)
-        .frame(width: 420)
+        .padding(28)
+        .frame(width: MacroidTheme.pairingWidth)
         .task {
             await model.start()
             if model.pairingSession == nil, model.justPairedDeviceName == nil {
@@ -30,33 +30,46 @@ struct PairingView: View {
     }
 
     private var pairingChrome: some View {
-        VStack(spacing: 16) {
-            Text("Pair a Phone")
-                .font(.title2.weight(.semibold))
-
-            Text("Scan this QR code with Macroid on Android, or paste the pairing link on the phone.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 18) {
+            VStack(spacing: 8) {
+                Image(systemName: "qrcode.viewfinder")
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(.tint)
+                    .symbolRenderingMode(.hierarchical)
+                    .accessibilityHidden(true)
+                Text("Pair a Phone")
+                    .font(.title2.weight(.semibold))
+                Text("Scan this QR code with Macroid on Android, or paste the pairing link on the phone.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let session = model.pairingSession {
                 pairingBody(session)
             } else if let error = model.lastError {
-                Text(error)
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 40)
+                MacroidEmptyState(
+                    symbol: "exclamationmark.triangle",
+                    title: "Could not start pairing",
+                    message: error
+                )
+                .padding(.vertical, 24)
             } else if let message = model.lastActionMessage {
-                Text(message)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 40)
+                MacroidEmptyState(
+                    symbol: "iphone",
+                    title: "Pairing",
+                    message: message
+                )
+                .padding(.vertical, 24)
             } else {
-                ProgressView("Preparing pairing code…")
-                    .padding(.vertical, 40)
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Preparing pairing code…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 48)
             }
 
             pairingActions
@@ -64,10 +77,11 @@ struct PairingView: View {
     }
 
     private func successBody(_ deviceName: String) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 48))
+                .font(.system(size: 52))
                 .foregroundStyle(.green)
+                .symbolRenderingMode(.hierarchical)
                 .accessibilityHidden(true)
             Text("Paired with \(deviceName)")
                 .font(.title3.weight(.semibold))
@@ -76,7 +90,7 @@ struct PairingView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 48)
+        .padding(.vertical, 56)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Paired with \(deviceName)")
@@ -88,34 +102,45 @@ struct PairingView: View {
             let remaining = session.remainingSeconds(at: context.date)
             let expired = model.pairingSessionExpired || session.isExpired(at: context.date)
 
-            VStack(spacing: 12) {
-                QRCodeView(payload: session.uri, dimension: 240)
+            VStack(spacing: 14) {
+                QRCodeView(payload: session.uri, dimension: 248)
                     .opacity(expired ? 0.35 : 1)
 
                 Text(session.code)
-                    .font(.system(size: 36, weight: .semibold, design: .rounded))
+                    .font(.system(size: 40, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .tracking(6)
                     .textSelection(.enabled)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                    .background(MacroidTheme.cardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityLabel("Pairing code \(session.code)")
 
                 HStack(spacing: 6) {
-                    Image(systemName: expired ? "exclamationmark.circle" : "timer")
+                    Image(systemName: expired ? "exclamationmark.circle.fill" : "timer")
                     Text(expired ? "Code expired" : "Expires in \(PairingSupport.countdownLabel(remainingSeconds: remaining))")
                         .monospacedDigit()
                 }
-                .font(.callout)
+                .font(.callout.weight(.medium))
                 .foregroundStyle(expired ? Color.red : Color.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    (expired ? MacroidTheme.errorFill : MacroidTheme.cardFill),
+                    in: Capsule()
+                )
                 .accessibilityLabel(expired ? "Pairing code expired" : "Pairing code expires in \(remaining) seconds")
 
                 DisclosureGroup("Manual details") {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 6) {
                         labeledValue("Host", session.host)
                         labeledValue("Port", String(session.port))
                         labeledValue("Device", session.deviceName)
                     }
                     .font(.caption)
-                    .padding(.top, 4)
+                    .padding(.top, 6)
                 }
+                .font(.subheadline)
 
                 if !session.hostIsMagicDNS {
                     magicDNSWarning(session)
@@ -152,6 +177,7 @@ struct PairingView: View {
                 }
                 .keyboardShortcut(.cancelAction)
             }
+            .controlSize(.large)
         }
     }
 
@@ -164,9 +190,7 @@ struct PairingView: View {
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .macroidCard(.warning)
     }
 
     private func labeledValue(_ title: String, _ value: String) -> some View {
