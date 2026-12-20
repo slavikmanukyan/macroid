@@ -1,0 +1,12 @@
+{
+  "id": "screen-start-options",
+  "description": "screen.start may request a downscaled frame rate and JPEG quality.",
+  "schema": "screen.start",
+  "expect": "valid",
+  "document": {
+    "maxWidth": 1280,
+    "maxHeight": 800,
+    "maxFps": 3,
+    "quality": 55
+  }
+}

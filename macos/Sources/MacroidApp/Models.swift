@@ -160,6 +160,8 @@ struct AppSettings: Equatable, Sendable {
     var maxImageDimension: Int
     /// Catalog action names the user has granted. Empty means default-deny.
     var allowedActions: [String]
+    /// Host opt-in for the paired phone to view this Mac. Off until the user enables it.
+    var allowScreenView: Bool
 
     static let `default` = AppSettings(
         autoSync: true,
@@ -169,7 +171,8 @@ struct AppSettings: Equatable, Sendable {
         syncMedia: true,
         maxImageBytes: MacroidConstants.maxClipboardImageBytes,
         maxImageDimension: MacroidConstants.maxClipboardImageDimension,
-        allowedActions: []
+        allowedActions: [],
+        allowScreenView: false
     )
 
     static func sanitizedImageBytes(_ value: Int) -> Int {

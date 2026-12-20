@@ -32,6 +32,9 @@ import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.Capabilities
 import dev.macroid.protocol.DeviceHello
+import dev.macroid.protocol.ScreenStart
+import dev.macroid.protocol.ScreenStatus
+import dev.macroid.screen.ScreenMessageHandler
 import dev.macroid.protocol.PreparedClipboardImage
 import dev.macroid.notifications.DeviceHelloHandler
 import dev.macroid.notifications.ForwardingNotificationAccess
@@ -44,7 +47,9 @@ import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.EncryptedTokenStore
 import dev.macroid.transport.MacroidTransport
 import dev.macroid.transport.PeerEndpoint
+import dev.macroid.transport.SocketSessionState
 import dev.macroid.transport.TokenStore
+import dev.macroid.ui.ScreenViewPolicy
 import dev.macroid.ui.MacroidStateHolder
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
@@ -97,6 +102,9 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var notificationEngine: NotificationMirrorEngine
     private val notificationAccess = ForwardingNotificationAccess()
     private lateinit var quickActionClient: QuickActionClient
+    private lateinit var screenHandler: ScreenMessageHandler
+    @Volatile
+    private var latestScreenFrame: ByteArray? = null
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
         syncSensitive = { ::clipboardEngine.isInitialized && clipboardEngine.syncSensitive },
@@ -140,7 +148,10 @@ object MacroidRuntime : ClipboardPushTrigger {
         transport = MacroidTransport.create(
             tokenStore = tokenStore,
             localDeviceId = deviceId,
-            helloFactory = { localHello() }
+            helloFactory = { localHello() },
+            socketStateListener = { socketState, _ ->
+                scope.launch { onSocketSessionState(socketState) }
+            }
         )
         clipboardAccess = AndroidClipboardAccess(appContext)
         clipboardEngine = ClipboardEngine(
@@ -215,6 +226,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         transport.session.register(
             DeviceHelloHandler { hello ->
                 peerCapabilities = hello.capabilities.toSet()
+                scope.launch { resumeScreenViewIfOpen() }
             }
         )
         val downloads = File(appContext.cacheDir, "filedrop-verified").also { it.mkdirs() }
@@ -305,6 +317,41 @@ object MacroidRuntime : ClipboardPushTrigger {
         transport.session.register(ActionResultHandler { result ->
             quickActionClient.onResult(result)
         })
+        screenHandler = ScreenMessageHandler(
+            localDeviceId = deviceId,
+            send = { envelope ->
+                if (transport.socket.sessionState == SocketSessionState.CONNECTED) {
+                    transport.socket.send(envelope)
+                }
+            },
+            onStatus = { status ->
+                scope.launch {
+                    if (!stateHolder.state.value.screenViewOpen) return@launch
+                    stateHolder.setScreenStatus(status.state, status.reason, status.width, status.height)
+                    if (status.state == ScreenStatus.STREAMING) {
+                        stateHolder.setScreenReconnecting(false)
+                    } else {
+                        latestScreenFrame = null
+                    }
+                    publish()
+                }
+            },
+            onFrame = onFrame@{ frame, bytes ->
+                if (!stateHolder.state.value.screenViewOpen) {
+                    if (transport.socket.sessionState == SocketSessionState.CONNECTED) {
+                        scope.launch { runCatching { screenHandler.sendStop() } }
+                    }
+                    return@onFrame
+                }
+                latestScreenFrame = bytes
+                scope.launch {
+                    if (!stateHolder.state.value.screenViewOpen) return@launch
+                    stateHolder.noteScreenFrame(frame.width, frame.height)
+                    publish()
+                }
+            }
+        )
+        transport.session.register(screenHandler)
         ClipboardPushBus.listener = { snapshot, reason ->
             scope.launch { handleSnapshot(snapshot, reason) }
         }
@@ -342,6 +389,7 @@ object MacroidRuntime : ClipboardPushTrigger {
                     }
                 } else if (status == ConnectionStatus.DISCONNECTED) {
                     fileDropEngine.pauseInboundOnDisconnect()
+                    stopScreenView(sendStop = false)
                 }
             }
         }
@@ -588,7 +636,87 @@ object MacroidRuntime : ClipboardPushTrigger {
         publish()
     }
 
+    fun latestScreenFrameBytes(): ByteArray? = latestScreenFrame
+
+    fun openScreenView() {
+        if (!initialized) return
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
+            publish(feedback = RuntimeCopy.peerUnreachable(strings))
+            return
+        }
+        if (!peerCapabilities.contains(Capabilities.SCREEN_VIEW)) {
+            stateHolder.setScreenView(open = true, status = ScreenStatus.UNAVAILABLE, reason = "capability_missing")
+            publish()
+            return
+        }
+        stateHolder.setScreenView(open = true, status = "connecting", reason = null)
+        publish()
+        scope.launch {
+            runCatching { screenHandler.sendStart(ScreenStart()) }
+        }
+    }
+
+    fun closeScreenView() {
+        stopScreenView(sendStop = true)
+    }
+
+    private fun stopScreenView(sendStop: Boolean) {
+        if (!::screenHandler.isInitialized) return
+        latestScreenFrame = null
+        stateHolder.clearScreenView()
+        publish()
+        if (sendStop && transport.socket.sessionState == SocketSessionState.CONNECTED) {
+            scope.launch { runCatching { screenHandler.sendStop() } }
+        }
+    }
+
+    private fun onSocketSessionState(socketState: SocketSessionState) {
+        if (!initialized) return
+        if (socketState == SocketSessionState.AUTH_REVOKED) {
+            stopScreenView(sendStop = false)
+            return
+        }
+        val state = stateHolder.state.value
+        if (ScreenViewPolicy.shouldMarkReconnecting(
+                screenViewOpen = state.screenViewOpen,
+                socketState = socketState,
+                screenStatus = state.screenStatus,
+                screenReconnecting = state.screenReconnecting,
+            )
+        ) {
+            latestScreenFrame = null
+            stateHolder.setScreenReconnecting(true)
+            stateHolder.setScreenStatus("connecting", null)
+            publish()
+        }
+    }
+
+    private fun resumeScreenViewIfOpen() {
+        val state = stateHolder.state.value
+        if (!state.screenReconnecting) return
+        if (!ScreenViewPolicy.shouldResumeAfterReconnect(
+                screenViewOpen = state.screenViewOpen,
+                socketConnected = transport.socket.sessionState == SocketSessionState.CONNECTED,
+                syncEnabled = state.syncEnabled,
+                paused = state.paused,
+                peerSupportsScreenView = peerCapabilities.contains(Capabilities.SCREEN_VIEW),
+                screenStatus = state.screenStatus,
+                screenReconnecting = state.screenReconnecting,
+            )
+        ) {
+            return
+        }
+        latestScreenFrame = null
+        stateHolder.setScreenReconnecting(true)
+        stateHolder.setScreenStatus("connecting", null)
+        publish()
+        scope.launch {
+            runCatching { screenHandler.sendStart(ScreenStart()) }
+        }
+    }
+
     suspend fun unpair() {
+        stopScreenView(sendStop = true)
         cancelActiveTransfersForUnpair()
         orchestrator.unpair()
         peerCapabilities = emptySet()

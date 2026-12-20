@@ -25,7 +25,8 @@ class MacroidTransport(
             router: MessageRouter = MessageRouter(),
             httpClient: OkHttpClient = OkHttpClients.http(),
             webSocketClient: OkHttpClient = OkHttpClients.webSocket(),
-            cleartext: CleartextPolicy = AndroidCleartext
+            cleartext: CleartextPolicy = AndroidCleartext,
+            socketStateListener: SocketStateListener? = null
         ): MacroidTransport {
             val pairing = OkHttpPairingClient(
                 tokenStore = tokenStore,
@@ -37,7 +38,8 @@ class MacroidTransport(
                 localDeviceId = localDeviceId,
                 helloFactory = helloFactory,
                 connector = OkHttpWebSocketConnector(OkHttpClients.harden(webSocketClient)),
-                cleartext = cleartext
+                cleartext = cleartext,
+                stateListener = socketStateListener
             )
             val session = MacroidSession(client = socket, router = router, helloFactory = helloFactory)
             return MacroidTransport(

@@ -1,0 +1,11 @@
+{
+  "id": "screen-status-streaming",
+  "description": "Host reports an active screen stream.",
+  "schema": "screen.status",
+  "expect": "valid",
+  "document": {
+    "state": "streaming",
+    "width": 1280,
+    "height": 800
+  }
+}

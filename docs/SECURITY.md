@@ -74,6 +74,10 @@ Notification mirroring is **off by default**. The Android listener stays disable
 
 v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
 
+## Screen view
+
+The Mac screen stream is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start capture. **Allow screen view** is off by default; a paired phone cannot start capture until the Mac user opts in. Frames travel as JPEG on the existing Tailscale connection; Macroid does not open a second port. Capture starts only after the phone sends `screen.start` and stops on `screen.stop`, disconnect, unpair, or a Stop viewing action on the Mac. If the phone is still on the screen route when the Tailscale socket reconnects, and the Mac user has not stopped viewing or turned screen view off, it may send `screen.start` again on the same paired session. It must not resume capture after the app is backgrounded, the route is closed, or the Mac user ends the stream. macOS Screen Recording permission is required after opt-in; without it the host sends no frames and reports `permission_required`. The phone sets `FLAG_SECURE` while the screen view is open. Zoom and pan stay on the phone. This step is view-only: there is no remote click, keyboard, or shell. Frame bytes are never logged.
+
 ## File drop
 
 Incoming files are not written until the user confirms filename, size, and sender. Filenames are sanitized to a single path segment; traversal (`..`), leading dots, control characters, and names longer than 255 UTF-8 bytes are rejected. Temporary files are named from a validated lowercase UUID `transferId` and must resolve inside the transfer temp directory. Transfers are verified with a full-file SHA-256; a mismatch deletes the temporary file. Saves go to Downloads (macOS) or MediaStore Downloads (Android). Chunk bytes are never logged.

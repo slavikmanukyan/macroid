@@ -76,7 +76,14 @@ data class MacroidUiState(
     val protocolVersion: Int = PROTOCOL_VERSION,
     val pendingFileDrop: IncomingFileDropUi? = null,
     val fileDropProgress: FileDropProgressUi? = null,
-    val lastReceivedFile: String? = null
+    val lastReceivedFile: String? = null,
+    val screenViewOpen: Boolean = false,
+    val screenStatus: String? = null,
+    val screenReason: String? = null,
+    val screenFrameWidth: Int? = null,
+    val screenFrameHeight: Int? = null,
+    val screenFrameNonce: Long = 0,
+    val screenReconnecting: Boolean = false
 ) {
     val isPaired: Boolean get() = !pairedHost.isNullOrBlank()
 }

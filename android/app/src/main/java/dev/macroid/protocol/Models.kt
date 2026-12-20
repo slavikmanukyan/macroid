@@ -13,6 +13,13 @@ const val MAX_FRAME_BYTES = 2_621_440
 const val MAX_FILE_DROP_BYTES = 268_435_456
 const val FILE_DROP_CHUNK_BYTES = 262_144
 const val MAX_FILE_DROP_CHUNK_BYTES = 524_288
+const val MAX_SCREEN_FRAME_BYTES = 1_572_864
+const val MAX_SCREEN_DIMENSION = 1_920
+const val DEFAULT_SCREEN_MAX_WIDTH = 1_280
+const val DEFAULT_SCREEN_MAX_HEIGHT = 1_280
+const val DEFAULT_SCREEN_FPS = 3
+const val MAX_SCREEN_FPS = 8
+const val DEFAULT_SCREEN_JPEG_QUALITY = 55
 const val WS_PATH = "/v1/ws"
 const val HEALTH_PATH = "/v1/health"
 const val PAIR_PATH = "/v1/pair"
@@ -37,6 +44,10 @@ object MessageTypes {
     const val FILE_DROP_CHUNK = "file.drop.chunk"
     const val FILE_DROP_COMPLETE = "file.drop.complete"
     const val FILE_DROP_CANCEL = "file.drop.cancel"
+    const val SCREEN_START = "screen.start"
+    const val SCREEN_STOP = "screen.stop"
+    const val SCREEN_STATUS = "screen.status"
+    const val SCREEN_FRAME = "screen.frame"
 }
 
 object Capabilities {
@@ -45,6 +56,7 @@ object Capabilities {
     const val CLIPBOARD_SENSITIVE = "clipboard.sensitive"
     const val NOTIFICATION_MIRROR = "notification.mirror"
     const val FILE_DROP = "file.drop"
+    const val SCREEN_VIEW = "screen.view"
 }
 
 const val MAX_NOTIFICATION_TEXT_CHARS = 4096
@@ -87,7 +99,8 @@ data class DeviceHello(
             Capabilities.CLIPBOARD_SENSITIVE,
             Capabilities.CLIPBOARD_TEXT,
             Capabilities.FILE_DROP,
-            Capabilities.NOTIFICATION_MIRROR
+            Capabilities.NOTIFICATION_MIRROR,
+            Capabilities.SCREEN_VIEW
         )
         val V11_CAPABILITIES = listOf(
             "action.invoke",
@@ -97,7 +110,8 @@ data class DeviceHello(
             "clipboard.sensitive",
             "clipboard.text",
             "file.drop",
-            "notification.mirror"
+            "notification.mirror",
+            "screen.view"
         )
     }
 }
@@ -330,4 +344,42 @@ data class NotificationActionInvoke(
     val key: String,
     val actionId: String,
     val replyText: String? = null
+)
+
+@Serializable
+data class ScreenStart(
+    val maxWidth: Int? = DEFAULT_SCREEN_MAX_WIDTH,
+    val maxHeight: Int? = DEFAULT_SCREEN_MAX_HEIGHT,
+    val maxFps: Int? = DEFAULT_SCREEN_FPS,
+    val quality: Int? = DEFAULT_SCREEN_JPEG_QUALITY
+)
+
+@Serializable
+class ScreenStop
+
+@Serializable
+data class ScreenStatus(
+    val state: String,
+    val width: Int? = null,
+    val height: Int? = null,
+    val reason: String? = null
+) {
+    companion object {
+        const val STREAMING = "streaming"
+        const val STOPPED = "stopped"
+        const val PERMISSION_REQUIRED = "permission_required"
+        const val UNAVAILABLE = "unavailable"
+        const val ERROR = "error"
+    }
+}
+
+@Serializable
+data class ScreenFrame(
+    val frameId: String,
+    val mimeType: String = "image/jpeg",
+    val width: Int,
+    val height: Int,
+    val sha256: String,
+    val byteLength: Int,
+    val data: String
 )

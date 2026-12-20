@@ -194,6 +194,10 @@ v1 registered types:
 | `file.drop.chunk` | both | [`file.drop.chunk.json`](schemas/file.drop.chunk.json) |
 | `file.drop.complete` | both | [`file.drop.complete.json`](schemas/file.drop.complete.json) |
 | `file.drop.cancel` | both | [`file.drop.cancel.json`](schemas/file.drop.cancel.json) |
+| `screen.start` | Android → macOS | [`screen.start.json`](schemas/screen.start.json) |
+| `screen.stop` | Android → macOS | [`screen.stop.json`](schemas/screen.stop.json) |
+| `screen.status` | macOS → Android | [`screen.status.json`](schemas/screen.status.json) |
+| `screen.frame` | macOS → Android | [`screen.frame.json`](schemas/screen.frame.json) |
 
 Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dispatch is by **namespace** (`clipboard`, `device`, `file`, …) so feature modules can register independently. This is how v1 peers stay compatible when a v1.1 peer sends `clipboard.image` or `file.drop.offer`.
 
@@ -253,6 +257,7 @@ v1 capability tokens:
 | `file.drop` | Send/receive `file.drop.*` on the same WebSocket. |
 | `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
 | `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
+| `screen.view` | Send/receive `screen.start` / `screen.stop` / `screen.status` / `screen.frame` for a view-only Mac screen stream. |
 
 Intersection rules:
 
@@ -266,6 +271,7 @@ Intersection rules:
 8. Peers that omit `clipboard.image` or `clipboard.html` keep **text-only** sync. Senders MUST NOT emit `clipboard.image` or `html`/`rtf` fields to a peer that did not advertise the matching token. Receivers that lack the token MUST ignore those types/fields.
 9. Notification mirroring is enabled only when **both** hellos include `notification.mirror`. Peers that omit the token MUST ignore `notification.*` types (unknown-type rule still applies).
 10. Quick actions are enabled only when **both** hellos include `action.invoke`. The Mac still default-denies each catalog action until the user grants it.
+11. Screen view is enabled only when **both** hellos include `screen.view`. Missing `screen.view` MUST NOT close the socket. Peers that omit the token MUST ignore `screen.*` types.
 
 ---
 
@@ -848,18 +854,105 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 
 ---
 
-## 13. Implementation notes
+## 13. Screen view
+
+View-only streaming of the Mac display to the paired phone. Both peers MUST advertise capability `screen.view`. Frames stay on the existing authenticated WebSocket. This step does **not** include remote click, keyboard, or a terminal.
+
+The host MUST require a valid pairing Bearer token on `/v1/ws` before any `screen.*` message is accepted. The Mac user MUST opt in with **Allow screen view**, which is off by default. If screen view is off, the host MUST reply `screen.status` `{ "state": "unavailable", "reason": "disabled_on_host" }` and MUST NOT request Screen Recording permission or start capture. Capture MUST NOT start until the phone sends `screen.start`. The host MUST stop capture when it receives `screen.stop`, the session disconnects, the phone unpairs, the Mac user turns screen view off, or the Mac user presses **Stop viewing**. After a reconnect, the phone SHOULD send `screen.start` again only while its screen viewer is still open and the host has not already stopped the stream. The phone MUST NOT send `screen.start` to resume capture while the app is backgrounded, the viewer is closed, or the Mac user has pressed **Stop viewing** or turned screen view off.
+
+macOS Screen Recording permission is required after the host user has opted in. If it is missing, the host MUST request it and MUST reply `screen.status` with `state: "permission_required"` until capture succeeds. The host MUST NOT send frames while permission is missing.
+
+### 13.1 Flow
+
+```
+phone                          Mac
+  |  screen.start                |
+  |----------------------------->|
+  |  screen.status               |
+  |<-----------------------------|
+  |  screen.frame  (repeat)      |
+  |<-----------------------------|
+  |  screen.stop                 |
+  |----------------------------->|
+  |  screen.status stopped       |
+  |<-----------------------------|
+```
+
+### 13.2 `screen.start`
+
+```json
+{
+  "maxWidth": 1280,
+  "maxHeight": 1280,
+  "maxFps": 3,
+  "quality": 55
+}
+```
+
+All fields are optional. Missing values use the defaults in `constants.json`. The host MUST clamp to the protocol maxima.
+
+### 13.3 `screen.stop`
+
+Empty payload `{}`. Unknown or already-stopped streams are ignored. The host SHOULD reply `screen.status` `{ "state": "stopped" }`.
+
+### 13.4 `screen.status`
+
+```json
+{
+  "state": "permission_required",
+  "reason": "screen_recording_denied"
+}
+```
+
+| `state` | Meaning |
+| --- | --- |
+| `streaming` | Capture is running. `width` and `height` SHOULD be the current frame size. |
+| `stopped` | Capture is not running. |
+| `permission_required` | macOS Screen Recording is not granted. |
+| `unavailable` | Capture cannot start (no display, capability missing, screen view disabled on the host, or host error). |
+| `error` | Capture started and then failed. The host MUST stop the stream after sending this state. |
+
+`reason` is an optional snake_case token (`screen_recording_denied`, `no_display`, `capability_missing`, `disabled_on_host`, `capture_failed`).
+
+### 13.5 `screen.frame`
+
+```json
+{
+  "frameId": "550e8400-e29b-41d4-a716-446655440301",
+  "mimeType": "image/jpeg",
+  "width": 1,
+  "height": 1,
+  "sha256": "9650f149d622055c4b495e65e9148ebfc5e61b1bb00e83538e76afe48c496eaf",
+  "byteLength": 134,
+  "data": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `frameId` | UUID minted by the host for this frame. |
+| `mimeType` | `image/jpeg` only. |
+| `width` / `height` | Pixel size after downscale. `1`–`1920`. |
+| `sha256` | SHA-256 of the decoded JPEG bytes. |
+| `byteLength` | Decoded JPEG size. `1`–`1572864`. |
+| `data` | Standard Base64 of the JPEG. |
+
+The encoded JSON frame MUST stay within `maxFrameBytes` (2.5 MiB). Receivers MUST drop a frame whose hash, length, MIME, or JPEG magic (`FF D8 FF`) does not match. Frame `data` MUST NOT be logged.
+
+---
+
+## 14. Implementation notes
 
 - JSON: UTF-8, no BOM, `application/json` for HTTP.
 - UUID: lowercase, RFC 4122 variant; version 4 recommended.
 - Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, or image/file chunk `data`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, and `transferId` only.
+- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, image/file chunk `data`, or screen frame `data`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, `transferId`, and `frameId` only.
 
 ---
 
-## 14. Schema index
+## 15. Schema index
 
 | File | Validates |
 | --- | --- |
@@ -886,6 +979,10 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 | [`file.drop.chunk.json`](schemas/file.drop.chunk.json) | Base64 chunk |
 | [`file.drop.complete.json`](schemas/file.drop.complete.json) | Full-file checksum |
 | [`file.drop.cancel.json`](schemas/file.drop.cancel.json) | Cancel in-flight drop |
+| [`screen.start.json`](schemas/screen.start.json) | Start Mac screen stream |
+| [`screen.stop.json`](schemas/screen.stop.json) | Stop Mac screen stream |
+| [`screen.status.json`](schemas/screen.status.json) | Stream / permission state |
+| [`screen.frame.json`](schemas/screen.frame.json) | JPEG screen frame |
 
 Validate with:
 

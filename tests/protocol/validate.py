@@ -31,6 +31,7 @@ ALLOWED_EXPECT = {VALID_EXPECT, SCHEMA_INVALID, INVARIANT_INVALID}
 CLIPBOARD_UPDATE = "clipboard.update"
 CLIPBOARD_IMAGE = "clipboard.image"
 FILE_DROP_CHUNK = "file.drop.chunk"
+SCREEN_FRAME = "screen.frame"
 
 
 def _eprint(msg: str) -> None:
@@ -283,6 +284,43 @@ def file_drop_chunk_invariants(payload: dict[str, Any]) -> list[str]:
     return errors
 
 
+def screen_frame_invariants(payload: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    data = payload.get("data")
+    if not isinstance(data, str):
+        return ["screen.frame: 'data' must be a Base64 string"]
+    try:
+        decoded = base64.b64decode(data, validate=True)
+    except Exception:
+        return ["screen.frame: 'data' is not valid Base64"]
+    expected_len = len(decoded)
+    expected_hash = hashlib.sha256(decoded).hexdigest()
+    if payload.get("byteLength") != expected_len:
+        errors.append(
+            f"byteLength {payload.get('byteLength')!r} != decoded length {expected_len}"
+        )
+    if payload.get("sha256") != expected_hash:
+        errors.append(
+            f"sha256 {payload.get('sha256')!r} != sha256(frame) {expected_hash}"
+        )
+    if decoded[:3] != b"\xff\xd8\xff":
+        errors.append("screen.frame bytes must be a JPEG image")
+    return errors
+
+
+def extract_screen_frame_payloads(schema_name: str, document: Any) -> list[dict[str, Any]]:
+    payloads: list[dict[str, Any]] = []
+    if not isinstance(document, dict):
+        return payloads
+    if schema_name in {SCREEN_FRAME, "screen.frame.json"}:
+        payloads.append(document)
+        return payloads
+    if schema_name in {"envelope", "envelope.json"}:
+        if document.get("type") == SCREEN_FRAME and isinstance(document.get("payload"), dict):
+            payloads.append(document["payload"])
+    return payloads
+
+
 def extract_file_drop_chunk_payloads(schema_name: str, document: Any) -> list[dict[str, Any]]:
     payloads: list[dict[str, Any]] = []
     if not isinstance(document, dict):
@@ -400,6 +438,8 @@ def main() -> int:
                 invariant_errors.extend(clipboard_invariants(payload))
         for payload in extract_file_drop_chunk_payloads(schema_name, document):
             invariant_errors.extend(file_drop_chunk_invariants(payload))
+        for payload in extract_screen_frame_payloads(schema_name, document):
+            invariant_errors.extend(screen_frame_invariants(payload))
 
         # Nested envelope payloads should also match their type schema.
         nested_errors: list[str] = []

@@ -51,6 +51,18 @@ Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Fun
 - [x] Android Quick Settings tile and macOS menu extras
 - [x] Explicit user-granted action allowlist (no silent remote shell)
 
+## v1.5 — Screen view
+
+- [x] `screen.start` / `screen.stop` / `screen.status` / `screen.frame`
+- [x] Capability token `screen.view` in `device.hello`
+- [x] Paired, Bearer-authenticated JPEG stream on the existing WebSocket
+- [x] macOS Screen Recording permission request and missing-permission state
+- [x] Mac **Allow screen view** opt-in, off by default, with a Stop viewing control
+- [x] Android screen view opened from the connected home screen
+- [x] Pinch-zoom, pan, landscape, and a reconnect resume while the viewer stays open
+- [ ] Remote click / keyboard control
+- [ ] Terminal tab
+
 ## Later
 
 | Idea | Notes |

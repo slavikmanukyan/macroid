@@ -75,6 +75,10 @@ class GoldenVectorRoundTripTest {
             "file.drop.chunk" -> roundTrip(document, FileDropChunk.serializer())
             "file.drop.complete" -> roundTrip(document, FileDropComplete.serializer())
             "file.drop.cancel" -> roundTrip(document, FileDropCancel.serializer())
+            "screen.start" -> roundTrip(document, ScreenStart.serializer())
+            "screen.stop" -> roundTrip(document, ScreenStop.serializer())
+            "screen.status" -> roundTrip(document, ScreenStatus.serializer())
+            "screen.frame" -> roundTrip(document, ScreenFrame.serializer())
             else -> error("unhandled schema $schema")
         }
     }

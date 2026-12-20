@@ -1,0 +1,9 @@
+{
+  "id": "screen-start-fps-too-high",
+  "description": "maxFps above 8 is invalid.",
+  "schema": "screen.start",
+  "expect": "schema_invalid",
+  "document": {
+    "maxFps": 30
+  }
+}

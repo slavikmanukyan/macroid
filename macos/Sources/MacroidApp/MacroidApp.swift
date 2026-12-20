@@ -3,6 +3,7 @@ import Foundation
 import MacroidActions
 import MacroidClipboard
 import MacroidDiscovery
+import MacroidScreen
 import MacroidTransport
 import SwiftUI
 
@@ -38,6 +39,7 @@ struct MacroidApp: App {
                 notificationPresenter: notifications,
                 fileDropNotificationPresenter: notifications as? any FileDropNotificationPresenting,
                 actionExecutor: NativeActionExecutor(),
+                screenCapturer: LiveScreenCapturer(),
                 deviceName: deviceName
             )
         )

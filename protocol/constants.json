@@ -32,5 +32,13 @@
   "hmacScheme": "HMAC-SHA256",
   "quickActions": ["lock_mac", "open_url", "pause_media", "toggle_mute"],
   "quickActionCapability": "action.invoke",
-  "maxOpenUrlBytes": 2048
+  "maxOpenUrlBytes": 2048,
+  "screenViewCapability": "screen.view",
+  "maxScreenFrameBytes": 1572864,
+  "maxScreenDimension": 1920,
+  "defaultScreenMaxWidth": 1280,
+  "defaultScreenMaxHeight": 1280,
+  "defaultScreenFps": 3,
+  "maxScreenFps": 8,
+  "defaultScreenJpegQuality": 55
 }

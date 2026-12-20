@@ -33,4 +33,13 @@ public enum MacroidConstants: Sendable {
     public static let maxJSONDepth = 32
     public static let maxConcurrentConnections = 32
     public static let staleFileDropTempAgeSeconds: TimeInterval = 86_400
+    public static let screenViewCapability = "screen.view"
+    public static let maxScreenFrameBytes = 1_572_864
+    public static let maxScreenDimension = 1_920
+    public static let minScreenDimension = 320
+    public static let defaultScreenMaxWidth = 1_280
+    public static let defaultScreenMaxHeight = 1_280
+    public static let defaultScreenFps = 3
+    public static let maxScreenFps = 8
+    public static let defaultScreenJpegQuality = 55
 }

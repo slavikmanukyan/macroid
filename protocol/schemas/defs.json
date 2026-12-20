@@ -57,6 +57,21 @@
       "pattern": "^[A-Za-z0-9+/]+={0,2}$",
       "description": "Standard Base64 of one image chunk (decoded size ≤ maxImageChunkBytes)."
     },
+    "screenMimeType": {
+      "type": "string",
+      "const": "image/jpeg"
+    },
+    "screenFrameBase64": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 2097152,
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "description": "Standard Base64 of one JPEG screen frame (decoded size ≤ maxScreenFrameBytes)."
+    },
+    "screenStatusState": {
+      "type": "string",
+      "enum": ["streaming", "stopped", "permission_required", "unavailable", "error"]
+    },
     "dropFilename": {
       "type": "string",
       "minLength": 1,

@@ -191,11 +191,15 @@ The captured clip still goes through the existing loop guard, sensitive-clip fil
 
 ## Message router
 
-Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, `device`, `file`, `notification`, `action`, `ping`, `pong`). Feature agents register a `MessageHandling` implementation. Unknown namespaces are ignored. Do not add a second socket or a process-wide `onEnvelope` closure.
+Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, `device`, `file`, `notification`, `action`, `screen`, `ping`, `pong`). Feature agents register a `MessageHandling` implementation. Unknown namespaces are ignored. Do not add a second socket or a process-wide `onEnvelope` closure.
 
 ## Capability negotiation
 
-First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. v1.1 adds `clipboard.image` and `clipboard.html`; peers that omit those tokens keep text-only sync. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Unknown future types are ignored by peers that do not implement them.
+First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. v1.1 adds `clipboard.image` and `clipboard.html`; peers that omit those tokens keep text-only sync. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Screen view requires `screen.view` on both hellos and uses `screen.start` / `stop` / `status` / `frame` on the same authenticated WebSocket. Unknown future types are ignored by peers that do not implement them.
+
+## Screen view
+
+The paired phone can open a view-only Mac screen stream from the connected home screen. Screen view is off on the Mac until the user turns on **Allow screen view**. After that opt-in, the Mac captures the main display only after `screen.start`, JPEG-encodes downscaled frames, and sends `screen.frame` on the existing Bearer-authenticated WebSocket. Capture requires macOS Screen Recording permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state. The Mac menu bar shows an eye indicator and a **Stop viewing** button while a phone is watching. The phone viewer supports pinch-zoom, pan, and landscape, and hides the status card while frames are live. If the Tailscale socket reconnects while that screen route is still open and the stream was live or still starting, the phone shows a short reconnecting state and sends `screen.start` again. A Mac **Stop viewing** or opt-out stays in effect until the phone reopens the view. Backgrounding or leaving the route still sends `screen.stop` and does not resume capture. Remote click, keyboard, and a terminal tab are out of scope for this step.
 
 ## Notification mirroring (Android → Mac)
 
@@ -205,7 +209,7 @@ The Mac shows inbound posts as `UNUserNotificationCenter` banners behind `Mirror
 
 ## Heartbeats and reconnect
 
-Either side may `ping` with a UUID `nonce`. The other must `pong` the same nonce. Recommended interval 15s; 45s of silence closes the socket (`4408`) and the Android client reconnects with exponential backoff (cap 30s). After reconnect, the client SHOULD send `clipboard.request` so it catches up without waiting for the next copy.
+Either side may `ping` with a UUID `nonce`. The other must `pong` the same nonce. Recommended interval 15s; 45s of silence closes the socket (`4408`) and the Android client reconnects with exponential backoff (cap 30s). After reconnect, the client SHOULD send `clipboard.request` so it catches up without waiting for the next copy. If the phone screen viewer is still open and the host had not already stopped the stream, the client SHOULD also send `screen.start` again.
 
 ## Failure domains
 

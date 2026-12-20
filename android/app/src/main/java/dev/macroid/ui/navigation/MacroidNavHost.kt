@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -12,6 +13,7 @@ import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.service.MacroidRuntime
 import dev.macroid.ui.PairingScreenPolicy
 import dev.macroid.ui.screens.PairingScreen
+import dev.macroid.ui.screens.ScreenScreen
 import dev.macroid.ui.screens.SettingsScreen
 import dev.macroid.ui.screens.StatusScreen
 import kotlinx.coroutines.launch
@@ -20,6 +22,7 @@ object Routes {
     const val STATUS = "status"
     const val PAIRING = "pairing"
     const val SETTINGS = "settings"
+    const val SCREEN = "screen"
 }
 
 @Composable
@@ -59,7 +62,21 @@ fun MacroidNavHost(
                 onCancelFileDrop = { scope.launch { MacroidRuntime.cancelFileDrop() } },
                 onQuickAction = { action -> MacroidRuntime.invokeQuickAction(action) },
                 onOpenUrl = { url -> MacroidRuntime.invokeQuickAction("open_url", url) },
+                onOpenScreen = {
+                    navController.navigate(Routes.SCREEN)
+                },
                 onFeedbackShown = { MacroidRuntime.clearFeedback() }
+            )
+        }
+        composable(Routes.SCREEN) {
+            LifecycleStartEffect(Unit) {
+                MacroidRuntime.openScreenView()
+                onStopOrDispose { MacroidRuntime.closeScreenView() }
+            }
+            ScreenScreen(
+                state = state,
+                frameBytes = MacroidRuntime.latestScreenFrameBytes(),
+                onBack = { navController.popBackStack() }
             )
         }
         composable(Routes.PAIRING) {

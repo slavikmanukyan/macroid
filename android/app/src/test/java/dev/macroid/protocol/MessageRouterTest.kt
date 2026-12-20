@@ -13,6 +13,7 @@ class MessageRouterTest {
         assertEquals("file", MessageRouter.namespaceOf("file.drop.offer"))
         assertEquals("ping", MessageRouter.namespaceOf("ping"))
         assertEquals("device", MessageRouter.namespaceOf("device.hello"))
+        assertEquals("screen", MessageRouter.namespaceOf("screen.frame"))
     }
 
     @Test
