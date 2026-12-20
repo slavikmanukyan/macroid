@@ -87,6 +87,27 @@ final class LiveShellRunnerTests: XCTestCase {
         XCTAssertTrue(box.stdout.contains(reported))
         XCTAssertEqual(second.workingDirectory, reported)
     }
+
+    func testCommandCannotWriteWorkingDirectoryPipe() async throws {
+        let runner = LiveShellRunner()
+        let result = try await runner.run(command: "printf '/tmp\\n' >&3", workingDirectory: home) { _, _ in }
+        let reported = try XCTUnwrap(result.workingDirectory)
+        XCTAssertEqual(reported, home)
+        XCTAssertFalse(reported.hasSuffix("/tmp") || reported.hasSuffix("/private/tmp"))
+    }
+
+    func testDaemonLeavingProcessGroupDoesNotBlockWorkingDirectoryRead() async throws {
+        let runner = LiveShellRunner()
+        let started = Date()
+        let result = try await runner.run(
+            command: "python3 -c 'import os,time; os.setsid(); time.sleep(8)'",
+            workingDirectory: home
+        ) { _, _ in }
+        XCTAssertEqual(result.exitCode, 0)
+        XCTAssertEqual(result.workingDirectory, home)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+        XCTAssertFalse(runner.isRunning)
+    }
 }
 
 private final class OutputBox: @unchecked Sendable {

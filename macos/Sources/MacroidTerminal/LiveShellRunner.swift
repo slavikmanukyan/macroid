@@ -307,7 +307,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         let script = """
         cwd="${MACROID_TERMINAL_CWD:-$HOME}"
         cd -- "$cwd" || cd -- "$HOME" || exit 1
-        eval "$MACROID_TERMINAL_COMMAND"
+        eval "$MACROID_TERMINAL_COMMAND" 3>&-
         macroid_status=$?
         pwd -P >&3
         exit $macroid_status
@@ -323,11 +323,46 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         return FileManager.default.homeDirectoryForCurrentUser.path
     }
 
-    private static func readWorkingDirectory(from pipe: Pipe) -> String? {
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    private static func readWorkingDirectory(from pipe: Pipe, timeout: TimeInterval = 0.5) -> String? {
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        if flags >= 0 {
+            _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        }
+        var data = Data()
+        let deadline = Date().addingTimeInterval(timeout)
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while Date() < deadline && data.count <= MacroidConstants.maxTerminalCommandChars {
+            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let remainingMs = Int32(max(1, deadline.timeIntervalSinceNow * 1000))
+            let ready = poll(&descriptor, 1, remainingMs)
+            if ready == 0 {
+                break
+            }
+            if ready < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            let count = buffer.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return read(fd, base, raw.count)
+            }
+            if count > 0 {
+                data.append(contentsOf: buffer.prefix(count))
+                continue
+            }
+            if count == 0 {
+                break
+            }
+            if errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK {
+                continue
+            }
+            break
+        }
         let text = String(decoding: data, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+        guard !text.isEmpty, text.count <= MacroidConstants.maxTerminalCommandChars else { return nil }
+        return text
     }
 
     private func withLock<T>(_ body: () -> T) -> T {
