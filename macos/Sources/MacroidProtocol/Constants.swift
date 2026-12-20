@@ -46,4 +46,8 @@ public enum MacroidConstants: Sendable {
     public static let maxTerminalCommandChars = 4_096
     public static let maxTerminalOutputChunkChars = 8_192
     public static let maxTerminalOutputBytes = 524_288
+    public static let screenControlCapability = "screen.control"
+    public static let maxScreenKeyChars = 32
+    public static let maxScreenKeyTextChars = 256
+    public static let maxScreenPointerScrollDelta = 100.0
 }

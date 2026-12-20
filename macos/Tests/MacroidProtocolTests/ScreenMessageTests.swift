@@ -5,8 +5,12 @@ final class ScreenMessageTests: XCTestCase {
     func testScreenViewIsAdvertised() {
         XCTAssertTrue(DeviceHello.v1Capabilities.contains(DeviceHello.screenView))
         XCTAssertTrue(DeviceHello.v11Capabilities.contains("screen.view"))
+        XCTAssertTrue(DeviceHello.v1Capabilities.contains(DeviceHello.screenControl))
         XCTAssertEqual(MessageType.screenStart.rawValue, "screen.start")
+        XCTAssertEqual(MessageType.screenControl.rawValue, "screen.control")
+        XCTAssertEqual(MessageType.screenControlStatus.rawValue, "screen.control.status")
         XCTAssertEqual(MessageRouter.namespace(of: "screen.frame"), "screen")
+        XCTAssertEqual(MessageRouter.namespace(of: "screen.pointer"), "screen")
     }
 
     func testScreenStartClampsOutOfRangeRequests() {

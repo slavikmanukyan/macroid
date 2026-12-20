@@ -164,6 +164,8 @@ struct AppSettings: Equatable, Sendable {
     var allowScreenView: Bool
     /// Phone terminal stays denied until the user enables it.
     var allowPhoneTerminal: Bool
+    /// Pointer and keyboard control stays denied until the user enables it.
+    var allowScreenControl: Bool
 
     static let `default` = AppSettings(
         autoSync: true,
@@ -175,7 +177,8 @@ struct AppSettings: Equatable, Sendable {
         maxImageDimension: MacroidConstants.maxClipboardImageDimension,
         allowedActions: [],
         allowScreenView: false,
-        allowPhoneTerminal: false
+        allowPhoneTerminal: false,
+        allowScreenControl: false
     )
 
     static func sanitizedImageBytes(_ value: Int) -> Int {

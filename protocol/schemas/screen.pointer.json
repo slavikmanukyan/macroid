@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/screen.pointer.json",
+  "title": "screen.pointer payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["action", "x", "y"],
+  "properties": {
+    "action": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/screenPointerAction"
+    },
+    "x": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/normalizedUnit"
+    },
+    "y": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/normalizedUnit"
+    },
+    "button": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/screenPointerButton"
+    },
+    "clickCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "deltaX": {
+      "type": "number",
+      "minimum": -100,
+      "maximum": 100
+    },
+    "deltaY": {
+      "type": "number",
+      "minimum": -100,
+      "maximum": 100
+    }
+  }
+}

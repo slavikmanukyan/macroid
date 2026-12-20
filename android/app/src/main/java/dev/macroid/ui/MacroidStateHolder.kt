@@ -210,6 +210,19 @@ class MacroidStateHolder(
         )
     }
 
+    fun setScreenControlStatus(status: String?, reason: String?) {
+        replace(
+            _state.value.copy(
+                screenControlStatus = status,
+                screenControlReason = reason
+            )
+        )
+    }
+
+    fun setScreenKeyboardDraft(text: String) {
+        replace(_state.value.copy(screenKeyboardDraft = text.take(256)))
+    }
+
     fun noteScreenFrame(width: Int, height: Int) {
         replace(
             _state.value.copy(
@@ -363,7 +376,10 @@ class MacroidStateHolder(
                 screenFrameWidth = null,
                 screenFrameHeight = null,
                 screenFrameNonce = 0,
-                screenReconnecting = false
+                screenReconnecting = false,
+                screenControlStatus = null,
+                screenControlReason = null,
+                screenKeyboardDraft = ""
             )
         )
     }

@@ -1,0 +1,7 @@
+{
+  "id": "screen-control-missing-enabled",
+  "description": "screen.control requires enabled.",
+  "schema": "screen.control",
+  "expect": "schema_invalid",
+  "document": {}
+}

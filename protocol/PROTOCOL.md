@@ -202,6 +202,10 @@ v1 registered types:
 | `terminal.stop` | Android → macOS | [`terminal.stop.json`](schemas/terminal.stop.json) |
 | `terminal.output` | macOS → Android | [`terminal.output.json`](schemas/terminal.output.json) |
 | `terminal.status` | macOS → Android | [`terminal.status.json`](schemas/terminal.status.json) |
+| `screen.control` | Android → macOS | [`screen.control.json`](schemas/screen.control.json) |
+| `screen.control.status` | macOS → Android | [`screen.control.status.json`](schemas/screen.control.status.json) |
+| `screen.pointer` | Android → macOS | [`screen.pointer.json`](schemas/screen.pointer.json) |
+| `screen.key` | Android → macOS | [`screen.key.json`](schemas/screen.key.json) |
 
 Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dispatch is by **namespace** (`clipboard`, `device`, `file`, …) so feature modules can register independently. This is how v1 peers stay compatible when a v1.1 peer sends `clipboard.image` or `file.drop.offer`.
 
@@ -261,8 +265,9 @@ v1 capability tokens:
 | `file.drop` | Send/receive `file.drop.*` on the same WebSocket. |
 | `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
 | `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
-| `screen.view` | Send/receive `screen.start` / `screen.stop` / `screen.status` / `screen.frame` for a view-only Mac screen stream. |
+| `screen.view` | Send/receive `screen.start` / `screen.stop` / `screen.status` / `screen.frame` for a Mac screen stream. |
 | `terminal.shell` | Send/receive `terminal.run` / `terminal.stop` / `terminal.output` / `terminal.status` so the paired phone can run a Mac shell command. |
+| `screen.control` | Send/receive `screen.control` / `screen.control.status` / `screen.pointer` / `screen.key` so the paired phone can click and type on the viewed Mac screen. |
 
 Intersection rules:
 
@@ -278,6 +283,7 @@ Intersection rules:
 10. Quick actions are enabled only when **both** hellos include `action.invoke`. The Mac still default-denies each catalog action until the user grants it.
 11. Screen view is enabled only when **both** hellos include `screen.view`. Missing `screen.view` MUST NOT close the socket. Peers that omit the token MUST ignore `screen.*` types.
 12. The phone terminal is enabled only when **both** hellos include `terminal.shell`. Missing `terminal.shell` MUST NOT close the socket. Peers that omit the token MUST ignore `terminal.*` types. The Mac MUST still default-deny shell commands until the user enables the phone terminal in Settings.
+13. Screen control is enabled only when **both** hellos include `screen.control`. Missing `screen.control` MUST NOT close the socket. Peers that omit the token MUST ignore `screen.control`, `screen.control.status`, `screen.pointer`, and `screen.key`. The Mac MUST still default-deny pointer and keyboard injection until the user enables **Allow screen control**. View-only `screen.view` MUST keep working when `screen.control` is absent or denied.
 
 ---
 
@@ -862,7 +868,7 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 
 ## 13. Screen view
 
-View-only streaming of the Mac display to the paired phone. Both peers MUST advertise capability `screen.view`. Frames stay on the existing authenticated WebSocket. Screen view does **not** include remote click or keyboard control. The phone terminal is a separate feature ([§14](#14-phone-terminal)).
+Streaming of the Mac display to the paired phone. Both peers MUST advertise capability `screen.view`. Frames stay on the existing authenticated WebSocket. Screen view by itself is view-only. Pointer and keyboard control is a separate opt-in feature ([§15](#15-screen-control)). The phone terminal is a separate feature ([§14](#14-phone-terminal)).
 
 The host MUST require a valid pairing Bearer token on `/v1/ws` before any `screen.*` message is accepted. The Mac user MUST opt in with **Allow screen view**, which is off by default. If screen view is off, the host MUST reply `screen.status` `{ "state": "unavailable", "reason": "disabled_on_host" }` and MUST NOT request Screen Recording permission or start capture. Capture MUST NOT start until the phone sends `screen.start`. The host MUST stop capture when it receives `screen.stop`, the session disconnects, the phone unpairs, the Mac user turns screen view off, or the Mac user presses **Stop viewing**. After a reconnect, the phone SHOULD send `screen.start` again only while its screen viewer is still open and the host has not already stopped the stream. The phone MUST NOT send `screen.start` to resume capture while the app is backgrounded, the viewer is closed, or the Mac user has pressed **Stop viewing** or turned screen view off.
 
@@ -949,7 +955,7 @@ The encoded JSON frame MUST stay within `maxFrameBytes` (2.5 MiB). Receivers MUS
 
 ## 14. Phone terminal
 
-The paired phone can type a command, see stdout/stderr, and stop a running command. Both peers MUST advertise capability `terminal.shell`. Messages stay on the existing authenticated WebSocket. This is **not** remote click or keyboard control of the Mac GUI.
+The paired phone can type a command, see stdout/stderr, and stop a running command. Both peers MUST advertise capability `terminal.shell`. Messages stay on the existing authenticated WebSocket. This is **not** remote click or keyboard control of the Mac GUI. Pointer and keyboard control is specified in [§15](#15-screen-control).
 
 The host MUST require a valid pairing Bearer token on `/v1/ws` before any `terminal.*` message is accepted. Unpaired tailnet peers MUST receive **401** and MUST NOT start a shell. The Mac MUST default-deny the phone terminal until the user enables **Allow phone terminal** in Settings. While it is disabled, the host MUST reply `terminal.status` with `state: "permission_required"` and `reason: "terminal_disabled"` and MUST NOT spawn a process.
 
@@ -1051,18 +1057,126 @@ The host SHOULD stream output as it is produced. Combined stdout+stderr for one 
 
 ---
 
-## 15. Implementation notes
+## 15. Screen control
+
+Pointer and keyboard control of the Mac from the paired phone, using the existing `screen.view` stream. Both peers MUST advertise capability `screen.control`. Messages stay on the existing authenticated WebSocket. The host MUST NOT open a second port or transport.
+
+The host MUST require a valid pairing Bearer token on `/v1/ws` before any `screen.control`, `screen.pointer`, or `screen.key` message is accepted. Unpaired tailnet peers MUST receive **401** and MUST NOT inject input.
+
+The Mac user MUST opt in with **Allow screen control**, which is off by default. If screen control is off, the host MUST reply `screen.control.status` `{ "state": "unavailable", "reason": "disabled_on_host" }` and MUST NOT request Accessibility permission or inject input. Screen view MAY still stream when control is off.
+
+macOS Accessibility permission is required after the host user has opted in. If it is missing, the host MUST request it and MUST reply `screen.control.status` with `state: "permission_required"` and `reason: "accessibility_denied"` until injection can succeed. The host MUST NOT inject pointer or keyboard events while permission is missing.
+
+Control MUST require an active `screen.view` stream from the same paired session. If the stream is not running, the host MUST reply `unavailable` / `screen_not_streaming` and MUST ignore `screen.pointer` and `screen.key`. The host MUST stop control when it receives `screen.control` `{ "enabled": false }`, `screen.stop`, the session disconnects, the phone unpairs, the Mac user turns screen control or screen view off, or the Mac user presses **Stop viewing**.
+
+Pointer `x` and `y` are normalized to the viewed main display: `0` is the left/top edge and `1` is the right/bottom edge. The host MUST map those values onto the same display the stream captures.
+
+Key `text` and `key` values MUST NOT be logged.
+
+### 15.1 Flow
+
+```
+phone                          Mac
+  |  screen.start                |
+  |----------------------------->|
+  |  screen.status streaming     |
+  |<-----------------------------|
+  |  screen.control enabled      |
+  |----------------------------->|
+  |  screen.control.status ready |
+  |<-----------------------------|
+  |  screen.pointer / screen.key |
+  |----------------------------->|
+  |  screen.control disabled     |
+  |----------------------------->|
+  |  screen.control.status       |
+  |<-----------------------------|
+```
+
+### 15.2 `screen.control`
+
+```json
+{
+  "enabled": true
+}
+```
+
+`enabled: true` asks the host to start accepting pointer and keyboard events. `enabled: false` stops control. The host SHOULD reply `screen.control.status`.
+
+### 15.3 `screen.control.status`
+
+```json
+{
+  "state": "permission_required",
+  "reason": "accessibility_denied"
+}
+```
+
+| `state` | Meaning |
+| --- | --- |
+| `ready` | Control is active. The host will inject valid pointer and key events. |
+| `stopped` | Control is not active. |
+| `permission_required` | macOS Accessibility is not granted. |
+| `unavailable` | Control cannot start (opt-in off, capability missing, screen view disabled, stream not running, or host error). |
+| `error` | Control started and then failed. |
+
+`reason` is an optional snake_case token (`disabled_on_host`, `accessibility_denied`, `capability_missing`, `screen_view_disabled`, `screen_not_streaming`, `session_inactive`, `injection_failed`).
+
+### 15.4 `screen.pointer`
+
+```json
+{
+  "action": "click",
+  "x": 0.42,
+  "y": 0.31,
+  "button": "left",
+  "clickCount": 1
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `action` | `move`, `down`, `up`, `click`, or `scroll`. |
+| `x` / `y` | Normalized display coordinates. Inclusive `0`–`1`. |
+| `button` | Optional. `left`, `right`, or `middle`. Default `left`. |
+| `clickCount` | Optional. `1`–`3`. Default `1`. Used with `click`, `down`, and `up`. |
+| `deltaX` / `deltaY` | Optional scroll deltas. Each MUST be in `-100`–`100`. Used with `scroll`. |
+
+The host MUST ignore a pointer event that fails these checks. The host SHOULD drop excess `move` events rather than stall the screen stream.
+
+### 15.5 `screen.key`
+
+```json
+{
+  "action": "press",
+  "key": "Enter",
+  "modifiers": ["command"]
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `action` | `down`, `up`, or `press` (`press` is down then up). |
+| `key` | Optional named key or single character. 1–32 characters. Examples: `a`, `Enter`, `Backspace`, `Tab`, `Escape`, `ArrowLeft`. |
+| `text` | Optional Unicode text to type. 1–256 characters. Used for phone IME input. |
+| `modifiers` | Optional unique list of `shift`, `control`, `option`, `command`. |
+
+At least one of `key` or `text` MUST be present. The host MUST ignore a key event that fails these checks.
+
+---
+
+## 16. Implementation notes
 
 - JSON: UTF-8, no BOM, `application/json` for HTTP.
 - UUID: lowercase, RFC 4122 variant; version 4 recommended.
 - Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, image/file chunk `data`, screen frame `data`, terminal `command`, terminal output `text`, or phone terminal history. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, `transferId`, `frameId`, and `commandId` only.
+- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, image/file chunk `data`, screen frame `data`, terminal `command`, terminal output `text`, phone terminal history, `screen.key` `key` / `text`, or typed characters. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, `transferId`, `frameId`, and `commandId` only.
 
 ---
 
-## 16. Schema index
+## 17. Schema index
 
 | File | Validates |
 | --- | --- |
@@ -1097,6 +1211,10 @@ The host SHOULD stream output as it is produced. Combined stdout+stderr for one 
 | [`terminal.stop.json`](schemas/terminal.stop.json) | Stop a running command |
 | [`terminal.output.json`](schemas/terminal.output.json) | stdout/stderr chunk |
 | [`terminal.status.json`](schemas/terminal.status.json) | Command / permission state |
+| [`screen.control.json`](schemas/screen.control.json) | Start or stop Mac screen control |
+| [`screen.control.status.json`](schemas/screen.control.status.json) | Control / permission state |
+| [`screen.pointer.json`](schemas/screen.pointer.json) | Normalized pointer event |
+| [`screen.key.json`](schemas/screen.key.json) | Keyboard event |
 
 Validate with:
 

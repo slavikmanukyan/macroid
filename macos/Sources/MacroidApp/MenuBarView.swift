@@ -1,5 +1,6 @@
 import AppKit
 import MacroidProtocol
+import MacroidControl
 import MacroidScreen
 import MacroidTerminal
 import SwiftUI
@@ -153,7 +154,41 @@ struct MenuBarView: View {
 
     @ViewBuilder
     private var screenPermissionBanner: some View {
-        if model.allowScreenView && !model.screenRecordingGranted {
+        if model.allowScreenControl && !model.accessibilityGranted {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Accessibility required")
+                    .font(.subheadline.weight(.semibold))
+                Text(ScreenControlPermissionCopy.missing)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Grant Accessibility…") {
+                    model.requestAccessibilityPermission()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .contain)
+        } else if model.screenControlActive {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Phone is controlling this Mac")
+                    .font(.subheadline.weight(.semibold))
+                Text(ScreenControlPermissionCopy.active)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Stop viewing") {
+                    model.stopScreenViewFromHost()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .contain)
+        } else if model.allowScreenView && !model.screenRecordingGranted {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Screen Recording required")
                     .font(.subheadline.weight(.semibold))

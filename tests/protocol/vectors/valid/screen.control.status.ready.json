@@ -1,0 +1,9 @@
+{
+  "id": "screen-control-status-ready",
+  "description": "Host reports that remote control is active.",
+  "schema": "screen.control.status",
+  "expect": "valid",
+  "document": {
+    "state": "ready"
+  }
+}

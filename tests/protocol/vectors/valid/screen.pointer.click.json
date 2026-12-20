@@ -1,0 +1,13 @@
+{
+  "id": "screen-pointer-click",
+  "description": "Normalized left click on the viewed Mac display.",
+  "schema": "screen.pointer",
+  "expect": "valid",
+  "document": {
+    "action": "click",
+    "x": 0.42,
+    "y": 0.31,
+    "button": "left",
+    "clickCount": 1
+  }
+}

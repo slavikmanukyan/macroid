@@ -1,0 +1,9 @@
+{
+  "id": "screen-control-disable",
+  "description": "Paired phone asks the Mac to stop pointer and keyboard control.",
+  "schema": "screen.control",
+  "expect": "valid",
+  "document": {
+    "enabled": false
+  }
+}

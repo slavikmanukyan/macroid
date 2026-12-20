@@ -1,0 +1,9 @@
+{
+  "id": "screen-control-status-bad-state",
+  "description": "Unknown screen.control.status state is invalid.",
+  "schema": "screen.control.status",
+  "expect": "schema_invalid",
+  "document": {
+    "state": "controlling"
+  }
+}

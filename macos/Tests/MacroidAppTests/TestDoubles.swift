@@ -3,6 +3,7 @@ import Foundation
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
+import MacroidControl
 import MacroidScreen
 import MacroidTerminal
 import MacroidTransport
@@ -177,6 +178,43 @@ final class FakeScreenCapturer: ScreenCapturing, @unchecked Sendable {
             throw ScreenCaptureError.encodeFailed
         }
         return CapturedScreenFrame(jpeg: jpeg, width: min(32, maxWidth), height: min(24, maxHeight))
+    }
+}
+
+final class FakeInputInjector: InputInjecting, @unchecked Sendable {
+    var granted: Bool
+    var requestCalls = 0
+    var pointerEvents: [ScreenPointer] = []
+    var keyEvents: [ScreenKey] = []
+    var failNextInjection = false
+
+    init(granted: Bool) {
+        self.granted = granted
+    }
+
+    func hasPermission() -> Bool { granted }
+
+    func requestPermission() -> Bool {
+        requestCalls += 1
+        return granted
+    }
+
+    func injectPointer(_ event: ScreenPointer) throws {
+        if failNextInjection {
+            failNextInjection = false
+            throw InputInjectionError.injectionFailed
+        }
+        guard granted else { throw InputInjectionError.permissionDenied }
+        pointerEvents.append(event)
+    }
+
+    func injectKey(_ event: ScreenKey) throws {
+        if failNextInjection {
+            failNextInjection = false
+            throw InputInjectionError.injectionFailed
+        }
+        guard granted else { throw InputInjectionError.permissionDenied }
+        keyEvents.append(event)
     }
 }
 

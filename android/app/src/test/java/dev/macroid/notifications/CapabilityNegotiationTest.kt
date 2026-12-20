@@ -21,6 +21,7 @@ class CapabilityNegotiationTest {
         assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.FILE_DROP))
         assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.SCREEN_VIEW))
         assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.TERMINAL_SHELL))
+        assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.SCREEN_CONTROL))
     }
 
     @Test

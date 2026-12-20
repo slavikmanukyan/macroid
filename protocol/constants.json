@@ -44,5 +44,9 @@
   "terminalShellCapability": "terminal.shell",
   "maxTerminalCommandChars": 4096,
   "maxTerminalOutputChunkChars": 8192,
-  "maxTerminalOutputBytes": 524288
+  "maxTerminalOutputBytes": 524288,
+  "screenControlCapability": "screen.control",
+  "maxScreenKeyChars": 32,
+  "maxScreenKeyTextChars": 256,
+  "maxScreenPointerScrollDelta": 100
 }
