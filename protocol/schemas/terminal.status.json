@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/terminal.status.json",
+  "title": "terminal.status payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["state"],
+  "properties": {
+    "commandId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "state": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/terminalStatusState"
+    },
+    "exitCode": {
+      "type": "integer"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    }
+  }
+}

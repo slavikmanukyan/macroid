@@ -1,0 +1,7 @@
+{
+  "id": "terminal-stop-empty",
+  "description": "terminal.stop may omit commandId to stop the current command.",
+  "schema": "terminal.stop",
+  "expect": "valid",
+  "document": {}
+}

@@ -69,7 +69,8 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 | File drop / AirDrop-style send | |
 | Notification mirroring (Android → Mac, redacted by default) | |
 | Allowlisted quick actions | |
-| View-only Mac screen stream | Remote click / keyboard, terminal tab |
+| View-only Mac screen stream | Remote click / keyboard |
+| Paired phone Mac terminal | |
 | Capability negotiation (`device.hello`) | |
 | SHA-256 loop prevention | |
 | Heartbeats, health, Tailscale bind policy | |
@@ -84,6 +85,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 - **Clipboard privacy:** password-manager bundle/package IDs are excluded; a `sensitive` flag can skip writing secrets. Details in [`docs/SECURITY.md`](docs/SECURITY.md).
 - **Notification privacy:** mirroring is off by default. Message bodies stay hidden unless **Full notification text** is enabled.
 - **Optional Shizuku auto-sync:** off by default. Setup notes: [`docs/SHIZUKU.md`](docs/SHIZUKU.md).
+- **Phone terminal:** off by default. The paired phone can run Mac shell commands only after **Allow phone terminal** is enabled in Macroid Settings → Terminal.
 
 ## Quick start
 

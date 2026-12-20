@@ -232,4 +232,20 @@
     <string name="mac_screen_error">The Mac screen stream stopped because capture failed.</string>
     <string name="mac_screen_stopped">The Mac screen stream is stopped.</string>
     <string name="mac_screen_disconnected">Connect to the paired Mac before viewing its screen.</string>
+    <string name="mac_terminal">Mac terminal</string>
+    <string name="mac_terminal_status">Terminal</string>
+    <string name="mac_terminal_command_hint">Command to run on the Mac</string>
+    <string name="mac_terminal_run">Run</string>
+    <string name="mac_terminal_stop">Stop</string>
+    <string name="mac_terminal_output_empty">Command output appears here.</string>
+    <string name="mac_terminal_idle">Type a command and tap Run. Output from the Mac shell appears below.</string>
+    <string name="mac_terminal_running">Command running on the Mac…</string>
+    <string name="mac_terminal_finished">Command finished with exit code %1$d.</string>
+    <string name="mac_terminal_failed">Command failed with exit code %1$d.</string>
+    <string name="mac_terminal_stopped">Command stopped.</string>
+    <string name="mac_terminal_permission_required">Phone terminal is off on the Mac. On the Mac, open Macroid Settings → Terminal and enable Allow phone terminal.</string>
+    <string name="mac_terminal_unavailable">The paired Mac cannot run a terminal command right now.</string>
+    <string name="mac_terminal_busy">A command is already running on the Mac. Stop it before starting another.</string>
+    <string name="mac_terminal_error">The Mac could not start the shell for this command.</string>
+    <string name="mac_terminal_disconnected">Connect to the paired Mac before using the terminal.</string>
 </resources>

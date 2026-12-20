@@ -52,7 +52,7 @@ Optional v1 HMAC (`X-Macroid-Signature`) is specified in PROTOCOL.md §7.5 so we
 
 ## Quick actions
 
-Remote actions are a fixed catalog (`lock_mac`, `pause_media`, `open_url`, `toggle_mute`). There is no remote shell. The Mac default-denies every action until the user grants it in Settings. `open_url` accepts only `http://` and `https://` URLs; `file:`, `javascript:`, `ssh:`, and custom schemes are rejected before the OS opener runs.
+Remote actions are a fixed catalog (`lock_mac`, `pause_media`, `open_url`, `toggle_mute`). Quick actions never carry an arbitrary command string. The Mac default-denies every action until the user grants it in Settings. `open_url` accepts only `http://` and `https://` URLs; `file:`, `javascript:`, `ssh:`, and custom schemes are rejected before the OS opener runs.
 
 ## Clipboard privacy
 
@@ -76,7 +76,11 @@ v1 does not inspect *content* for password-shaped strings (too many false positi
 
 ## Screen view
 
-The Mac screen stream is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start capture. **Allow screen view** is off by default; a paired phone cannot start capture until the Mac user opts in. Frames travel as JPEG on the existing Tailscale connection; Macroid does not open a second port. Capture starts only after the phone sends `screen.start` and stops on `screen.stop`, disconnect, unpair, or a Stop viewing action on the Mac. If the phone is still on the screen route when the Tailscale socket reconnects, and the Mac user has not stopped viewing or turned screen view off, it may send `screen.start` again on the same paired session. It must not resume capture after the app is backgrounded, the route is closed, or the Mac user ends the stream. macOS Screen Recording permission is required after opt-in; without it the host sends no frames and reports `permission_required`. The phone sets `FLAG_SECURE` while the screen view is open. Zoom and pan stay on the phone. This step is view-only: there is no remote click, keyboard, or shell. Frame bytes are never logged.
+The Mac screen stream is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start capture. **Allow screen view** is off by default; a paired phone cannot start capture until the Mac user opts in. Frames travel as JPEG on the existing Tailscale connection; Macroid does not open a second port. Capture starts only after the phone sends `screen.start` and stops on `screen.stop`, disconnect, unpair, or a Stop viewing action on the Mac. If the phone is still on the screen route when the Tailscale socket reconnects, and the Mac user has not stopped viewing or turned screen view off, it may send `screen.start` again on the same paired session. It must not resume capture after the app is backgrounded, the route is closed, or the Mac user ends the stream. macOS Screen Recording permission is required after opt-in; without it the host sends no frames and reports `permission_required`. The phone sets `FLAG_SECURE` while the screen view is open. Zoom and pan stay on the phone. This step is view-only: there is no remote click or keyboard. Frame bytes are never logged.
+
+## Phone terminal
+
+The phone terminal is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start a shell. The Mac default-denies the feature until the user enables **Allow phone terminal** in Settings → Terminal. Commands run as the Macroid process user in the login shell, with the working directory set to the home folder. One command runs at a time. The host stops the process on `terminal.stop`, disconnect, or unpair. Command text and output are never logged.
 
 ## File drop
 

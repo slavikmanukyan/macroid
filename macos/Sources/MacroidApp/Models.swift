@@ -162,6 +162,8 @@ struct AppSettings: Equatable, Sendable {
     var allowedActions: [String]
     /// Host opt-in for the paired phone to view this Mac. Off until the user enables it.
     var allowScreenView: Bool
+    /// Phone terminal stays denied until the user enables it.
+    var allowPhoneTerminal: Bool
 
     static let `default` = AppSettings(
         autoSync: true,
@@ -172,7 +174,8 @@ struct AppSettings: Equatable, Sendable {
         maxImageBytes: MacroidConstants.maxClipboardImageBytes,
         maxImageDimension: MacroidConstants.maxClipboardImageDimension,
         allowedActions: [],
-        allowScreenView: false
+        allowScreenView: false,
+        allowPhoneTerminal: false
     )
 
     static func sanitizedImageBytes(_ value: Int) -> Int {

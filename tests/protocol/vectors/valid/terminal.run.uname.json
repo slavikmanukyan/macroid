@@ -1,0 +1,10 @@
+{
+  "id": "terminal-run-uname",
+  "description": "Paired phone asks the Mac to run a shell command.",
+  "schema": "terminal.run",
+  "expect": "valid",
+  "document": {
+    "commandId": "550e8400-e29b-41d4-a716-446655440401",
+    "command": "uname -a"
+  }
+}

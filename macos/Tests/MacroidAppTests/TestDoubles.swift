@@ -4,6 +4,7 @@ import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
 import MacroidScreen
+import MacroidTerminal
 import MacroidTransport
 
 final class InMemoryTokenStore: TokenStoring, @unchecked Sendable {
@@ -176,5 +177,44 @@ final class FakeScreenCapturer: ScreenCapturing, @unchecked Sendable {
             throw ScreenCaptureError.encodeFailed
         }
         return CapturedScreenFrame(jpeg: jpeg, width: min(32, maxWidth), height: min(24, maxHeight))
+    }
+}
+
+final class FakeShellRunner: ShellRunning, @unchecked Sendable {
+    var runCalls = 0
+    var stopCalls = 0
+    var lastCommand: String?
+    var stdout = "ok\n"
+    var stderr = ""
+    var exitCode: Int32 = 0
+    var holdUntilStop = false
+    private var stopped = false
+    private var running = false
+
+    var isRunning: Bool { running }
+
+    func run(
+        command: String,
+        onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
+    ) async throws -> ShellRunResult {
+        runCalls += 1
+        lastCommand = command
+        running = true
+        stopped = false
+        if !stdout.isEmpty { await onOutput(.stdout, stdout) }
+        if !stderr.isEmpty { await onOutput(.stderr, stderr) }
+        if holdUntilStop {
+            while !stopped {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
+        running = false
+        return ShellRunResult(exitCode: exitCode, stopped: stopped)
+    }
+
+    func stop() {
+        stopCalls += 1
+        stopped = true
+        running = false
     }
 }

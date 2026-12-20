@@ -96,6 +96,7 @@ fun StatusScreen(
     onQuickAction: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenScreen: () -> Unit = {},
+    onOpenTerminal: () -> Unit = {},
     onRetryConnection: () -> Unit = {},
     onFeedbackShown: () -> Unit = {}
 ) {
@@ -165,6 +166,13 @@ fun StatusScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.view_mac_screen))
+                }
+                OutlinedButton(
+                    onClick = onOpenTerminal,
+                    enabled = state.connection == ConnectionStatus.CONNECTED && state.syncEnabled && !state.paused,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.mac_terminal))
                 }
             }
             TransferCard(

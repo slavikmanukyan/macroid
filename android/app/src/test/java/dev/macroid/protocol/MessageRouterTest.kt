@@ -14,6 +14,7 @@ class MessageRouterTest {
         assertEquals("ping", MessageRouter.namespaceOf("ping"))
         assertEquals("device", MessageRouter.namespaceOf("device.hello"))
         assertEquals("screen", MessageRouter.namespaceOf("screen.frame"))
+        assertEquals("terminal", MessageRouter.namespaceOf("terminal.run"))
     }
 
     @Test

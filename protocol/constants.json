@@ -40,5 +40,9 @@
   "defaultScreenMaxHeight": 1280,
   "defaultScreenFps": 3,
   "maxScreenFps": 8,
-  "defaultScreenJpegQuality": 55
+  "defaultScreenJpegQuality": 55,
+  "terminalShellCapability": "terminal.shell",
+  "maxTerminalCommandChars": 4096,
+  "maxTerminalOutputChunkChars": 8192,
+  "maxTerminalOutputBytes": 524288
 }

@@ -1,0 +1,12 @@
+{
+  "id": "terminal-output-bad-stream",
+  "description": "terminal.output stream must be stdout or stderr.",
+  "schema": "terminal.output",
+  "expect": "schema_invalid",
+  "document": {
+    "commandId": "550e8400-e29b-41d4-a716-446655440401",
+    "stream": "stdin",
+    "seq": 0,
+    "text": "nope"
+  }
+}

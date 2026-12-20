@@ -1,6 +1,7 @@
 import AppKit
 import MacroidProtocol
 import MacroidScreen
+import MacroidTerminal
 import SwiftUI
 
 private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
@@ -9,6 +10,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case notifications
     case quickActions
     case screen
+    case terminal
     case devices
     case advanced
 
@@ -21,6 +23,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "Notifications"
         case .quickActions: return "Quick Actions"
         case .screen: return "Screen"
+        case .terminal: return "Terminal"
         case .devices: return "Devices"
         case .advanced: return "Advanced"
         }
@@ -33,6 +36,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "bell"
         case .quickActions: return "bolt"
         case .screen: return "rectangle.on.rectangle"
+        case .terminal: return "terminal"
         case .devices: return "laptopcomputer.and.iphone"
         case .advanced: return "slider.horizontal.3"
         }
@@ -45,6 +49,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "Mirrored Android banners on this Mac."
         case .quickActions: return "Remote actions stay denied until you grant them."
         case .screen: return "View-only Mac display stream for the paired phone."
+        case .terminal: return "Paired phone can run commands in a Mac shell."
         case .devices: return "Phones that can sync with this Mac."
         case .advanced: return "Tailscale reachability and the local host port."
         }
@@ -144,6 +149,8 @@ struct SettingsView: View {
             quickActionsTab
         case .screen:
             screenTab
+        case .terminal:
+            terminalTab
         case .devices:
             devicesTab
         case .advanced:
@@ -220,7 +227,7 @@ struct SettingsView: View {
 
     private var quickActionsTab: some View {
         Section("Allowlist") {
-            Text("Remote actions stay denied until you grant each one. Macroid never runs arbitrary shell commands.")
+            Text("Remote actions stay denied until you grant each one. Quick actions never run arbitrary shell commands.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ForEach(QuickAction.allCases, id: \.rawValue) { action in
@@ -244,7 +251,7 @@ struct SettingsView: View {
             Text(model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.disabled)
                 .foregroundStyle(model.allowScreenView && !model.screenRecordingGranted ? Color.red : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The paired phone can open a view-only stream of this Mac. Remote click and keyboard control are not included yet.")
+            Text("The paired phone can open a view-only stream of this Mac. Remote click and keyboard control are not included.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if model.screenStreamActive {
@@ -267,6 +274,21 @@ struct SettingsView: View {
         }
         .onAppear {
             model.refreshScreenRecordingPermission()
+        }
+    }
+
+    private var terminalTab: some View {
+        Section("Phone terminal") {
+            Toggle("Allow phone terminal", isOn: Binding(
+                get: { model.allowPhoneTerminal },
+                set: { model.setAllowPhoneTerminal($0) }
+            ))
+            Text(model.terminalStatusMessage ?? TerminalPermissionCopy.disabled)
+                .foregroundStyle(model.allowPhoneTerminal ? Color.primary : Color.red)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Commands run in the Mac login shell as your user, in your home folder. Leave this off unless you want the paired phone to run commands. Remote click and keyboard control are not included.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

@@ -36,6 +36,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     private let maxImageBytesKey = "dev.macroid.settings.maxImageBytes"
     private let maxImageDimensionKey = "dev.macroid.settings.maxImageDimension"
     private let allowScreenViewKey = "dev.macroid.settings.allowScreenView"
+    private let allowPhoneTerminalKey = "dev.macroid.settings.allowPhoneTerminal"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -53,6 +54,8 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         let allowed = defaults.stringArray(forKey: allowedActionsKey) ?? AppSettings.default.allowedActions
         let allowScreenView = defaults.object(forKey: allowScreenViewKey) as? Bool
             ?? AppSettings.default.allowScreenView
+        let allowPhoneTerminal = defaults.object(forKey: allowPhoneTerminalKey) as? Bool
+            ?? AppSettings.default.allowPhoneTerminal
         return AppSettings(
             autoSync: autoSync,
             serverPort: AppSettings.sanitizedPort(storedPort),
@@ -62,7 +65,8 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
             maxImageBytes: AppSettings.sanitizedImageBytes(maxBytes),
             maxImageDimension: AppSettings.sanitizedImageDimension(maxDimension),
             allowedActions: allowed,
-            allowScreenView: allowScreenView
+            allowScreenView: allowScreenView,
+            allowPhoneTerminal: allowPhoneTerminal
         )
     }
 
@@ -76,6 +80,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         defaults.set(AppSettings.sanitizedImageDimension(settings.maxImageDimension), forKey: maxImageDimensionKey)
         defaults.set(settings.allowedActions, forKey: allowedActionsKey)
         defaults.set(settings.allowScreenView, forKey: allowScreenViewKey)
+        defaults.set(settings.allowPhoneTerminal, forKey: allowPhoneTerminalKey)
     }
 
     func loadDeviceId() -> LowercaseUUID {

@@ -1,0 +1,17 @@
+{
+  "id": "envelope-terminal-run",
+  "description": "Paired phone sends a terminal.run envelope.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440410",
+    "type": "terminal.run",
+    "timestamp": "2026-12-19T13:00:20.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "commandId": "550e8400-e29b-41d4-a716-446655440401",
+      "command": "uname -a"
+    }
+  }
+}

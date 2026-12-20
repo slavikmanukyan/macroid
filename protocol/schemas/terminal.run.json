@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/terminal.run.json",
+  "title": "terminal.run payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["commandId", "command"],
+  "properties": {
+    "commandId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "command": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/terminalCommand"
+    }
+  }
+}

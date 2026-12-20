@@ -16,6 +16,7 @@ import dev.macroid.ui.screens.PairingScreen
 import dev.macroid.ui.screens.ScreenScreen
 import dev.macroid.ui.screens.SettingsScreen
 import dev.macroid.ui.screens.StatusScreen
+import dev.macroid.ui.screens.TerminalScreen
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -23,6 +24,7 @@ object Routes {
     const val PAIRING = "pairing"
     const val SETTINGS = "settings"
     const val SCREEN = "screen"
+    const val TERMINAL = "terminal"
 }
 
 @Composable
@@ -65,6 +67,10 @@ fun MacroidNavHost(
                 onOpenScreen = {
                     navController.navigate(Routes.SCREEN)
                 },
+                onOpenTerminal = {
+                    MacroidRuntime.openTerminal()
+                    navController.navigate(Routes.TERMINAL)
+                },
                 onFeedbackShown = { MacroidRuntime.clearFeedback() }
             )
         }
@@ -77,6 +83,21 @@ fun MacroidNavHost(
                 state = state,
                 frameBytes = MacroidRuntime.latestScreenFrameBytes(),
                 onBack = { navController.popBackStack() }
+            )
+        }
+        composable(Routes.TERMINAL) {
+            DisposableEffect(Unit) {
+                onDispose { MacroidRuntime.closeTerminal() }
+            }
+            TerminalScreen(
+                state = state,
+                onBack = {
+                    MacroidRuntime.closeTerminal()
+                    navController.popBackStack()
+                },
+                onCommandChange = { MacroidRuntime.setTerminalDraft(it) },
+                onRun = { MacroidRuntime.runTerminalCommand() },
+                onStop = { MacroidRuntime.stopTerminalCommand() }
             )
         }
         composable(Routes.PAIRING) {

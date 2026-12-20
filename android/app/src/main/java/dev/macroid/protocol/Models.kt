@@ -20,6 +20,10 @@ const val DEFAULT_SCREEN_MAX_HEIGHT = 1_280
 const val DEFAULT_SCREEN_FPS = 3
 const val MAX_SCREEN_FPS = 8
 const val DEFAULT_SCREEN_JPEG_QUALITY = 55
+const val MAX_TERMINAL_COMMAND_CHARS = 4_096
+const val MAX_TERMINAL_OUTPUT_CHUNK_CHARS = 8_192
+const val MAX_TERMINAL_OUTPUT_BYTES = 524_288
+const val MAX_TERMINAL_UI_CHARS = 65_536
 const val WS_PATH = "/v1/ws"
 const val HEALTH_PATH = "/v1/health"
 const val PAIR_PATH = "/v1/pair"
@@ -48,6 +52,10 @@ object MessageTypes {
     const val SCREEN_STOP = "screen.stop"
     const val SCREEN_STATUS = "screen.status"
     const val SCREEN_FRAME = "screen.frame"
+    const val TERMINAL_RUN = "terminal.run"
+    const val TERMINAL_STOP = "terminal.stop"
+    const val TERMINAL_OUTPUT = "terminal.output"
+    const val TERMINAL_STATUS = "terminal.status"
 }
 
 object Capabilities {
@@ -57,6 +65,7 @@ object Capabilities {
     const val NOTIFICATION_MIRROR = "notification.mirror"
     const val FILE_DROP = "file.drop"
     const val SCREEN_VIEW = "screen.view"
+    const val TERMINAL_SHELL = "terminal.shell"
 }
 
 const val MAX_NOTIFICATION_TEXT_CHARS = 4096
@@ -100,7 +109,8 @@ data class DeviceHello(
             Capabilities.CLIPBOARD_TEXT,
             Capabilities.FILE_DROP,
             Capabilities.NOTIFICATION_MIRROR,
-            Capabilities.SCREEN_VIEW
+            Capabilities.SCREEN_VIEW,
+            Capabilities.TERMINAL_SHELL
         )
         val V11_CAPABILITIES = listOf(
             "action.invoke",
@@ -111,7 +121,8 @@ data class DeviceHello(
             "clipboard.text",
             "file.drop",
             "notification.mirror",
-            "screen.view"
+            "screen.view",
+            "terminal.shell"
         )
     }
 }
@@ -383,3 +394,46 @@ data class ScreenFrame(
     val byteLength: Int,
     val data: String
 )
+
+@Serializable
+data class TerminalRun(
+    val commandId: String,
+    val command: String
+)
+
+@Serializable
+data class TerminalStop(
+    val commandId: String? = null
+)
+
+@Serializable
+data class TerminalOutput(
+    val commandId: String,
+    val stream: String,
+    val seq: Int,
+    val text: String
+) {
+    companion object {
+        const val STDOUT = "stdout"
+        const val STDERR = "stderr"
+    }
+}
+
+@Serializable
+data class TerminalStatus(
+    val commandId: String? = null,
+    val state: String,
+    val exitCode: Int? = null,
+    val reason: String? = null
+) {
+    companion object {
+        const val RUNNING = "running"
+        const val FINISHED = "finished"
+        const val FAILED = "failed"
+        const val STOPPED = "stopped"
+        const val PERMISSION_REQUIRED = "permission_required"
+        const val UNAVAILABLE = "unavailable"
+        const val ERROR = "error"
+        const val IDLE = "idle"
+    }
+}

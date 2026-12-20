@@ -83,7 +83,13 @@ data class MacroidUiState(
     val screenFrameWidth: Int? = null,
     val screenFrameHeight: Int? = null,
     val screenFrameNonce: Long = 0,
-    val screenReconnecting: Boolean = false
+    val screenReconnecting: Boolean = false,
+    val terminalCommandDraft: String = "",
+    val terminalOutput: String = "",
+    val terminalStatus: String? = null,
+    val terminalReason: String? = null,
+    val terminalExitCode: Int? = null,
+    val terminalCommandId: String? = null
 ) {
     val isPaired: Boolean get() = !pairedHost.isNullOrBlank()
 }

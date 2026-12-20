@@ -1,6 +1,7 @@
 import AppKit
 import MacroidProtocol
 import MacroidScreen
+import MacroidTerminal
 import SwiftUI
 
 struct MenuBarView: View {
@@ -13,6 +14,7 @@ struct MenuBarView: View {
                 headerBar
                 statusHeaderCard
                 screenPermissionBanner
+                terminalStatusBanner
                 if model.pairedPeers.isEmpty {
                     onboardingCard
                 }
@@ -185,6 +187,18 @@ struct MenuBarView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .accessibilityElement(children: .contain)
+        }
+    }
+
+    @ViewBuilder
+    private var terminalStatusBanner: some View {
+        if model.terminalCommandRunning {
+            Text(TerminalPermissionCopy.running)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 

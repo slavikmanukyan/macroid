@@ -72,6 +72,20 @@
       "type": "string",
       "enum": ["streaming", "stopped", "permission_required", "unavailable", "error"]
     },
+    "terminalStream": {
+      "type": "string",
+      "enum": ["stdout", "stderr"]
+    },
+    "terminalStatusState": {
+      "type": "string",
+      "enum": ["running", "finished", "failed", "stopped", "permission_required", "unavailable", "error"]
+    },
+    "terminalCommand": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "Shell command text. Implementations MUST reject empty or whitespace-only commands and NUL bytes."
+    },
     "dropFilename": {
       "type": "string",
       "minLength": 1,

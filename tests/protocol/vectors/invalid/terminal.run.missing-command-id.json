@@ -1,0 +1,9 @@
+{
+  "id": "terminal-run-missing-command-id",
+  "description": "terminal.run requires commandId.",
+  "schema": "terminal.run",
+  "expect": "schema_invalid",
+  "document": {
+    "command": "uname -a"
+  }
+}

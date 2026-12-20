@@ -42,4 +42,8 @@ public enum MacroidConstants: Sendable {
     public static let defaultScreenFps = 3
     public static let maxScreenFps = 8
     public static let defaultScreenJpegQuality = 55
+    public static let terminalShellCapability = "terminal.shell"
+    public static let maxTerminalCommandChars = 4_096
+    public static let maxTerminalOutputChunkChars = 8_192
+    public static let maxTerminalOutputBytes = 524_288
 }

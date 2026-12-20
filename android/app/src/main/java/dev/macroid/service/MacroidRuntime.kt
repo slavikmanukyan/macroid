@@ -32,9 +32,13 @@ import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.Capabilities
 import dev.macroid.protocol.DeviceHello
+import dev.macroid.protocol.MAX_TERMINAL_COMMAND_CHARS
 import dev.macroid.protocol.ScreenStart
 import dev.macroid.protocol.ScreenStatus
+import dev.macroid.protocol.TerminalOutput
+import dev.macroid.protocol.TerminalStatus
 import dev.macroid.screen.ScreenMessageHandler
+import dev.macroid.terminal.TerminalMessageHandler
 import dev.macroid.protocol.PreparedClipboardImage
 import dev.macroid.notifications.DeviceHelloHandler
 import dev.macroid.notifications.ForwardingNotificationAccess
@@ -103,6 +107,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     private val notificationAccess = ForwardingNotificationAccess()
     private lateinit var quickActionClient: QuickActionClient
     private lateinit var screenHandler: ScreenMessageHandler
+    private lateinit var terminalHandler: TerminalMessageHandler
     @Volatile
     private var latestScreenFrame: ByteArray? = null
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
@@ -352,6 +357,27 @@ object MacroidRuntime : ClipboardPushTrigger {
             }
         )
         transport.session.register(screenHandler)
+        terminalHandler = TerminalMessageHandler(
+            localDeviceId = deviceId,
+            send = { envelope ->
+                if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
+                    transport.socket.send(envelope)
+                }
+            },
+            onStatus = { status ->
+                scope.launch {
+                    stateHolder.setTerminalStatus(status.state, status.reason, status.exitCode)
+                    publish()
+                }
+            },
+            onOutput = { output ->
+                scope.launch {
+                    stateHolder.appendTerminalOutput(output.text)
+                    publish()
+                }
+            }
+        )
+        transport.session.register(terminalHandler)
         ClipboardPushBus.listener = { snapshot, reason ->
             scope.launch { handleSnapshot(snapshot, reason) }
         }
@@ -390,6 +416,7 @@ object MacroidRuntime : ClipboardPushTrigger {
                 } else if (status == ConnectionStatus.DISCONNECTED) {
                     fileDropEngine.pauseInboundOnDisconnect()
                     stopScreenView(sendStop = false)
+                    markTerminalDisconnected()
                 }
             }
         }
@@ -660,6 +687,83 @@ object MacroidRuntime : ClipboardPushTrigger {
         stopScreenView(sendStop = true)
     }
 
+    fun openTerminal() {
+        if (!initialized) return
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
+            stateHolder.markTerminalDisconnected()
+            publish()
+            return
+        }
+        if (!peerCapabilities.contains(Capabilities.TERMINAL_SHELL)) {
+            stateHolder.setTerminalStatus(TerminalStatus.UNAVAILABLE, "capability_missing")
+            publish()
+            return
+        }
+        if (stateHolder.state.value.terminalStatus == null) {
+            stateHolder.setTerminalStatus(TerminalStatus.IDLE)
+        }
+        publish()
+    }
+
+    fun closeTerminal() {
+        if (stateHolder.state.value.terminalStatus == TerminalStatus.RUNNING) {
+            stopTerminalCommand()
+        }
+    }
+
+    fun setTerminalDraft(command: String) {
+        stateHolder.setTerminalDraft(command)
+        publish()
+    }
+
+    fun runTerminalCommand() {
+        if (!initialized || !::terminalHandler.isInitialized) return
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
+            stateHolder.markTerminalDisconnected()
+            publish(feedback = RuntimeCopy.peerUnreachable(strings))
+            return
+        }
+        if (!peerCapabilities.contains(Capabilities.TERMINAL_SHELL)) {
+            stateHolder.setTerminalStatus(TerminalStatus.UNAVAILABLE, "capability_missing")
+            publish()
+            return
+        }
+        val command = stateHolder.state.value.terminalCommandDraft.trim()
+        if (command.isEmpty() || command.length > MAX_TERMINAL_COMMAND_CHARS || command.contains('\u0000')) {
+            stateHolder.setTerminalStatus(TerminalStatus.ERROR, "invalid_command")
+            publish()
+            return
+        }
+        if (stateHolder.state.value.terminalStatus == TerminalStatus.RUNNING) {
+            stateHolder.setTerminalStatus(TerminalStatus.UNAVAILABLE, "busy")
+            publish()
+            return
+        }
+        val commandId = java.util.UUID.randomUUID().toString()
+        stateHolder.beginTerminalCommand(commandId, command)
+        publish()
+        scope.launch {
+            runCatching { terminalHandler.sendRun(commandId, command) }
+        }
+    }
+
+    fun stopTerminalCommand() {
+        if (!initialized || !::terminalHandler.isInitialized) return
+        val commandId = stateHolder.state.value.terminalCommandId
+        if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
+            scope.launch { runCatching { terminalHandler.sendStop(commandId) } }
+        } else {
+            stateHolder.markTerminalDisconnected()
+            publish()
+        }
+    }
+
+    private fun markTerminalDisconnected() {
+        if (stateHolder.state.value.terminalStatus == TerminalStatus.RUNNING) {
+            stateHolder.markTerminalDisconnected()
+        }
+    }
+
     private fun stopScreenView(sendStop: Boolean) {
         if (!::screenHandler.isInitialized) return
         latestScreenFrame = null
@@ -717,6 +821,7 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     suspend fun unpair() {
         stopScreenView(sendStop = true)
+        stopTerminalCommand()
         cancelActiveTransfersForUnpair()
         orchestrator.unpair()
         peerCapabilities = emptySet()

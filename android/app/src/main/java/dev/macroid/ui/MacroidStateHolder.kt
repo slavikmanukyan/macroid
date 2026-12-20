@@ -227,6 +227,51 @@ class MacroidStateHolder(
         replace(_state.value.copy(screenReconnecting = reconnecting))
     }
 
+    fun setTerminalDraft(command: String) {
+        replace(_state.value.copy(terminalCommandDraft = command.take(4_096)))
+    }
+
+    fun beginTerminalCommand(commandId: String, command: String) {
+        val prefix = if (_state.value.terminalOutput.isBlank()) "" else _state.value.terminalOutput + "\n"
+        replace(
+            _state.value.copy(
+                terminalCommandId = commandId,
+                terminalStatus = "running",
+                terminalReason = null,
+                terminalExitCode = null,
+                terminalOutput = (prefix + "$ $command\n").takeLast(65_536)
+            )
+        )
+    }
+
+    fun appendTerminalOutput(text: String) {
+        replace(
+            _state.value.copy(
+                terminalOutput = (_state.value.terminalOutput + text).takeLast(65_536)
+            )
+        )
+    }
+
+    fun setTerminalStatus(status: String?, reason: String? = null, exitCode: Int? = null) {
+        replace(
+            _state.value.copy(
+                terminalStatus = status,
+                terminalReason = reason,
+                terminalExitCode = exitCode
+            )
+        )
+    }
+
+    fun markTerminalDisconnected() {
+        replace(
+            _state.value.copy(
+                terminalStatus = "idle",
+                terminalReason = "not_connected",
+                terminalCommandId = null
+            )
+        )
+    }
+
     fun clearScreenView() {
         replace(
             _state.value.copy(
