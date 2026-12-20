@@ -63,6 +63,7 @@ struct SettingsView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var peerPendingUnpair: PairedPeer?
     @State private var confirmEnablePhoneTerminal = false
+    @State private var confirmEnableScreenControl = false
 
     private var paneSelection: Binding<SettingsPane?> {
         Binding(
@@ -275,7 +276,13 @@ struct SettingsView: View {
             }
             Toggle("Allow screen control", isOn: Binding(
                 get: { model.allowScreenControl },
-                set: { model.setAllowScreenControl($0) }
+                set: { enabled in
+                    if enabled {
+                        confirmEnableScreenControl = true
+                    } else {
+                        model.setAllowScreenControl(false)
+                    }
+                }
             ))
             Text("Off by default. The paired phone can click and type on this Mac only after you turn this on, Allow screen view is on, and the phone is viewing the screen.")
                 .font(.caption)
@@ -295,6 +302,23 @@ struct SettingsView: View {
                     model.refreshAccessibilityPermission()
                 }
             }
+            if model.screenControlActive {
+                Button("Stop control") {
+                    model.stopScreenControlFromHost()
+                }
+            }
+        }
+        .confirmationDialog(
+            "Allow the paired phone to click and type on this Mac?",
+            isPresented: $confirmEnableScreenControl,
+            titleVisibility: .visible
+        ) {
+            Button("Allow screen control") {
+                model.setAllowScreenControl(true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Whoever holds the pairing token can move the pointer and type while viewing this Mac. Leave this off unless you want remote control.")
         }
         .onAppear {
             model.refreshScreenRecordingPermission()

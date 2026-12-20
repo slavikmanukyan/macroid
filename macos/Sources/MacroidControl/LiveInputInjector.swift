@@ -164,6 +164,23 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
             return
         }
         if ScreenKeyMapping.isPrintableCharacter(key) {
+            if ScreenKeyMapping.usesAnsiShortcut(modifiers: modifiers),
+               let code = ScreenKeyMapping.ansiVirtualKeyCode(for: key) {
+                var flags = cgFlags(modifiers)
+                if key.count == 1, key != key.lowercased() {
+                    flags.insert(.maskShift)
+                }
+                switch action {
+                case .down:
+                    try postVirtualKey(code, keyDown: true, flags: flags)
+                case .up:
+                    try postVirtualKey(code, keyDown: false, flags: flags)
+                case .press:
+                    try postVirtualKey(code, keyDown: true, flags: flags)
+                    try postVirtualKey(code, keyDown: false, flags: flags)
+                }
+                return
+            }
             try postUnicode(key, action: action)
             return
         }

@@ -87,7 +87,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 - **Notification privacy:** mirroring is off by default. Message bodies stay hidden unless **Full notification text** is enabled.
 - **Optional Shizuku auto-sync:** off by default. Setup notes: [`docs/SHIZUKU.md`](docs/SHIZUKU.md).
 - **Phone terminal:** off by default. The paired phone can run Mac shell commands only after **Allow phone terminal** is enabled in Macroid Settings → Terminal. The phone shows the session working directory. Command history stays in memory for the app session.
-- **Screen control:** off by default. The paired phone can click and type on the Mac only after **Allow screen control** is enabled and Accessibility is granted.
+- **Screen control:** off by default. Opening the Mac screen stays look-only until the phone turns on Control. The paired phone can click and type only after the Mac user confirms **Allow screen control** and grants Accessibility. **Stop control** on the Mac leaves the stream view-only.
 
 ## Quick start
 

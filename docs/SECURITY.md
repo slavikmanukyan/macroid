@@ -80,7 +80,7 @@ The Mac screen stream is available only on the paired, Bearer-authenticated WebS
 
 ## Screen control
 
-Pointer and keyboard control is available only on the paired, Bearer-authenticated WebSocket, and only while the `screen.view` stream is running. **Allow screen control** is off by default. A paired phone cannot inject clicks or keys until the Mac user opts in. macOS Accessibility permission is required after opt-in; without it the host injects nothing and reports `permission_required`. Control stops on `screen.stop`, disconnect, unpair, or when the Mac user turns the opt-in off. Typed keys and text are never logged.
+Pointer and keyboard control is available only on the paired, Bearer-authenticated WebSocket, and only while the `screen.view` stream is running. **Allow screen control** is off by default and requires a confirmation dialog on the Mac. Opening the phone viewer stays look-only until the phone user turns on Control. A paired phone cannot inject clicks or keys until the Mac user opts in. macOS Accessibility permission is required after opt-in; without it the host injects nothing and reports `permission_required`. Pause on the phone and **Stop control** on the Mac stop injection while the stream can continue as view-only. Control also stops on `screen.stop`, disconnect, unpair, or when the Mac user turns the opt-in off. Typed keys and text are never logged.
 
 ## Phone terminal
 

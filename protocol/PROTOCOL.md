@@ -1067,7 +1067,7 @@ The Mac user MUST opt in with **Allow screen control**, which is off by default.
 
 macOS Accessibility permission is required after the host user has opted in. If it is missing, the host MUST request it and MUST reply `screen.control.status` with `state: "permission_required"` and `reason: "accessibility_denied"` until injection can succeed. The host MUST NOT inject pointer or keyboard events while permission is missing.
 
-Control MUST require an active `screen.view` stream from the same paired session. If the stream is not running, the host MUST reply `unavailable` / `screen_not_streaming` and MUST ignore `screen.pointer` and `screen.key`. The host MUST stop control when it receives `screen.control` `{ "enabled": false }`, `screen.stop`, the session disconnects, the phone unpairs, the Mac user turns screen control or screen view off, or the Mac user presses **Stop viewing**.
+Control MUST require an active `screen.view` stream from the same paired session. If the stream is not running, the host MUST reply `unavailable` / `screen_not_streaming` and MUST ignore `screen.pointer` and `screen.key`. Opening the viewer MUST stay look-only: the phone MUST NOT send `screen.control` `{ "enabled": true }` until the user turns on Control. The phone MAY send `{ "enabled": false }` to pause control while the stream continues. The host MUST stop control when it receives `screen.control` `{ "enabled": false }`, `screen.stop`, the session disconnects, the phone unpairs, the Mac user turns screen control or screen view off, the Mac user presses **Stop control**, or the Mac user presses **Stop viewing**. **Stop control** MUST leave the stream running as view-only.
 
 Pointer `x` and `y` are normalized to the viewed main display: `0` is the left/top edge and `1` is the right/bottom edge. The host MUST map those values onto the same display the stream captures.
 
@@ -1081,6 +1081,7 @@ phone                          Mac
   |----------------------------->|
   |  screen.status streaming     |
   |<-----------------------------|
+  |  (look-only until Control)   |
   |  screen.control enabled      |
   |----------------------------->|
   |  screen.control.status ready |
@@ -1090,6 +1091,8 @@ phone                          Mac
   |  screen.control disabled     |
   |----------------------------->|
   |  screen.control.status       |
+  |<-----------------------------|
+  |  screen.status streaming     |
   |<-----------------------------|
 ```
 
@@ -1162,6 +1165,8 @@ The host MUST ignore a pointer event that fails these checks. The host SHOULD dr
 | `modifiers` | Optional unique list of `shift`, `control`, `option`, `command`. |
 
 At least one of `key` or `text` MUST be present. The host MUST ignore a key event that fails these checks.
+
+Plain typing SHOULD use `text` so the host can inject Unicode. When `command` or `control` is present, a printable `key` SHOULD be injected with the ANSI virtual key code so shortcuts such as Command-C work. Named keys keep their layout-independent virtual key codes.
 
 ---
 

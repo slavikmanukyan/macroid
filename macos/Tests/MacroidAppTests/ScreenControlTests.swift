@@ -139,6 +139,32 @@ final class ScreenControlTests: XCTestCase {
         XCTAssertEqual(injector.pointerEvents.last?.x, 0.30)
     }
 
+    func testStopControlFromHostKeepsViewStream() async throws {
+        let capturer = FakeScreenCapturer(granted: true)
+        let injector = FakeInputInjector(granted: true)
+        let sender = RecordingSender()
+        let model = makeModel(capturer: capturer, injector: injector, sender: sender)
+        model.setAllowScreenView(true)
+        model.setAllowScreenControl(true)
+        await model.handleSessionEvent(.connected(deviceId: phoneId))
+        model.notePeerCapabilities(DeviceHello.v11Capabilities)
+        await model.dispatchScreen(try startEnvelope())
+        await model.dispatchScreen(try controlEnvelope(enabled: true))
+        XCTAssertTrue(model.screenControlActive)
+
+        model.stopScreenControlFromHost()
+        for _ in 0..<50 where model.screenControlActive {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        XCTAssertTrue(model.screenStreamActive)
+        XCTAssertFalse(model.screenControlActive)
+        let status = try lastControlStatus(sender)
+        XCTAssertEqual(status.state, .stopped)
+        await model.dispatchScreen(try pointerEnvelope())
+        XCTAssertTrue(injector.pointerEvents.isEmpty)
+    }
+
     func testTurningControlOffStopsInjectionAndKeepsViewStream() async throws {
         let capturer = FakeScreenCapturer(granted: true)
         let injector = FakeInputInjector(granted: true)

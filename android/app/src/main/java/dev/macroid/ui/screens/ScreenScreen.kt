@@ -19,18 +19,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -58,10 +62,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntSize
 import dev.macroid.R
 import dev.macroid.protocol.ScreenControlStatus
+import dev.macroid.protocol.ScreenKey
 import dev.macroid.protocol.ScreenPointer
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.screen.ScreenPointerMapper
 import dev.macroid.screen.ScreenPointerMoveThrottle
+import dev.macroid.screen.ScreenScrollMapper
 import dev.macroid.service.ConnectionStatus
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.ScreenViewPolicy
@@ -76,9 +82,21 @@ fun ScreenScreen(
     state: MacroidUiState,
     frameBytes: ByteArray?,
     onBack: () -> Unit,
-    onPointer: (String, Double, Double, String) -> Unit = { _, _, _, _ -> },
-    onKey: (String?, String?) -> Unit = { _, _ -> },
-    onKeyboardDraftChange: (String) -> Unit = {}
+    onPointer: (
+        action: String,
+        x: Double,
+        y: Double,
+        button: String,
+        clickCount: Int,
+        deltaX: Double?,
+        deltaY: Double?
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onKey: (String?, String?, List<String>) -> Unit = { _, _, _ -> },
+    onKeyboardDraftChange: (String, List<String>) -> Unit = { _, _ -> },
+    onControlEnabledChange: (Boolean) -> Unit = {},
+    onPauseControl: () -> Unit = {},
+    onResumeControl: () -> Unit = {},
+    onRetryControl: () -> Unit = {}
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
@@ -108,15 +126,26 @@ fun ScreenScreen(
         streaming = state.screenStatus == ScreenStatus.STREAMING,
         reconnecting = state.screenReconnecting,
     )
-    val controlReady = state.screenControlStatus == ScreenControlStatus.READY
+    val controlReady = state.screenControlRequested &&
+        !state.screenControlPaused &&
+        state.screenControlStatus == ScreenControlStatus.READY
     var scale by remember { mutableFloatStateOf(ScreenViewTransform.MIN_SCALE) }
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var chromeVisible by remember { mutableStateOf(true) }
-    var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var lastPoint by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var shiftOn by remember { mutableStateOf(false) }
+    var controlOn by remember { mutableStateOf(false) }
+    var optionOn by remember { mutableStateOf(false) }
+    var commandOn by remember { mutableStateOf(false) }
     val moveThrottle = remember { ScreenPointerMoveThrottle() }
+    val modifiers = buildList {
+        if (shiftOn) add(ScreenKey.SHIFT)
+        if (controlOn) add(ScreenKey.CONTROL)
+        if (optionOn) add(ScreenKey.OPTION)
+        if (commandOn) add(ScreenKey.COMMAND)
+    }
 
     LaunchedEffect(framesLive) {
         if (framesLive) {
@@ -153,35 +182,62 @@ fun ScreenScreen(
                         translationX = offsetX
                         translationY = offsetY
                     }
-                    .pointerInput(viewSize) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            val nextScale = ScreenViewTransform.nextScale(scale, zoom)
-                            scale = nextScale
-                            offsetX = ScreenViewTransform.nextOffset(
-                                nextScale,
-                                offsetX,
-                                pan.x,
-                                viewSize.width.toFloat(),
-                            )
-                            offsetY = ScreenViewTransform.nextOffset(
-                                nextScale,
-                                offsetY,
-                                pan.y,
-                                viewSize.height.toFloat(),
-                            )
+                    .pointerInput(controlReady, state.screenFrameWidth, state.screenFrameHeight, viewSize, scale, offsetX, offsetY) {
+                        detectTransformGestures { centroid, pan, zoom, _ ->
+                            val pinching = ScreenScrollMapper.isPinch(zoom)
+                            val zoomed = scale > ScreenViewTransform.MIN_SCALE + 0.01f
+                            if (controlReady && !pinching && !zoomed) {
+                                mapTouch(centroid, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                                    lastPoint = x to y
+                                    ScreenScrollMapper.deltas(pan.x, pan.y)?.let { (dx, dy) ->
+                                        onPointer(ScreenPointer.SCROLL, x, y, ScreenPointer.LEFT, 1, dx, dy)
+                                    }
+                                }
+                            } else {
+                                val nextScale = ScreenViewTransform.nextScale(scale, zoom)
+                                scale = nextScale
+                                offsetX = ScreenViewTransform.nextOffset(
+                                    nextScale,
+                                    offsetX,
+                                    pan.x,
+                                    viewSize.width.toFloat(),
+                                )
+                                offsetY = ScreenViewTransform.nextOffset(
+                                    nextScale,
+                                    offsetY,
+                                    pan.y,
+                                    viewSize.height.toFloat(),
+                                )
+                            }
                         }
                     }
                     .pointerInput(controlReady, state.screenFrameWidth, state.screenFrameHeight, viewSize, scale, offsetX, offsetY) {
-                        detectTapGestures { offset ->
-                            if (controlReady) {
+                        detectTapGestures(
+                            onTap = { offset ->
+                                if (controlReady) {
+                                    mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                                        lastPoint = x to y
+                                        onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.LEFT, 1, null, null)
+                                    }
+                                } else {
+                                    chromeVisible = !chromeVisible
+                                }
+                            },
+                            onDoubleTap = { offset ->
+                                if (!controlReady) return@detectTapGestures
                                 mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
                                     lastPoint = x to y
-                                    onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.LEFT)
+                                    onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.LEFT, 2, null, null)
                                 }
-                            } else {
-                                chromeVisible = !chromeVisible
+                            },
+                            onLongPress = { offset ->
+                                if (!controlReady) return@detectTapGestures
+                                mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
+                                    lastPoint = x to y
+                                    onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.RIGHT, 1, null, null)
+                                }
                             }
-                        }
+                        )
                     }
                     .pointerInput(controlReady, state.screenFrameWidth, state.screenFrameHeight, viewSize, scale, offsetX, offsetY) {
                         if (!controlReady) return@pointerInput
@@ -190,34 +246,34 @@ fun ScreenScreen(
                                 moveThrottle.reset()
                                 mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
                                     lastPoint = x to y
-                                    onPointer(ScreenPointer.DOWN, x, y, ScreenPointer.LEFT)
+                                    onPointer(ScreenPointer.DOWN, x, y, ScreenPointer.LEFT, 1, null, null)
                                 }
                             },
                             onDrag = { change, _ ->
                                 mapTouch(change.position, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
                                     lastPoint = x to y
                                     moveThrottle.offer(x, y)?.let { (mx, my) ->
-                                        onPointer(ScreenPointer.MOVE, mx, my, ScreenPointer.LEFT)
+                                        onPointer(ScreenPointer.MOVE, mx, my, ScreenPointer.LEFT, 1, null, null)
                                     }
                                 }
                             },
                             onDragEnd = {
                                 moveThrottle.flush()?.let { (x, y) ->
                                     lastPoint = x to y
-                                    onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT)
+                                    onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT, 1, null, null)
                                 }
                                 lastPoint?.let { (x, y) ->
-                                    onPointer(ScreenPointer.UP, x, y, ScreenPointer.LEFT)
+                                    onPointer(ScreenPointer.UP, x, y, ScreenPointer.LEFT, 1, null, null)
                                 }
                                 moveThrottle.reset()
                             },
                             onDragCancel = {
                                 moveThrottle.flush()?.let { (x, y) ->
                                     lastPoint = x to y
-                                    onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT)
+                                    onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT, 1, null, null)
                                 }
                                 lastPoint?.let { (x, y) ->
-                                    onPointer(ScreenPointer.UP, x, y, ScreenPointer.LEFT)
+                                    onPointer(ScreenPointer.UP, x, y, ScreenPointer.LEFT, 1, null, null)
                                 }
                                 moveThrottle.reset()
                             }
@@ -226,7 +282,14 @@ fun ScreenScreen(
                 contentScale = ContentScale.Fit
             )
         } else {
-            WaitingScreenBody(state = state, onBack = onBack)
+            WaitingScreenBody(
+                state = state,
+                onBack = onBack,
+                onControlEnabledChange = onControlEnabledChange,
+                onPauseControl = onPauseControl,
+                onResumeControl = onResumeControl,
+                onRetryControl = onRetryControl
+            )
         }
 
         if (framesLive && chromeVisible) {
@@ -250,7 +313,7 @@ fun ScreenScreen(
             }
         }
 
-        if (framesLive && controlReady) {
+        if (framesLive) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -258,13 +321,27 @@ fun ScreenScreen(
                     .background(Color.Black.copy(alpha = 0.82f))
                     .padding(MacroidSpacing.grid)
             ) {
-                ScreenKeyboardBar(
+                ScreenControlBar(
+                    state = state,
+                    controlReady = controlReady,
                     draft = state.screenKeyboardDraft,
-                    onDraftChange = onKeyboardDraftChange,
-                    onKey = onKey,
+                    shiftOn = shiftOn,
+                    controlOn = controlOn,
+                    optionOn = optionOn,
+                    commandOn = commandOn,
+                    onShiftChange = { shiftOn = it },
+                    onControlChange = { controlOn = it },
+                    onOptionChange = { optionOn = it },
+                    onCommandChange = { commandOn = it },
+                    onControlEnabledChange = onControlEnabledChange,
+                    onPauseControl = onPauseControl,
+                    onResumeControl = onResumeControl,
+                    onRetryControl = onRetryControl,
+                    onDraftChange = { onKeyboardDraftChange(it, modifiers) },
+                    onKey = { key, text -> onKey(key, text, modifiers) },
                     onRightClick = {
                         lastPoint?.let { (x, y) ->
-                            onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.RIGHT)
+                            onPointer(ScreenPointer.CLICK, x, y, ScreenPointer.RIGHT, 1, null, null)
                         }
                     }
                 )
@@ -277,7 +354,11 @@ fun ScreenScreen(
 @Composable
 private fun WaitingScreenBody(
     state: MacroidUiState,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onControlEnabledChange: (Boolean) -> Unit,
+    onPauseControl: () -> Unit,
+    onResumeControl: () -> Unit,
+    onRetryControl: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -302,7 +383,13 @@ private fun WaitingScreenBody(
             verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
             ScreenStatusCard(state)
-            ScreenControlCard(state)
+            ScreenControlCard(
+                state = state,
+                onControlEnabledChange = onControlEnabledChange,
+                onPauseControl = onPauseControl,
+                onResumeControl = onResumeControl,
+                onRetryControl = onRetryControl
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -407,7 +494,13 @@ private fun ScreenStatusCard(state: MacroidUiState) {
 }
 
 @Composable
-private fun ScreenControlCard(state: MacroidUiState) {
+private fun ScreenControlCard(
+    state: MacroidUiState,
+    onControlEnabledChange: (Boolean) -> Unit,
+    onPauseControl: () -> Unit,
+    onResumeControl: () -> Unit,
+    onRetryControl: () -> Unit
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(MacroidSpacing.card),
@@ -426,18 +519,164 @@ private fun ScreenControlCard(state: MacroidUiState) {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 }
             )
+            ScreenControlActions(
+                state = state,
+                onControlEnabledChange = onControlEnabledChange,
+                onPauseControl = onPauseControl,
+                onResumeControl = onResumeControl,
+                onRetryControl = onRetryControl
+            )
         }
     }
 }
 
 @Composable
+private fun ScreenControlBar(
+    state: MacroidUiState,
+    controlReady: Boolean,
+    draft: String,
+    shiftOn: Boolean,
+    controlOn: Boolean,
+    optionOn: Boolean,
+    commandOn: Boolean,
+    onShiftChange: (Boolean) -> Unit,
+    onControlChange: (Boolean) -> Unit,
+    onOptionChange: (Boolean) -> Unit,
+    onCommandChange: (Boolean) -> Unit,
+    onControlEnabledChange: (Boolean) -> Unit,
+    onPauseControl: () -> Unit,
+    onResumeControl: () -> Unit,
+    onRetryControl: () -> Unit,
+    onDraftChange: (String) -> Unit,
+    onKey: (String?, String?) -> Unit,
+    onRightClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+    ) {
+        ScreenControlActions(
+            state = state,
+            onControlEnabledChange = onControlEnabledChange,
+            onPauseControl = onPauseControl,
+            onResumeControl = onResumeControl,
+            onRetryControl = onRetryControl,
+            lightText = true
+        )
+        if (state.screenControlRequested) {
+            Text(
+                text = screenControlText(state),
+                color = Color.White,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (controlReady) {
+            ScreenKeyboardBar(
+                draft = draft,
+                shiftOn = shiftOn,
+                controlOn = controlOn,
+                optionOn = optionOn,
+                commandOn = commandOn,
+                onShiftChange = onShiftChange,
+                onControlChange = onControlChange,
+                onOptionChange = onOptionChange,
+                onCommandChange = onCommandChange,
+                onDraftChange = onDraftChange,
+                onKey = onKey,
+                onRightClick = onRightClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScreenControlActions(
+    state: MacroidUiState,
+    onControlEnabledChange: (Boolean) -> Unit,
+    onPauseControl: () -> Unit,
+    onResumeControl: () -> Unit,
+    onRetryControl: () -> Unit,
+    lightText: Boolean = false
+) {
+    val labelColor = if (lightText) Color.White else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+    ) {
+        Text(
+            text = stringResource(R.string.mac_screen_control_switch),
+            color = labelColor,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = state.screenControlRequested,
+            onCheckedChange = onControlEnabledChange
+        )
+    }
+    if (state.screenControlRequested && !state.screenControlPaused) {
+        OutlinedButton(onClick = onPauseControl, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.mac_screen_control_pause))
+        }
+    }
+    if (state.screenControlRequested && state.screenControlPaused) {
+        OutlinedButton(onClick = onResumeControl, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.mac_screen_control_resume))
+        }
+    }
+    if (
+        state.screenControlRequested &&
+        !state.screenControlPaused &&
+        state.screenControlStatus == ScreenControlStatus.PERMISSION_REQUIRED
+    ) {
+        OutlinedButton(onClick = onRetryControl, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.mac_screen_control_retry))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun ScreenKeyboardBar(
     draft: String,
+    shiftOn: Boolean,
+    controlOn: Boolean,
+    optionOn: Boolean,
+    commandOn: Boolean,
+    onShiftChange: (Boolean) -> Unit,
+    onControlChange: (Boolean) -> Unit,
+    onOptionChange: (Boolean) -> Unit,
+    onCommandChange: (Boolean) -> Unit,
     onDraftChange: (String) -> Unit,
     onKey: (String?, String?) -> Unit,
     onRightClick: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+        ) {
+            FilterChip(
+                selected = commandOn,
+                onClick = { onCommandChange(!commandOn) },
+                label = { Text(stringResource(R.string.mac_screen_key_command)) }
+            )
+            FilterChip(
+                selected = optionOn,
+                onClick = { onOptionChange(!optionOn) },
+                label = { Text(stringResource(R.string.mac_screen_key_option)) }
+            )
+            FilterChip(
+                selected = controlOn,
+                onClick = { onControlChange(!controlOn) },
+                label = { Text(stringResource(R.string.mac_screen_key_control)) }
+            )
+            FilterChip(
+                selected = shiftOn,
+                onClick = { onShiftChange(!shiftOn) },
+                label = { Text(stringResource(R.string.mac_screen_key_shift)) }
+            )
+        }
         OutlinedTextField(
             value = draft,
             onValueChange = onDraftChange,
@@ -492,6 +731,12 @@ private fun screenStatusText(state: MacroidUiState): String {
 private fun screenControlText(state: MacroidUiState): String {
     if (state.connection != ConnectionStatus.CONNECTED) {
         return stringResource(R.string.mac_screen_disconnected)
+    }
+    if (!state.screenControlRequested) {
+        return stringResource(R.string.mac_screen_control_look_only)
+    }
+    if (state.screenControlPaused) {
+        return stringResource(R.string.mac_screen_control_paused)
     }
     return when (state.screenControlStatus) {
         ScreenControlStatus.READY -> stringResource(R.string.mac_screen_control_ready)

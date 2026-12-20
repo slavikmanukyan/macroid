@@ -375,6 +375,10 @@ final class AppModel {
         Task { await stopScreenStream(notifyPeer: true) }
     }
 
+    func stopScreenControlFromHost() {
+        Task { await stopScreenControl(notifyPeer: true) }
+    }
+
     func stopTerminalFromHost() {
         Task { await stopTerminalCommand(TerminalStop(), notifyPeer: true) }
     }

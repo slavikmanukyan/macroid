@@ -179,10 +179,13 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Button("Stop control") {
+                    model.stopScreenControlFromHost()
+                }
+                .buttonStyle(.borderedProminent)
                 Button("Stop viewing") {
                     model.stopScreenViewFromHost()
                 }
-                .buttonStyle(.borderedProminent)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)

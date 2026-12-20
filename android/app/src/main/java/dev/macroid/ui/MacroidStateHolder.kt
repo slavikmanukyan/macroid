@@ -219,6 +219,15 @@ class MacroidStateHolder(
         )
     }
 
+    fun setScreenControlRequested(requested: Boolean, paused: Boolean = false) {
+        replace(
+            _state.value.copy(
+                screenControlRequested = requested,
+                screenControlPaused = paused
+            )
+        )
+    }
+
     fun setScreenKeyboardDraft(text: String) {
         replace(_state.value.copy(screenKeyboardDraft = text.take(256)))
     }
@@ -379,6 +388,8 @@ class MacroidStateHolder(
                 screenReconnecting = false,
                 screenControlStatus = null,
                 screenControlReason = null,
+                screenControlRequested = false,
+                screenControlPaused = false,
                 screenKeyboardDraft = ""
             )
         )

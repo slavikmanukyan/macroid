@@ -86,6 +86,8 @@ data class MacroidUiState(
     val screenReconnecting: Boolean = false,
     val screenControlStatus: String? = null,
     val screenControlReason: String? = null,
+    val screenControlRequested: Boolean = false,
+    val screenControlPaused: Boolean = false,
     val screenKeyboardDraft: String = "",
     val terminalCommandDraft: String = "",
     val terminalOutput: String = "",

@@ -26,6 +26,13 @@ final class ScreenControlMappingTests: XCTestCase {
         XCTAssertTrue(ScreenKeyMapping.isPrintableCharacter("🙂"))
         XCTAssertFalse(ScreenKeyMapping.isPrintableCharacter("Enter"))
         XCTAssertFalse(ScreenKeyMapping.isPrintableCharacter("F5"))
+        XCTAssertEqual(ScreenKeyMapping.ansiVirtualKeyCode(for: "c"), 8)
+        XCTAssertEqual(ScreenKeyMapping.ansiVirtualKeyCode(for: "C"), 8)
+        XCTAssertEqual(ScreenKeyMapping.ansiVirtualKeyCode(for: "v"), 9)
+        XCTAssertNil(ScreenKeyMapping.ansiVirtualKeyCode(for: "🙂"))
+        XCTAssertTrue(ScreenKeyMapping.usesAnsiShortcut(modifiers: [.command]))
+        XCTAssertTrue(ScreenKeyMapping.usesAnsiShortcut(modifiers: [.control]))
+        XCTAssertFalse(ScreenKeyMapping.usesAnsiShortcut(modifiers: [.shift, .option]))
     }
 
     func testUnicodeSlicesStayWithinTwentyUnitsAndKeepSurrogatePairs() {
