@@ -80,7 +80,7 @@ The Mac screen stream is available only on the paired, Bearer-authenticated WebS
 
 ## Phone terminal
 
-The phone terminal is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start a shell. The Mac default-denies the feature until the user enables **Allow phone terminal** in Settings → Terminal. Commands run as the Macroid process user in the login shell, with the working directory set to the home folder. One command runs at a time. The host stops the process on `terminal.stop`, disconnect, or unpair. Command text and output are never logged.
+The phone terminal is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start a shell. The Mac default-denies the feature until the user enables **Allow phone terminal** in Settings → Terminal, after a confirmation dialog. Commands run as the Macroid process user in the login shell, with the working directory set to the home folder. A phone terminal command therefore inherits every privacy permission Macroid holds, including Screen Recording and Accessibility, even when **Allow screen view** and **Allow screen control** are off. One command runs at a time. The host starts the shell in its own process group and signals that group on `terminal.stop`, disconnect, or unpair. Pipe reads are bounded so a leftover child cannot leave the terminal busy. The Mac menu bar shows the running command locally and offers Stop. Command text and output are never logged. The phone sets `FLAG_SECURE` while the terminal screen is open.
 
 ## File drop
 

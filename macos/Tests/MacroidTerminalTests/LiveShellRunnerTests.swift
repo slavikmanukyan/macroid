@@ -42,6 +42,20 @@ final class LiveShellRunnerTests: XCTestCase {
         XCTAssertFalse(runner.isRunning)
     }
 
+    func testStopReturnsPromptlyForShellWithChildProcess() async throws {
+        let runner = LiveShellRunner()
+        let started = Date()
+        let task = Task {
+            try await runner.run(command: "sleep 30; echo done") { _, _ in }
+        }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        runner.stop()
+        let result = try await task.value
+        XCTAssertTrue(result.stopped)
+        XCTAssertFalse(runner.isRunning)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+    }
+
     func testRejectsEmptyCommand() async {
         let runner = LiveShellRunner()
         do {

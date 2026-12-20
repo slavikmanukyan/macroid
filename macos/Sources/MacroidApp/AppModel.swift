@@ -45,6 +45,8 @@ final class AppModel {
     private(set) var allowScreenView = false
     private(set) var peerSupportsTerminal = false
     private(set) var terminalCommandRunning = false
+    /// Local-only command text for the menu bar. Never logged.
+    private(set) var terminalCommandText: String?
     private(set) var terminalStatusMessage: String?
 
     var autoSync: Bool
@@ -188,6 +190,9 @@ final class AppModel {
     }
 
     var menuBarSymbol: String {
+        if terminalCommandRunning {
+            return "terminal.fill"
+        }
         if screenStreamActive {
             return "eye.fill"
         }
@@ -328,6 +333,10 @@ final class AppModel {
 
     func stopScreenViewFromHost() {
         Task { await stopScreenStream(notifyPeer: true) }
+    }
+
+    func stopTerminalFromHost() {
+        Task { await stopTerminalCommand(TerminalStop(), notifyPeer: true) }
     }
 
     func notePeerCapabilities(_ capabilities: [String]) {
@@ -1928,6 +1937,7 @@ final class AppModel {
         terminalCommandId = run.commandId
         terminalPeerId = peerId
         terminalSeq = 0
+        terminalCommandText = command
         terminalCommandRunning = true
         refreshTerminalStatusMessage()
         await sendTerminalStatus(
@@ -1989,6 +1999,7 @@ final class AppModel {
         terminalCommandRunning = false
         terminalCommandId = nil
         terminalPeerId = nil
+        terminalCommandText = nil
         refreshTerminalStatusMessage()
         if result.stopped {
             if terminalStopNotifyPeer {
@@ -2018,6 +2029,7 @@ final class AppModel {
         terminalCommandRunning = false
         terminalCommandId = nil
         terminalPeerId = nil
+        terminalCommandText = nil
         refreshTerminalStatusMessage()
         await sendTerminalStatus(
             TerminalStatus(commandId: commandId, state: state, reason: reason),

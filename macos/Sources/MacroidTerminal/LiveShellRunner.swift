@@ -1,16 +1,18 @@
+import Darwin
 import Foundation
 import MacroidProtocol
 
 /// Runs one command at a time in the user's login shell.
 public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
     private let lock = NSLock()
-    private var process: Process?
+    private var processGroup: pid_t = 0
+    private var sessionActive = false
     private var stopRequested = false
 
     public init() {}
 
     public var isRunning: Bool {
-        withLock { process?.isRunning == true }
+        withLock { sessionActive }
     }
 
     public func resetStop() {
@@ -30,80 +32,126 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         }
 
         let start = withLock { () -> (busy: Bool, stopped: Bool) in
-            if self.process?.isRunning == true {
+            if sessionActive {
                 return (true, false)
             }
+            sessionActive = true
             return (false, stopRequested)
         }
         if start.busy {
             throw ShellRunnerError.busy
         }
         if start.stopped {
+            withLock { sessionActive = false }
             return ShellRunResult(exitCode: 0, stopped: true)
         }
 
         let shell = Self.resolvedShell()
         guard FileManager.default.isExecutableFile(atPath: shell.path) else {
+            withLock { sessionActive = false }
             throw ShellRunnerError.shellUnavailable
         }
-
-        let child = Process()
-        child.executableURL = shell.url
-        child.arguments = shell.arguments(trimmed)
-        child.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-        var environment = ProcessInfo.processInfo.environment
-        environment["TERM"] = "dumb"
-        child.environment = environment
 
         let stdout = Pipe()
         let stderr = Pipe()
-        child.standardOutput = stdout
-        child.standardError = stderr
-        child.standardInput = FileHandle.nullDevice
-
         let collector = OutputCollector()
+        let pipeState = PipeEOFState()
         stdout.fileHandleForReading.readabilityHandler = { handle in
-            collector.ingest(handle.availableData, stream: .stdout)
+            let data = handle.availableData
+            if data.isEmpty {
+                pipeState.markStdoutEOF()
+                handle.readabilityHandler = nil
+            } else {
+                collector.ingest(data, stream: .stdout)
+            }
         }
         stderr.fileHandleForReading.readabilityHandler = { handle in
-            collector.ingest(handle.availableData, stream: .stderr)
+            let data = handle.availableData
+            if data.isEmpty {
+                pipeState.markStderrEOF()
+                handle.readabilityHandler = nil
+            } else {
+                collector.ingest(data, stream: .stderr)
+            }
         }
 
-        let exitCode: Int32
+        let pid: pid_t
         do {
-            try child.run()
-            let shouldStop = withLock { () -> Bool in
-                self.process = child
-                return stopRequested
-            }
-            if shouldStop {
-                child.terminate()
-            }
+            pid = try Self.spawnLoginShell(
+                path: shell.path,
+                arguments: shell.arguments(trimmed),
+                stdout: stdout,
+                stderr: stderr
+            )
         } catch {
             stdout.fileHandleForReading.readabilityHandler = nil
             stderr.fileHandleForReading.readabilityHandler = nil
+            withLock { sessionActive = false }
             throw ShellRunnerError.shellUnavailable
         }
 
-        while child.isRunning {
+        try? stdout.fileHandleForWriting.close()
+        try? stderr.fileHandleForWriting.close()
+
+        let shouldStop = withLock { () -> Bool in
+            processGroup = pid
+            return stopRequested
+        }
+        if shouldStop {
+            signalGroup(pid, SIGTERM)
+            scheduleKill(pid)
+        }
+
+        var status: Int32 = 0
+        while true {
+            let waited = waitpid(pid, &status, WNOHANG)
             for chunk in collector.takeChunks() {
                 await onOutput(chunk.stream, chunk.text)
             }
+            if waited == pid || waited == -1 {
+                break
+            }
             try await Task.sleep(nanoseconds: 80_000_000)
         }
-        exitCode = child.terminationStatus
+        let exitCode = Self.exitCode(from: status)
+
+        let drainDeadline = Date().addingTimeInterval(0.5)
+        while Date() < drainDeadline && !pipeState.bothEnded {
+            for chunk in collector.takeChunks() {
+                await onOutput(chunk.stream, chunk.text)
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        if !pipeState.bothEnded || Self.groupIsAlive(pid) {
+            signalGroup(pid, SIGTERM)
+            try await Task.sleep(nanoseconds: 150_000_000)
+            if Self.groupIsAlive(pid) {
+                signalGroup(pid, SIGKILL)
+            }
+            let killDeadline = Date().addingTimeInterval(0.4)
+            while Date() < killDeadline && !pipeState.bothEnded {
+                for chunk in collector.takeChunks() {
+                    await onOutput(chunk.stream, chunk.text)
+                }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            if !pipeState.bothEnded {
+                collector.markTruncated()
+            }
+        }
 
         stdout.fileHandleForReading.readabilityHandler = nil
         stderr.fileHandleForReading.readabilityHandler = nil
-        collector.ingest(stdout.fileHandleForReading.readDataToEndOfFile(), stream: .stdout)
-        collector.ingest(stderr.fileHandleForReading.readDataToEndOfFile(), stream: .stderr)
+        try? stdout.fileHandleForReading.close()
+        try? stderr.fileHandleForReading.close()
         for chunk in collector.finish() {
             await onOutput(chunk.stream, chunk.text)
         }
 
         let stopped = withLock { () -> Bool in
             let stopped = stopRequested
-            self.process = nil
+            processGroup = 0
+            sessionActive = false
             return stopped
         }
 
@@ -111,30 +159,156 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
     }
 
     public func stop() {
-        let running = withLock { () -> Process? in
+        let group = withLock { () -> pid_t in
             stopRequested = true
-            return process
+            return processGroup
         }
-        guard let running, running.isRunning else { return }
-        running.terminate()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
-            if running.isRunning {
-                kill(running.processIdentifier, SIGKILL)
+        guard group > 0 else { return }
+        signalGroup(group, SIGTERM)
+        scheduleKill(group)
+    }
+
+    private func scheduleKill(_ group: pid_t) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self else { return }
+            let current = self.withLock { self.processGroup }
+            if current == group {
+                self.signalGroup(group, SIGKILL)
             }
         }
     }
 
-    private static func resolvedShell() -> (path: String, url: URL, arguments: (String) -> [String]) {
-        if FileManager.default.isExecutableFile(atPath: "/bin/zsh") {
-            return ("/bin/zsh", URL(fileURLWithPath: "/bin/zsh"), { ["-lc", $0] })
+    private func signalGroup(_ group: pid_t, _ signal: Int32) {
+        guard group > 0 else { return }
+        kill(-group, signal)
+    }
+
+    private static func groupIsAlive(_ group: pid_t) -> Bool {
+        group > 0 && kill(-group, 0) == 0
+    }
+
+    private static func spawnLoginShell(
+        path: String,
+        arguments: [String],
+        stdout: Pipe,
+        stderr: Pipe
+    ) throws -> pid_t {
+        var fileActions: posix_spawn_file_actions_t? = nil
+        var attr: posix_spawnattr_t? = nil
+        guard posix_spawn_file_actions_init(&fileActions) == 0 else {
+            throw ShellRunnerError.shellUnavailable
         }
-        return ("/bin/sh", URL(fileURLWithPath: "/bin/sh"), { ["-c", $0] })
+        defer { posix_spawn_file_actions_destroy(&fileActions) }
+        guard posix_spawnattr_init(&attr) == 0 else {
+            throw ShellRunnerError.shellUnavailable
+        }
+        defer { posix_spawnattr_destroy(&attr) }
+
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
+        posix_spawnattr_setpgroup(&attr, 0)
+
+        let stdin = open("/dev/null", O_RDONLY)
+        guard stdin >= 0 else { throw ShellRunnerError.shellUnavailable }
+        defer { close(stdin) }
+
+        posix_spawn_file_actions_adddup2(&fileActions, stdin, STDIN_FILENO)
+        posix_spawn_file_actions_adddup2(
+            &fileActions,
+            stdout.fileHandleForWriting.fileDescriptor,
+            STDOUT_FILENO
+        )
+        posix_spawn_file_actions_adddup2(
+            &fileActions,
+            stderr.fileHandleForWriting.fileDescriptor,
+            STDERR_FILENO
+        )
+        posix_spawn_file_actions_addclose(&fileActions, stdout.fileHandleForReading.fileDescriptor)
+        posix_spawn_file_actions_addclose(&fileActions, stderr.fileHandleForReading.fileDescriptor)
+
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        _ = home.withCString { posix_spawn_file_actions_addchdir_np(&fileActions, $0) }
+
+        var environment = ProcessInfo.processInfo.environment
+        environment["TERM"] = "dumb"
+        let envPairs = environment.map { "\($0.key)=\($0.value)" }
+        let argv = [path] + arguments
+
+        var pid: pid_t = 0
+        let spawned = withCStringArray(argv) { argvPointer in
+            withCStringArray(envPairs) { envPointer in
+                path.withCString { pathPointer in
+                    posix_spawn(&pid, pathPointer, &fileActions, &attr, argvPointer, envPointer)
+                }
+            }
+        }
+        guard spawned == 0, pid > 0 else {
+            throw ShellRunnerError.shellUnavailable
+        }
+        return pid
+    }
+
+    private static func withCStringArray<T>(
+        _ strings: [String],
+        _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) throws -> T
+    ) rethrows -> T {
+        var pointers: [UnsafeMutablePointer<CChar>?] = strings.map { strdup($0) }
+        pointers.append(nil)
+        defer {
+            for pointer in pointers {
+                free(pointer)
+            }
+        }
+        return try pointers.withUnsafeMutableBufferPointer { buffer in
+            try body(buffer.baseAddress!)
+        }
+    }
+
+    private static func exitCode(from status: Int32) -> Int32 {
+        let signal = status & 0x7f
+        if signal == 0 {
+            return (status >> 8) & 0xff
+        }
+        if signal != 0x7f {
+            return 128 + signal
+        }
+        return 1
+    }
+
+    private static func resolvedShell() -> (path: String, arguments: (String) -> [String]) {
+        if FileManager.default.isExecutableFile(atPath: "/bin/zsh") {
+            return ("/bin/zsh", { ["-lc", $0] })
+        }
+        return ("/bin/sh", { ["-c", $0] })
     }
 
     private func withLock<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
         return body()
+    }
+}
+
+private final class PipeEOFState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stdoutEnded = false
+    private var stderrEnded = false
+
+    var bothEnded: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stdoutEnded && stderrEnded
+    }
+
+    func markStdoutEOF() {
+        lock.lock()
+        stdoutEnded = true
+        lock.unlock()
+    }
+
+    func markStderrEOF() {
+        lock.lock()
+        stderrEnded = true
+        lock.unlock()
     }
 }
 
@@ -155,7 +329,7 @@ private final class OutputCollector: @unchecked Sendable {
     func takeChunks() -> [CollectedChunk] {
         lock.lock()
         defer { lock.unlock() }
-        let ready = chunks
+        let ready = Self.coalesce(chunks)
         chunks.removeAll(keepingCapacity: true)
         return ready
     }
@@ -174,6 +348,12 @@ private final class OutputCollector: @unchecked Sendable {
         drainLocked(stream: stream, flushRemainder: false)
     }
 
+    func markTruncated() {
+        lock.lock()
+        truncated = true
+        lock.unlock()
+    }
+
     func finish() -> [CollectedChunk] {
         lock.lock()
         defer { lock.unlock() }
@@ -182,7 +362,9 @@ private final class OutputCollector: @unchecked Sendable {
         if truncated {
             chunks.append(CollectedChunk(stream: .stderr, text: "[output truncated]\n"))
         }
-        return chunks
+        let ready = Self.coalesce(chunks)
+        chunks.removeAll(keepingCapacity: true)
+        return ready
     }
 
     private func drainLocked(stream: ShellStreamKind, flushRemainder: Bool) {
@@ -228,5 +410,21 @@ private final class OutputCollector: @unchecked Sendable {
         if !text.isEmpty {
             chunks.append(CollectedChunk(stream: stream, text: text))
         }
+    }
+
+    private static func coalesce(_ chunks: [CollectedChunk]) -> [CollectedChunk] {
+        var merged: [CollectedChunk] = []
+        for chunk in chunks {
+            if var last = merged.last,
+               last.stream == chunk.stream,
+               last.text.count + chunk.text.count <= MacroidConstants.maxTerminalOutputChunkChars
+            {
+                last.text += chunk.text
+                merged[merged.count - 1] = last
+            } else {
+                merged.append(chunk)
+            }
+        }
+        return merged
     }
 }

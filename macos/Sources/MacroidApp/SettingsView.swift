@@ -61,6 +61,7 @@ struct SettingsView: View {
     @State private var pane: SettingsPane = .general
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var peerPendingUnpair: PairedPeer?
+    @State private var confirmEnablePhoneTerminal = false
 
     private var paneSelection: Binding<SettingsPane?> {
         Binding(
@@ -281,7 +282,13 @@ struct SettingsView: View {
         Section("Phone terminal") {
             Toggle("Allow phone terminal", isOn: Binding(
                 get: { model.allowPhoneTerminal },
-                set: { model.setAllowPhoneTerminal($0) }
+                set: { enabled in
+                    if enabled {
+                        confirmEnablePhoneTerminal = true
+                    } else {
+                        model.setAllowPhoneTerminal(false)
+                    }
+                }
             ))
             Text(model.terminalStatusMessage ?? TerminalPermissionCopy.disabled)
                 .foregroundStyle(model.allowPhoneTerminal ? Color.primary : Color.red)
@@ -289,6 +296,32 @@ struct SettingsView: View {
             Text("Commands run in the Mac login shell as your user, in your home folder. Leave this off unless you want the paired phone to run commands. Remote click and keyboard control are not included.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Text(TerminalPermissionCopy.inheritedPermissions)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.terminalCommandRunning {
+                if let command = model.terminalCommandText, !command.isEmpty {
+                    Text(command)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+                Button("Stop") {
+                    model.stopTerminalFromHost()
+                }
+            }
+        }
+        .confirmationDialog(
+            "Allow the paired phone to run commands on this Mac?",
+            isPresented: $confirmEnablePhoneTerminal,
+            titleVisibility: .visible
+        ) {
+            Button("Allow phone terminal") {
+                model.setAllowPhoneTerminal(true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Whoever holds the pairing token can run a shell as your Mac user. \(TerminalPermissionCopy.inheritedPermissions)")
         }
     }
 

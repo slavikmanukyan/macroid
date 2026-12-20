@@ -39,4 +39,6 @@ public enum TerminalPermissionCopy: Sendable {
         "Phone terminal is off. Enable Allow phone terminal in Settings → Terminal so the paired phone can run commands on this Mac."
     public static let enabled = "Phone terminal is enabled. The paired phone can run commands on this Mac."
     public static let running = "The paired phone is running a command on this Mac."
+    public static let inheritedPermissions =
+        "Commands run as your Mac user and inherit every privacy permission Macroid has, including Screen Recording and Accessibility, even when Allow screen view and Allow screen control are off."
 }

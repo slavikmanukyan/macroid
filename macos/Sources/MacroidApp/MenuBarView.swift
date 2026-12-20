@@ -193,12 +193,28 @@ struct MenuBarView: View {
     @ViewBuilder
     private var terminalStatusBanner: some View {
         if model.terminalCommandRunning {
-            Text(TerminalPermissionCopy.running)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Phone is running a command")
+                    .font(.subheadline.weight(.semibold))
+                Text(TerminalPermissionCopy.running)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let command = model.terminalCommandText, !command.isEmpty {
+                    Text(command)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button("Stop") {
+                    model.stopTerminalFromHost()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .contain)
         }
     }
 

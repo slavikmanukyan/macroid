@@ -1,5 +1,9 @@
 package dev.macroid.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,9 +29,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -49,6 +55,14 @@ fun TerminalScreen(
     val connected = state.connection == ConnectionStatus.CONNECTED
     val running = state.terminalStatus == TerminalStatus.RUNNING
     val outputScroll = rememberScrollState()
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     LaunchedEffect(state.terminalOutput) {
         outputScroll.animateScrollTo(outputScroll.maxValue)
     }
@@ -165,4 +179,10 @@ private fun terminalStatusText(state: MacroidUiState): String {
         TerminalStatus.ERROR -> stringResource(R.string.mac_terminal_error)
         else -> stringResource(R.string.mac_terminal_idle)
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

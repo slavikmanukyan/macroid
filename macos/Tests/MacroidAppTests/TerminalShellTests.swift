@@ -59,6 +59,8 @@ final class TerminalShellTests: XCTestCase {
 
         await model.dispatchTerminal(try runEnvelope(command: "sleep 30"))
         try await waitUntilRunning(model)
+        XCTAssertEqual(model.terminalCommandText, "sleep 30")
+        XCTAssertEqual(model.menuBarSymbol, "terminal.fill")
         await model.dispatchTerminal(
             AnyEnvelope(
                 type: .terminalStop,
@@ -74,6 +76,7 @@ final class TerminalShellTests: XCTestCase {
             return (try? EnvelopePayload.decode(TerminalStatus.self, from: envelope).state) == .stopped
         }))
         XCTAssertEqual(try EnvelopePayload.decode(TerminalStatus.self, from: stopped).commandId, commandId)
+        XCTAssertNil(model.terminalCommandText)
     }
 
     func testTerminalRunIsIgnoredUntilSessionIsActive() async throws {

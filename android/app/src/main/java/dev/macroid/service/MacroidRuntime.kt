@@ -38,6 +38,7 @@ import dev.macroid.protocol.ScreenStatus
 import dev.macroid.protocol.TerminalOutput
 import dev.macroid.protocol.TerminalStatus
 import dev.macroid.screen.ScreenMessageHandler
+import dev.macroid.terminal.TerminalCommandMatch
 import dev.macroid.terminal.TerminalMessageHandler
 import dev.macroid.protocol.PreparedClipboardImage
 import dev.macroid.notifications.DeviceHelloHandler
@@ -366,12 +367,18 @@ object MacroidRuntime : ClipboardPushTrigger {
             },
             onStatus = { status ->
                 scope.launch {
+                    if (!TerminalCommandMatch.applies(status.commandId, stateHolder.state.value.terminalCommandId)) {
+                        return@launch
+                    }
                     stateHolder.setTerminalStatus(status.state, status.reason, status.exitCode)
                     publish()
                 }
             },
             onOutput = { output ->
                 scope.launch {
+                    if (!TerminalCommandMatch.applies(output.commandId, stateHolder.state.value.terminalCommandId)) {
+                        return@launch
+                    }
                     stateHolder.appendTerminalOutput(output.text)
                     publish()
                 }

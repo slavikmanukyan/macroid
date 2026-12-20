@@ -203,7 +203,7 @@ The paired phone can open a view-only Mac screen stream from the connected home 
 
 ## Phone terminal
 
-The paired phone can open a Mac terminal from the connected home screen. After the user enables **Allow phone terminal** on the Mac, `terminal.run` starts one login-shell command, `terminal.output` streams stdout/stderr, and `terminal.stop` ends a running command. The host ignores terminal messages until the WebSocket session is paired and Bearer-authenticated. If the Mac setting is off, both apps show `permission_required`. Disconnect or unpair stops any running command. Remote click and keyboard control remain out of scope.
+The paired phone can open a Mac terminal from the connected home screen. After the user enables **Allow phone terminal** on the Mac, `terminal.run` starts one login-shell command, `terminal.output` streams stdout/stderr, and `terminal.stop` ends a running command. The host ignores terminal messages until the WebSocket session is paired and Bearer-authenticated. If the Mac setting is off, both apps show `permission_required`. Disconnect or unpair stops any running command. The shell runs in its own process group so stop reaches child processes, and the Mac menu bar shows the command text with a Stop control. Commands inherit Macroid's privacy permissions; see [SECURITY.md](SECURITY.md). Remote click and keyboard control remain out of scope.
 
 ## Notification mirroring (Android → Mac)
 
