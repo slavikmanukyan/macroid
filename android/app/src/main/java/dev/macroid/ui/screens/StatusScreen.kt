@@ -176,27 +176,25 @@ fun StatusScreen(
                     Text(stringResource(R.string.mac_terminal))
                 }
                 if (state.terminalStatus == "running") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            Modifier.padding(MacroidSpacing.card),
-                            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+                    ) {
+                        Text(
+                            stringResource(R.string.mac_terminal_home_running),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            stringResource(R.string.mac_terminal_running),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onStopTerminal,
+                            enabled = state.connection == ConnectionStatus.CONNECTED,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                stringResource(R.string.mac_terminal_home_running),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                stringResource(R.string.mac_terminal_running),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedButton(
-                                onClick = onStopTerminal,
-                                enabled = state.connection == ConnectionStatus.CONNECTED,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(stringResource(R.string.mac_terminal_stop))
-                            }
+                            Text(stringResource(R.string.mac_terminal_stop))
                         }
                     }
                 }
