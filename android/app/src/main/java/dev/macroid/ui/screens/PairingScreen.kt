@@ -1,5 +1,10 @@
 package dev.macroid.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -30,10 +36,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import dev.macroid.R
+import dev.macroid.ui.CameraScanAvailability
+import dev.macroid.ui.CameraScanPolicy
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingError
 import dev.macroid.ui.PairingScreenPolicy
@@ -50,10 +60,28 @@ fun PairingScreen(
     onTlsChange: (Boolean) -> Unit,
     onQrPayloadChange: (String) -> Unit,
     onFillFromPaste: () -> Unit,
+    onScannedPayload: (String) -> Unit,
     onSubmit: () -> Unit
 ) {
     var manualExpanded by remember { mutableStateOf(false) }
     var advancedExpanded by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanMessage by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val cameraDeniedText = stringResource(R.string.pairing_scan_permission_denied)
+    val noCameraText = stringResource(R.string.pairing_scan_no_camera)
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            scanMessage = null
+            scanning = true
+        } else {
+            scanning = false
+            scanMessage = cameraDeniedText
+        }
+    }
 
     LaunchedEffect(state.pairingError) {
         if (PairingScreenPolicy.shouldExpandManualDetails(state.pairingError)) {
@@ -62,6 +90,18 @@ fun PairingScreen(
         if (state.pairingError == PairingError.MAGICDNS_REQUIRED) {
             advancedExpanded = true
         }
+    }
+
+    if (scanning) {
+        BackHandler { scanning = false }
+        PairingQrScanner(
+            onPayload = { payload ->
+                scanning = false
+                onScannedPayload(payload)
+            },
+            onCancel = { scanning = false }
+        )
+        return
     }
 
     Scaffold(
@@ -96,6 +136,32 @@ fun PairingScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Button(
+                onClick = {
+                    val availability = cameraAvailability(context)
+                    when {
+                        CameraScanPolicy.canOpenScanner(availability) -> {
+                            scanMessage = null
+                            scanning = true
+                        }
+                        CameraScanPolicy.shouldRequestPermission(availability) -> {
+                            permissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                        else -> scanMessage = noCameraText
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.pairingInProgress
+            ) {
+                Text(stringResource(R.string.pairing_scan_qr))
+            }
+            scanMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             OutlinedTextField(
                 value = state.pairing.qrPayload,
                 onValueChange = onQrPayloadChange,
@@ -103,7 +169,7 @@ fun PairingScreen(
                 label = { Text(stringResource(R.string.pairing_qr_paste)) },
                 minLines = 3
             )
-            Button(
+            OutlinedButton(
                 onClick = onFillFromPaste,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = state.pairing.qrPayload.isNotBlank()
@@ -192,6 +258,15 @@ fun PairingScreen(
             }
         }
     }
+}
+
+private fun cameraAvailability(context: android.content.Context): CameraScanAvailability {
+    val packageManager = context.packageManager
+    val hasCamera = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ||
+        packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA)
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+        PackageManager.PERMISSION_GRANTED
+    return CameraScanPolicy.availability(hasCamera, granted)
 }
 
 @Composable

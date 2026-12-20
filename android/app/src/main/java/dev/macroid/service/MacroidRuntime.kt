@@ -536,8 +536,8 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
     }
 
-    fun applyQrPayload(raw: String) {
-        try {
+    fun applyQrPayload(raw: String): Boolean {
+        val applied = try {
             val qr = qrParser.parse(raw)
             stateHolder.applyQr(
                 PairingFormState(
@@ -548,12 +548,15 @@ object MacroidRuntime : ClipboardPushTrigger {
                     useTls = stateHolder.state.value.pairing.useTls
                 )
             )
+            true
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             stateHolder.setPairingError(PairingError.INVALID_QR)
+            false
         }
         publish()
+        return applied
     }
 
     fun applyDeepLink(uri: String) {
