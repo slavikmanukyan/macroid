@@ -12,22 +12,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,17 +109,11 @@ fun PairingScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.pair_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                }
+            MacroidTopBar(
+                title = stringResource(R.string.pair_title),
+                onBack = onBack
             )
         }
     ) { padding ->
@@ -123,130 +121,180 @@ fun PairingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(MacroidSpacing.screen)
+                .padding(horizontal = MacroidSpacing.screen)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
         ) {
             Text(
                 stringResource(R.string.pairing_lead),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyLarge
             )
-            Text(
-                stringResource(R.string.pairing_magicdns_short),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            HintBanner(
+                text = stringResource(R.string.pairing_magicdns_short),
+                icon = Icons.Outlined.Info
             )
-            Button(
-                onClick = {
-                    val availability = cameraAvailability(context)
-                    when {
-                        CameraScanPolicy.canOpenScanner(availability) -> {
-                            scanMessage = null
-                            scanning = true
-                        }
-                        CameraScanPolicy.shouldRequestPermission(availability) -> {
-                            permissionLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                        else -> scanMessage = noCameraText
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !state.pairingInProgress
-            ) {
-                Text(stringResource(R.string.pairing_scan_qr))
-            }
-            scanMessage?.let { message ->
+
+            MacroidCard {
                 Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
+                    stringResource(R.string.pairing_scan_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    stringResource(R.string.pairing_scan_hint),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-            OutlinedTextField(
-                value = state.pairing.qrPayload,
-                onValueChange = onQrPayloadChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.pairing_qr_paste)) },
-                minLines = 3
-            )
-            OutlinedButton(
-                onClick = onFillFromPaste,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = state.pairing.qrPayload.isNotBlank()
-            ) {
-                Text(stringResource(R.string.pairing_fill_from_paste))
-            }
-            Text(
-                stringResource(R.string.pairing_paste_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            ExpanderHeader(
-                title = stringResource(R.string.pairing_manual_details),
-                expanded = manualExpanded,
-                onToggle = { manualExpanded = !manualExpanded }
-            )
-            if (manualExpanded) {
-                OutlinedTextField(
-                    value = state.pairing.host,
-                    onValueChange = onHostChange,
+                Button(
+                    onClick = {
+                        val availability = cameraAvailability(context)
+                        when {
+                            CameraScanPolicy.canOpenScanner(availability) -> {
+                                scanMessage = null
+                                scanning = true
+                            }
+                            CameraScanPolicy.shouldRequestPermission(availability) -> {
+                                permissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                            else -> scanMessage = noCameraText
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.pairing_host)) },
-                    placeholder = { Text("my-mac.tailnet.ts.net") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = state.pairing.port,
-                    onValueChange = onPortChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.pairing_port)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = state.pairing.pairingCode,
-                    onValueChange = onCodeChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.pairing_code)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-                ExpanderHeader(
-                    title = stringResource(R.string.pairing_advanced),
-                    expanded = advancedExpanded,
-                    onToggle = { advancedExpanded = !advancedExpanded }
-                )
-                if (advancedExpanded) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(stringResource(R.string.pairing_tls))
-                        Switch(checked = state.pairing.useTls, onCheckedChange = onTlsChange)
-                    }
+                    enabled = !state.pairingInProgress
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = MacroidSpacing.grid)
+                            .size(18.dp)
+                    )
+                    Text(stringResource(R.string.pairing_scan_qr))
                 }
-            }
-
-            state.pairingError?.let { error ->
-                Text(
-                    text = pairingErrorText(error),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                if (PairingScreenPolicy.showMagicDnsDetails(error)) {
+                scanMessage?.let { message ->
                     Text(
-                        text = stringResource(R.string.pairing_magicdns_details),
+                        text = message,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+
+            MacroidCard {
+                Text(
+                    stringResource(R.string.pairing_paste_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                OutlinedTextField(
+                    value = state.pairing.qrPayload,
+                    onValueChange = onQrPayloadChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.pairing_qr_paste)) },
+                    minLines = 3
+                )
+                OutlinedButton(
+                    onClick = onFillFromPaste,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.pairing.qrPayload.isNotBlank()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentPaste,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = MacroidSpacing.grid)
+                            .size(18.dp)
+                    )
+                    Text(stringResource(R.string.pairing_fill_from_paste))
+                }
+                Text(
+                    stringResource(R.string.pairing_paste_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            MacroidCard {
+                ExpanderHeader(
+                    title = stringResource(R.string.pairing_manual_details),
+                    expanded = manualExpanded,
+                    onToggle = { manualExpanded = !manualExpanded }
+                )
+                if (manualExpanded) {
+                    OutlinedTextField(
+                        value = state.pairing.host,
+                        onValueChange = onHostChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.pairing_host)) },
+                        placeholder = { Text("my-mac.tailnet.ts.net") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = state.pairing.port,
+                        onValueChange = onPortChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.pairing_port)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = state.pairing.pairingCode,
+                        onValueChange = onCodeChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.pairing_code)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                    ExpanderHeader(
+                        title = stringResource(R.string.pairing_advanced),
+                        expanded = advancedExpanded,
+                        onToggle = { advancedExpanded = !advancedExpanded }
+                    )
+                    if (advancedExpanded) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                stringResource(R.string.pairing_tls),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Switch(checked = state.pairing.useTls, onCheckedChange = onTlsChange)
+                        }
+                    }
+                }
+            }
+
+            state.pairingError?.let { error ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Column(
+                        modifier = Modifier.padding(MacroidSpacing.section),
+                        verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+                    ) {
+                        Text(
+                            text = pairingErrorText(error),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (PairingScreenPolicy.showMagicDnsDetails(error)) {
+                            Text(
+                                text = stringResource(R.string.pairing_magicdns_details),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+            }
             Button(
                 onClick = onSubmit,
                 enabled = !state.pairingInProgress,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = MacroidSpacing.hero)
             ) {
                 Text(
                     if (state.pairingInProgress) {
@@ -284,10 +332,10 @@ private fun ExpanderHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(
-            text = if (expanded) "▾" else "▸",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        Icon(
+            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
