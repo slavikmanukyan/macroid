@@ -1,6 +1,10 @@
 package dev.macroid.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.BitmapFactory
+import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,18 +24,24 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import dev.macroid.R
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.service.ConnectionStatus
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.theme.MacroidSpacing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,6 +50,14 @@ fun ScreenScreen(
     frameBytes: ByteArray?,
     onBack: () -> Unit
 ) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -70,12 +88,17 @@ fun ScreenScreen(
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                val bitmap = remember(state.screenFrameNonce, frameBytes) {
-                    frameBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                val bitmap by produceState<ImageBitmap?>(null, state.screenFrameNonce, frameBytes) {
+                    value = withContext(Dispatchers.Default) {
+                        frameBytes?.let { bytes ->
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }
+                    }
                 }
-                if (bitmap != null && state.screenStatus == ScreenStatus.STREAMING) {
+                val image = bitmap
+                if (image != null && state.screenStatus == ScreenStatus.STREAMING) {
                     Image(
-                        bitmap = bitmap.asImageBitmap(),
+                        bitmap = image,
                         contentDescription = stringResource(R.string.mac_screen_frame),
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit
@@ -91,6 +114,12 @@ fun ScreenScreen(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -122,10 +151,19 @@ private fun screenStatusText(state: MacroidUiState): String {
     return when (state.screenStatus) {
         ScreenStatus.STREAMING -> stringResource(R.string.mac_screen_streaming)
         ScreenStatus.PERMISSION_REQUIRED -> stringResource(R.string.mac_screen_permission_required)
-        ScreenStatus.UNAVAILABLE -> stringResource(R.string.mac_screen_unavailable)
+        ScreenStatus.UNAVAILABLE -> unavailableText(state.screenReason)
         ScreenStatus.ERROR -> stringResource(R.string.mac_screen_error)
         ScreenStatus.STOPPED -> stringResource(R.string.mac_screen_stopped)
         else -> stringResource(R.string.mac_screen_connecting)
+    }
+}
+
+@Composable
+private fun unavailableText(reason: String?): String {
+    return if (reason == "disabled_on_host") {
+        stringResource(R.string.mac_screen_disabled_on_host)
+    } else {
+        stringResource(R.string.mac_screen_unavailable)
     }
 }
 

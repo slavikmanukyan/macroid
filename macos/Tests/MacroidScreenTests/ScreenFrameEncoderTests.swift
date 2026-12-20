@@ -18,14 +18,30 @@ final class ScreenFrameEncoderTests: XCTestCase {
 
     func testJPEGEncodeProducesValidScreenFrame() throws {
         let image = try XCTUnwrap(Self.solidImage(width: 32, height: 24))
-        let jpeg = try ScreenFrameEncoder.jpeg(from: image, quality: 55)
-        XCTAssertTrue(jpeg.starts(with: Data([0xFF, 0xD8, 0xFF])))
-        let frame = try ScreenFrame.jpeg(data: jpeg, width: 32, height: 24)
-        XCTAssertEqual(try frame.decodedJPEG(), jpeg)
-        XCTAssertLessThanOrEqual(jpeg.count, MacroidConstants.maxScreenFrameBytes)
+        let encoded = try ScreenFrameEncoder.jpeg(from: image, quality: 55)
+        XCTAssertTrue(encoded.data.starts(with: Data([0xFF, 0xD8, 0xFF])))
+        XCTAssertEqual(encoded.width, 32)
+        XCTAssertEqual(encoded.height, 24)
+        let frame = try ScreenFrame.jpeg(data: encoded.data, width: encoded.width, height: encoded.height)
+        XCTAssertEqual(try frame.decodedJPEG(), encoded.data)
+        XCTAssertLessThanOrEqual(encoded.data.count, MacroidConstants.maxScreenFrameBytes)
+    }
+
+    func testJPEGEncodeReportsSizeAfterByteCapDownscale() throws {
+        let image = try XCTUnwrap(Self.noisyImage(width: 640, height: 480, noisy: true))
+        let encoded = try ScreenFrameEncoder.jpeg(from: image, quality: 80, maxBytes: 800)
+        XCTAssertLessThanOrEqual(encoded.data.count, 800)
+        XCTAssertLessThan(encoded.width, 640)
+        XCTAssertLessThan(encoded.height, 480)
+        XCTAssertGreaterThanOrEqual(encoded.width, 1)
+        XCTAssertGreaterThanOrEqual(encoded.height, 1)
     }
 
     private static func solidImage(width: Int, height: Int) -> CGImage? {
+        noisyImage(width: width, height: height, noisy: false)
+    }
+
+    private static func noisyImage(width: Int, height: Int, noisy: Bool) -> CGImage? {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let context = CGContext(
             data: nil,
@@ -38,8 +54,18 @@ final class ScreenFrameEncoderTests: XCTestCase {
         ) else {
             return nil
         }
-        context.setFillColor(red: 0.1, green: 0.4, blue: 0.4, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        if noisy, let data = context.data {
+            let pixels = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+            for index in 0..<(width * height) {
+                pixels[index * 4] = UInt8((index * 37) % 256)
+                pixels[index * 4 + 1] = UInt8((index * 91) % 256)
+                pixels[index * 4 + 2] = UInt8((index * 53) % 256)
+                pixels[index * 4 + 3] = 255
+            }
+        } else {
+            context.setFillColor(red: 0.1, green: 0.4, blue: 0.4, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
         return context.makeImage()
     }
 }

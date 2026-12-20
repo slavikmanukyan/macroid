@@ -217,8 +217,9 @@
     <string name="mac_screen_status">Screen view</string>
     <string name="mac_screen_connecting">Connecting to the Mac screen…</string>
     <string name="mac_screen_streaming">Showing the paired Mac screen. This view is view-only.</string>
-    <string name="mac_screen_permission_required">Screen Recording is off on the Mac. On the Mac, open Macroid Settings → Screen, grant Screen Recording, then reopen this view.</string>
+    <string name="mac_screen_permission_required">Screen Recording is off on the Mac. On the Mac, open Macroid Settings → Screen, turn on Allow screen view, grant Screen Recording, then reopen this view.</string>
     <string name="mac_screen_unavailable">The paired Mac cannot share its screen right now.</string>
+    <string name="mac_screen_disabled_on_host">Screen view is off on the Mac. On the Mac, open Macroid Settings → Screen and turn on Allow screen view.</string>
     <string name="mac_screen_error">The Mac screen stream stopped because capture failed.</string>
     <string name="mac_screen_stopped">The Mac screen stream is stopped.</string>
     <string name="mac_screen_disconnected">Connect to the paired Mac before viewing its screen.</string>

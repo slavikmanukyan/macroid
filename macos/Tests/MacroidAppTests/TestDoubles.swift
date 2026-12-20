@@ -144,6 +144,9 @@ final class FakeScreenCapturer: ScreenCapturing, @unchecked Sendable {
     var granted: Bool
     var requestCalls = 0
     var captureCalls = 0
+    var beginCalls = 0
+    var endCalls = 0
+    var failAfterCaptures: Int?
     var jpeg: Data
 
     init(granted: Bool, jpeg: Data = Data([0xFF, 0xD8, 0xFF, 0xD9])) {
@@ -158,9 +161,20 @@ final class FakeScreenCapturer: ScreenCapturing, @unchecked Sendable {
         return granted
     }
 
+    func beginCapture() {
+        beginCalls += 1
+    }
+
+    func endCapture() {
+        endCalls += 1
+    }
+
     func captureJPEG(maxWidth: Int, maxHeight: Int, quality: Int) async throws -> CapturedScreenFrame {
         captureCalls += 1
         guard granted else { throw ScreenCaptureError.permissionDenied }
+        if let failAfterCaptures, captureCalls > failAfterCaptures {
+            throw ScreenCaptureError.encodeFailed
+        }
         return CapturedScreenFrame(jpeg: jpeg, width: min(32, maxWidth), height: min(24, maxHeight))
     }
 }

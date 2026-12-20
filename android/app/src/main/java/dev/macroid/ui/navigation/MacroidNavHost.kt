@@ -1,11 +1,11 @@
 package dev.macroid.ui.navigation
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -63,23 +63,20 @@ fun MacroidNavHost(
                 onQuickAction = { action -> MacroidRuntime.invokeQuickAction(action) },
                 onOpenUrl = { url -> MacroidRuntime.invokeQuickAction("open_url", url) },
                 onOpenScreen = {
-                    MacroidRuntime.openScreenView()
                     navController.navigate(Routes.SCREEN)
                 },
                 onFeedbackShown = { MacroidRuntime.clearFeedback() }
             )
         }
         composable(Routes.SCREEN) {
-            DisposableEffect(Unit) {
-                onDispose { MacroidRuntime.closeScreenView() }
+            LifecycleStartEffect(Unit) {
+                MacroidRuntime.openScreenView()
+                onStopOrDispose { MacroidRuntime.closeScreenView() }
             }
             ScreenScreen(
                 state = state,
                 frameBytes = MacroidRuntime.latestScreenFrameBytes(),
-                onBack = {
-                    MacroidRuntime.closeScreenView()
-                    navController.popBackStack()
-                }
+                onBack = { navController.popBackStack() }
             )
         }
         composable(Routes.PAIRING) {

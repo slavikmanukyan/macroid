@@ -35,6 +35,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     private let mediaKey = "dev.macroid.settings.syncMedia"
     private let maxImageBytesKey = "dev.macroid.settings.maxImageBytes"
     private let maxImageDimensionKey = "dev.macroid.settings.maxImageDimension"
+    private let allowScreenViewKey = "dev.macroid.settings.allowScreenView"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -50,6 +51,8 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         let mirrored = defaults.object(forKey: mirroredNotificationsKey) as? Bool
             ?? AppSettings.default.showMirroredNotifications
         let allowed = defaults.stringArray(forKey: allowedActionsKey) ?? AppSettings.default.allowedActions
+        let allowScreenView = defaults.object(forKey: allowScreenViewKey) as? Bool
+            ?? AppSettings.default.allowScreenView
         return AppSettings(
             autoSync: autoSync,
             serverPort: AppSettings.sanitizedPort(storedPort),
@@ -58,7 +61,8 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
             syncMedia: media,
             maxImageBytes: AppSettings.sanitizedImageBytes(maxBytes),
             maxImageDimension: AppSettings.sanitizedImageDimension(maxDimension),
-            allowedActions: allowed
+            allowedActions: allowed,
+            allowScreenView: allowScreenView
         )
     }
 
@@ -71,6 +75,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         defaults.set(AppSettings.sanitizedImageBytes(settings.maxImageBytes), forKey: maxImageBytesKey)
         defaults.set(AppSettings.sanitizedImageDimension(settings.maxImageDimension), forKey: maxImageDimensionKey)
         defaults.set(settings.allowedActions, forKey: allowedActionsKey)
+        defaults.set(settings.allowScreenView, forKey: allowScreenViewKey)
     }
 
     func loadDeviceId() -> LowercaseUUID {

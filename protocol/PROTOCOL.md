@@ -858,9 +858,9 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 
 View-only streaming of the Mac display to the paired phone. Both peers MUST advertise capability `screen.view`. Frames stay on the existing authenticated WebSocket. This step does **not** include remote click, keyboard, or a terminal.
 
-The host MUST require a valid pairing Bearer token on `/v1/ws` before any `screen.*` message is accepted. Capture MUST NOT start until the phone sends `screen.start`. The host MUST stop capture when it receives `screen.stop`, the session disconnects, or the phone unpairs.
+The host MUST require a valid pairing Bearer token on `/v1/ws` before any `screen.*` message is accepted. The Mac user MUST opt in with **Allow screen view**, which is off by default. If screen view is off, the host MUST reply `screen.status` `{ "state": "unavailable", "reason": "disabled_on_host" }` and MUST NOT request Screen Recording permission or start capture. Capture MUST NOT start until the phone sends `screen.start`. The host MUST stop capture when it receives `screen.stop`, the session disconnects, the phone unpairs, the Mac user turns screen view off, or the Mac user presses **Stop viewing**.
 
-macOS Screen Recording permission is required. If it is missing, the host MUST request it and MUST reply `screen.status` with `state: "permission_required"` until capture succeeds. The host MUST NOT send frames while permission is missing.
+macOS Screen Recording permission is required after the host user has opted in. If it is missing, the host MUST request it and MUST reply `screen.status` with `state: "permission_required"` until capture succeeds. The host MUST NOT send frames while permission is missing.
 
 ### 13.1 Flow
 
@@ -909,10 +909,10 @@ Empty payload `{}`. Unknown or already-stopped streams are ignored. The host SHO
 | `streaming` | Capture is running. `width` and `height` SHOULD be the current frame size. |
 | `stopped` | Capture is not running. |
 | `permission_required` | macOS Screen Recording is not granted. |
-| `unavailable` | Capture cannot start (no display, capability missing, or host error). |
-| `error` | Capture started and then failed. |
+| `unavailable` | Capture cannot start (no display, capability missing, screen view disabled on the host, or host error). |
+| `error` | Capture started and then failed. The host MUST stop the stream after sending this state. |
 
-`reason` is an optional snake_case token (`screen_recording_denied`, `no_display`, `capability_missing`, `capture_failed`).
+`reason` is an optional snake_case token (`screen_recording_denied`, `no_display`, `capability_missing`, `disabled_on_host`, `capture_failed`).
 
 ### 13.5 `screen.frame`
 

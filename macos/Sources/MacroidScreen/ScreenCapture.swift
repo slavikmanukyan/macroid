@@ -23,10 +23,19 @@ public enum ScreenCaptureError: Error, Equatable, Sendable {
 public protocol ScreenCapturing: Sendable {
     func hasPermission() -> Bool
     func requestPermission() -> Bool
+    func beginCapture()
+    func endCapture()
     func captureJPEG(maxWidth: Int, maxHeight: Int, quality: Int) async throws -> CapturedScreenFrame
 }
 
+extension ScreenCapturing {
+    public func beginCapture() {}
+    public func endCapture() {}
+}
+
 public enum ScreenCapturePermissionCopy: Sendable {
+    public static let disabled =
+        "Screen view is off. Turn on Allow screen view before a paired phone can see this Mac."
     public static let missing =
         "Screen Recording is off. Grant it in System Settings → Privacy & Security → Screen Recording so the paired phone can view this Mac."
     public static let granted = "Screen Recording is granted. The paired phone can view this Mac."

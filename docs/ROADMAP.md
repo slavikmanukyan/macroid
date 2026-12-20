@@ -57,6 +57,7 @@ Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Fun
 - [x] Capability token `screen.view` in `device.hello`
 - [x] Paired, Bearer-authenticated JPEG stream on the existing WebSocket
 - [x] macOS Screen Recording permission request and missing-permission state
+- [x] Mac **Allow screen view** opt-in, off by default, with a Stop viewing control
 - [x] Android screen view opened from the connected home screen
 - [ ] Remote click / keyboard control
 - [ ] Terminal tab

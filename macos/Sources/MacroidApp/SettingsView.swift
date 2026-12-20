@@ -234,20 +234,32 @@ struct SettingsView: View {
 
     private var screenTab: some View {
         Section("Mac screen view") {
-            Text(model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.missing)
-                .foregroundStyle(model.screenRecordingGranted ? Color.primary : Color.red)
+            Toggle("Allow screen view", isOn: Binding(
+                get: { model.allowScreenView },
+                set: { model.setAllowScreenView($0) }
+            ))
+            Text("Off by default. The paired phone can view this Mac only after you turn this on.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.disabled)
+                .foregroundStyle(model.allowScreenView && !model.screenRecordingGranted ? Color.red : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("The paired phone can open a view-only stream of this Mac. Remote click and keyboard control are not included yet.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if !model.screenRecordingGranted {
+            if model.screenStreamActive {
+                Button("Stop viewing") {
+                    model.stopScreenViewFromHost()
+                }
+            }
+            if model.allowScreenView && !model.screenRecordingGranted {
                 Button("Grant Screen Recording…") {
                     model.requestScreenRecordingPermission()
                 }
                 Text("macOS requires Screen Recording permission before Macroid can capture the display. After granting it, you may need to quit and reopen Macroid.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else {
+            } else if model.allowScreenView {
                 Button("Refresh Permission Status") {
                     model.refreshScreenRecordingPermission()
                 }

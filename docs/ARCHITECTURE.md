@@ -199,7 +199,7 @@ First WebSocket message from each side is `device.hello`. A feature is enabled o
 
 ## Screen view
 
-The paired phone can open a view-only Mac screen stream from the connected home screen. The Mac captures the main display only after `screen.start`, JPEG-encodes downscaled frames, and sends `screen.frame` on the existing Bearer-authenticated WebSocket. Capture requires macOS Screen Recording permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state. Remote click, keyboard, and a terminal tab are out of scope for this step.
+The paired phone can open a view-only Mac screen stream from the connected home screen. Screen view is off on the Mac until the user turns on **Allow screen view**. After that opt-in, the Mac captures the main display only after `screen.start`, JPEG-encodes downscaled frames, and sends `screen.frame` on the existing Bearer-authenticated WebSocket. Capture requires macOS Screen Recording permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state. The Mac menu bar shows an eye indicator and a **Stop viewing** button while a phone is watching. Remote click, keyboard, and a terminal tab are out of scope for this step.
 
 ## Notification mirroring (Android → Mac)
 

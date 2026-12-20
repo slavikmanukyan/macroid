@@ -4,6 +4,12 @@ import ImageIO
 import MacroidProtocol
 import UniformTypeIdentifiers
 
+struct EncodedScreenJPEG: Equatable {
+    var data: Data
+    var width: Int
+    var height: Int
+}
+
 enum ScreenFrameEncoder {
     static func scaledSize(width: Int, height: Int, maxWidth: Int, maxHeight: Int) -> (Int, Int) {
         let sourceWidth = max(1, width)
@@ -17,13 +23,13 @@ enum ScreenFrameEncoder {
         )
     }
 
-    static func jpeg(from image: CGImage, quality: Int, maxBytes: Int = MacroidConstants.maxScreenFrameBytes) throws -> Data {
+    static func jpeg(from image: CGImage, quality: Int, maxBytes: Int = MacroidConstants.maxScreenFrameBytes) throws -> EncodedScreenJPEG {
         var current = image
         var currentQuality = min(80, max(20, quality))
         for _ in 0..<6 {
             let data = try encode(current, quality: currentQuality)
             if data.count <= maxBytes {
-                return data
+                return EncodedScreenJPEG(data: data, width: current.width, height: current.height)
             }
             if currentQuality > 30 {
                 currentQuality -= 10

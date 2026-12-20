@@ -185,7 +185,8 @@ final class AppModelTests: XCTestCase {
                 syncMedia: true,
                 maxImageBytes: 8_388_608,
                 maxImageDimension: 4096,
-                allowedActions: []
+                allowedActions: [],
+                allowScreenView: false
             )
         )
         let metadata = InMemoryPeerMetadataStore()

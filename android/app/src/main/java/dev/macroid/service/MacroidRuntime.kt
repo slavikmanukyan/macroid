@@ -320,6 +320,7 @@ object MacroidRuntime : ClipboardPushTrigger {
             },
             onStatus = { status ->
                 scope.launch {
+                    if (!stateHolder.state.value.screenViewOpen) return@launch
                     stateHolder.setScreenStatus(status.state, status.reason, status.width, status.height)
                     if (status.state != ScreenStatus.STREAMING) {
                         latestScreenFrame = null
@@ -327,9 +328,16 @@ object MacroidRuntime : ClipboardPushTrigger {
                     publish()
                 }
             },
-            onFrame = { frame, bytes ->
+            onFrame = onFrame@{ frame, bytes ->
+                if (!stateHolder.state.value.screenViewOpen) {
+                    if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
+                        scope.launch { runCatching { screenHandler.sendStop() } }
+                    }
+                    return@onFrame
+                }
                 latestScreenFrame = bytes
                 scope.launch {
+                    if (!stateHolder.state.value.screenViewOpen) return@launch
                     stateHolder.noteScreenFrame(frame.width, frame.height)
                     publish()
                 }

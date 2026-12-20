@@ -1,0 +1,10 @@
+{
+  "id": "screen-status-disabled-on-host",
+  "description": "Host refuses screen view until the Mac user opts in.",
+  "schema": "screen.status",
+  "expect": "valid",
+  "document": {
+    "state": "unavailable",
+    "reason": "disabled_on_host"
+  }
+}

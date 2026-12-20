@@ -76,7 +76,7 @@ v1 does not inspect *content* for password-shaped strings (too many false positi
 
 ## Screen view
 
-The Mac screen stream is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start capture. Frames travel as JPEG on the existing Tailscale connection; Macroid does not open a second port. Capture starts only after the phone sends `screen.start` and stops on `screen.stop`, disconnect, or unpair. macOS Screen Recording permission is required; without it the host sends no frames and reports `permission_required`. This step is view-only: there is no remote click, keyboard, or shell. Frame bytes are never logged.
+The Mac screen stream is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start capture. **Allow screen view** is off by default; a paired phone cannot start capture until the Mac user opts in. Frames travel as JPEG on the existing Tailscale connection; Macroid does not open a second port. Capture starts only after the phone sends `screen.start` and stops on `screen.stop`, disconnect, unpair, or a Stop viewing action on the Mac. macOS Screen Recording permission is required after opt-in; without it the host sends no frames and reports `permission_required`. The phone sets `FLAG_SECURE` while the screen view is open. This step is view-only: there is no remote click, keyboard, or shell. Frame bytes are never logged.
 
 ## File drop
 
