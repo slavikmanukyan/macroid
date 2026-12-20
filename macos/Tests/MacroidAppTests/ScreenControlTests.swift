@@ -111,7 +111,7 @@ final class ScreenControlTests: XCTestCase {
         await model.dispatchScreen(try controlEnvelope(enabled: true))
         await model.dispatchScreen(try pointerEnvelope(action: .down))
 
-        await model.handleSessionEvent(.disconnected)
+        await model.handleSessionEvent(.disconnected(deviceId: phoneId, reason: .peerClosed))
         XCTAssertFalse(model.screenControlActive)
         XCTAssertGreaterThanOrEqual(injector.releaseHeldButtonsCalls, 1)
     }
