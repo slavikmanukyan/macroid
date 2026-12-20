@@ -100,7 +100,7 @@ final class LiveShellRunnerTests: XCTestCase {
         let runner = LiveShellRunner()
         let started = Date()
         let result = try await runner.run(
-            command: "python3 -c 'import os,time; os.setsid(); time.sleep(8)'",
+            command: "python3 -c 'import os,time\nif os.fork()>0: os._exit(0)\nos.setsid(); time.sleep(8)'",
             workingDirectory: home
         ) { _, _ in }
         XCTAssertEqual(result.exitCode, 0)
