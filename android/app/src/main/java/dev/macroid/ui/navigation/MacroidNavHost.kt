@@ -10,6 +10,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.service.MacroidRuntime
+import dev.macroid.ui.PairingScreenPolicy
 import dev.macroid.ui.screens.PairingScreen
 import dev.macroid.ui.screens.SettingsScreen
 import dev.macroid.ui.screens.StatusScreen
@@ -71,6 +72,20 @@ fun MacroidNavHost(
                 onTlsChange = { tls -> holder.updatePairing { it.copy(useTls = tls) } },
                 onQrPayloadChange = { payload -> holder.updatePairing { it.copy(qrPayload = payload) } },
                 onFillFromPaste = { MacroidRuntime.applyQrPayload(state.pairing.qrPayload) },
+                onScannedPayload = { payload ->
+                    holder.updatePairing { it.copy(qrPayload = payload) }
+                    val applied = MacroidRuntime.applyQrPayload(payload)
+                    if (PairingScreenPolicy.shouldSubmitAfterScan(applied)) {
+                        scope.launch {
+                            MacroidRuntime.pairFromForm()
+                            if (MacroidRuntime.uiState.value.isPaired &&
+                                MacroidRuntime.uiState.value.pairingError == null
+                            ) {
+                                navController.popBackStack()
+                            }
+                        }
+                    }
+                },
                 onSubmit = {
                     scope.launch {
                         MacroidRuntime.pairFromForm()

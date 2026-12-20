@@ -17,4 +17,11 @@ object PairingScreenPolicy {
     }
 
     fun canFillFromPastedPayload(payload: String): Boolean = payload.isNotBlank()
+
+    fun looksLikeMacroidPairingPayload(payload: String): Boolean {
+        val trimmed = payload.trim()
+        return trimmed.startsWith("macroid:", ignoreCase = true) || trimmed.startsWith("{")
+    }
+
+    fun shouldSubmitAfterScan(applied: Boolean): Boolean = applied
 }

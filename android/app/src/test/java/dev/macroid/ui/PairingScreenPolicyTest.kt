@@ -33,4 +33,23 @@ class PairingScreenPolicyTest {
             )
         )
     }
+
+    @Test
+    fun scannedPayloadsMatchPasteParserInputs() {
+        assertTrue(
+            PairingScreenPolicy.looksLikeMacroidPairingPayload(
+                "macroid://pair?v=1&host=my-mac.tailnet.ts.net&port=17490&code=482917" +
+                    "&deviceId=11111111-1111-4111-8111-111111111111"
+            )
+        )
+        assertTrue(
+            PairingScreenPolicy.looksLikeMacroidPairingPayload(
+                """{"version":1,"host":"my-mac.tailnet.ts.net","port":17490,"pairingCode":"482917"}"""
+            )
+        )
+        assertFalse(PairingScreenPolicy.looksLikeMacroidPairingPayload("https://example.com"))
+        assertFalse(PairingScreenPolicy.looksLikeMacroidPairingPayload("WIFI:T:WPA;S:lab;;"))
+        assertTrue(PairingScreenPolicy.shouldSubmitAfterScan(applied = true))
+        assertFalse(PairingScreenPolicy.shouldSubmitAfterScan(applied = false))
+    }
 }
