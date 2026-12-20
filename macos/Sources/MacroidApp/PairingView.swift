@@ -5,15 +5,19 @@ struct PairingView: View {
     @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
-        VStack(spacing: 20) {
-            if let deviceName = model.justPairedDeviceName {
-                successBody(deviceName)
-            } else {
-                pairingChrome
+        ScrollView {
+            VStack(spacing: 20) {
+                if let deviceName = model.justPairedDeviceName {
+                    successBody(deviceName)
+                } else {
+                    pairingChrome
+                }
             }
+            .padding(28)
+            .frame(width: MacroidTheme.pairingWidth)
         }
-        .padding(28)
         .frame(width: MacroidTheme.pairingWidth)
+        .frame(maxHeight: 680)
         .task {
             await model.start()
             if model.pairingSession == nil, model.justPairedDeviceName == nil {
@@ -49,12 +53,8 @@ struct PairingView: View {
             if let session = model.pairingSession {
                 pairingBody(session)
             } else if let error = model.lastError {
-                MacroidEmptyState(
-                    symbol: "exclamationmark.triangle",
-                    title: "Could not start pairing",
-                    message: error
-                )
-                .padding(.vertical, 24)
+                MacroidStatusBanner(text: error, isError: true)
+                    .padding(.vertical, 24)
             } else if let message = model.lastActionMessage {
                 MacroidEmptyState(
                     symbol: "iphone",

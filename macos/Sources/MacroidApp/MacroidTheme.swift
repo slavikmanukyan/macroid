@@ -47,13 +47,7 @@ struct MacroidCard<Content: View>: View {
 
     var body: some View {
         content()
-            .padding(MacroidTheme.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(emphasis.fill, in: RoundedRectangle(cornerRadius: MacroidTheme.cardRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: MacroidTheme.cardRadius, style: .continuous)
-                    .strokeBorder(MacroidTheme.cardStroke, lineWidth: 1)
-            }
+            .macroidCard(emphasis)
     }
 }
 

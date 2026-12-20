@@ -62,10 +62,7 @@ struct MenuBarView: View {
     }
 
     private var headerSubtitle: String {
-        if let peer = model.activePeer {
-            return peer.deviceName
-        }
-        return "Android companion"
+        model.status.title
     }
 
     private var onboardingCard: some View {
@@ -283,10 +280,7 @@ struct MenuBarView: View {
     }
 
     private func historySymbol(for entry: ClipboardHistoryEntry) -> String {
-        if entry.kind == .image {
-            return "photo"
-        }
-        return entry.direction == .remote ? "arrow.down.left" : "arrow.up.right"
+        entry.direction == .remote ? "arrow.down.left" : "arrow.up.right"
     }
 
     private var footer: some View {

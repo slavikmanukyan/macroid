@@ -48,21 +48,33 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var pane: SettingsPane? = .general
+    @State private var pane: SettingsPane = .general
+    @State private var columns: NavigationSplitViewVisibility = .all
     @State private var peerPendingUnpair: PairedPeer?
 
-    private var selectedPane: SettingsPane { pane ?? .general }
+    private var paneSelection: Binding<SettingsPane?> {
+        Binding(
+            get: { pane },
+            set: { if let newValue = $0 { pane = newValue } }
+        )
+    }
 
     var body: some View {
-        NavigationSplitView {
-            List(SettingsPane.allCases, selection: $pane) { item in
+        NavigationSplitView(columnVisibility: $columns) {
+            List(SettingsPane.allCases, selection: paneSelection) { item in
                 Label(item.title, systemImage: item.symbol)
                     .tag(item)
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 168, ideal: 188, max: 220)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             settingsDetail
+        }
+        .onChange(of: columns) { _, newValue in
+            if newValue != .all {
+                columns = .all
+            }
         }
         .frame(minWidth: MacroidTheme.settingsMinWidth, minHeight: MacroidTheme.settingsMinHeight)
         .task {
@@ -91,9 +103,9 @@ struct SettingsView: View {
     private var settingsDetail: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(selectedPane.title)
+                Text(pane.title)
                     .font(.title2.weight(.semibold))
-                Text(selectedPane.subtitle)
+                Text(pane.subtitle)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -111,12 +123,12 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
         }
-        .navigationTitle(selectedPane.title)
+        .navigationTitle("Settings")
     }
 
     @ViewBuilder
     private var paneContent: some View {
-        switch selectedPane {
+        switch pane {
         case .general:
             generalTab
         case .clipboard:

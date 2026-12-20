@@ -38,12 +38,12 @@ struct QRCodeView: View {
                     .accessibilityHint("Scan with the Macroid Android app")
             } else {
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(.quaternary)
+                    .fill(Color.black.opacity(0.06))
                     .frame(width: dimension, height: dimension)
                     .overlay {
                         Text("QR unavailable")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.black.opacity(0.6))
                     }
                     .accessibilityLabel("Pairing QR code unavailable")
             }
