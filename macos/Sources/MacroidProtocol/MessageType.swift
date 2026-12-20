@@ -24,6 +24,10 @@ public enum MessageType: Hashable, Sendable, Codable {
     case screenStop
     case screenStatus
     case screenFrame
+    case terminalRun
+    case terminalStop
+    case terminalOutput
+    case terminalStatus
     case custom(String)
 
     public var rawValue: String {
@@ -50,6 +54,10 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .screenStop: return "screen.stop"
         case .screenStatus: return "screen.status"
         case .screenFrame: return "screen.frame"
+        case .terminalRun: return "terminal.run"
+        case .terminalStop: return "terminal.stop"
+        case .terminalOutput: return "terminal.output"
+        case .terminalStatus: return "terminal.status"
         case .custom(let value): return value
         }
     }
@@ -78,6 +86,10 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "screen.stop": self = .screenStop
         case "screen.status": self = .screenStatus
         case "screen.frame": self = .screenFrame
+        case "terminal.run": self = .terminalRun
+        case "terminal.stop": self = .terminalStop
+        case "terminal.output": self = .terminalOutput
+        case "terminal.status": self = .terminalStatus
         default: self = .custom(rawValue)
         }
     }

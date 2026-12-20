@@ -1,0 +1,12 @@
+{
+  "id": "terminal-output-stderr",
+  "description": "Host streams a stderr chunk for a running command.",
+  "schema": "terminal.output",
+  "expect": "valid",
+  "document": {
+    "commandId": "550e8400-e29b-41d4-a716-446655440401",
+    "stream": "stderr",
+    "seq": 1,
+    "text": "warning\n"
+  }
+}

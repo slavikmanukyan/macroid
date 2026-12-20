@@ -1,6 +1,7 @@
 import AppKit
 import MacroidProtocol
 import MacroidScreen
+import MacroidTerminal
 import SwiftUI
 
 private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
@@ -9,6 +10,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case notifications
     case quickActions
     case screen
+    case terminal
     case devices
     case advanced
 
@@ -21,6 +23,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "Notifications"
         case .quickActions: return "Quick Actions"
         case .screen: return "Screen"
+        case .terminal: return "Terminal"
         case .devices: return "Devices"
         case .advanced: return "Advanced"
         }
@@ -33,6 +36,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "bell"
         case .quickActions: return "bolt"
         case .screen: return "rectangle.on.rectangle"
+        case .terminal: return "terminal"
         case .devices: return "laptopcomputer.and.iphone"
         case .advanced: return "slider.horizontal.3"
         }
@@ -45,6 +49,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "Mirrored Android banners on this Mac."
         case .quickActions: return "Remote actions stay denied until you grant them."
         case .screen: return "View-only Mac display stream for the paired phone."
+        case .terminal: return "Paired phone can run commands in a Mac shell."
         case .devices: return "Phones that can sync with this Mac."
         case .advanced: return "Tailscale reachability and the local host port."
         }
@@ -56,6 +61,7 @@ struct SettingsView: View {
     @State private var pane: SettingsPane = .general
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var peerPendingUnpair: PairedPeer?
+    @State private var confirmEnablePhoneTerminal = false
 
     private var paneSelection: Binding<SettingsPane?> {
         Binding(
@@ -144,6 +150,8 @@ struct SettingsView: View {
             quickActionsTab
         case .screen:
             screenTab
+        case .terminal:
+            terminalTab
         case .devices:
             devicesTab
         case .advanced:
@@ -220,7 +228,7 @@ struct SettingsView: View {
 
     private var quickActionsTab: some View {
         Section("Allowlist") {
-            Text("Remote actions stay denied until you grant each one. Macroid never runs arbitrary shell commands.")
+            Text("Remote actions stay denied until you grant each one. Quick actions never run arbitrary shell commands.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ForEach(QuickAction.allCases, id: \.rawValue) { action in
@@ -244,7 +252,7 @@ struct SettingsView: View {
             Text(model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.disabled)
                 .foregroundStyle(model.allowScreenView && !model.screenRecordingGranted ? Color.red : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The paired phone can open a view-only stream of this Mac. Remote click and keyboard control are not included yet.")
+            Text("The paired phone can open a view-only stream of this Mac. Remote click and keyboard control are not included.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if model.screenStreamActive {
@@ -267,6 +275,53 @@ struct SettingsView: View {
         }
         .onAppear {
             model.refreshScreenRecordingPermission()
+        }
+    }
+
+    private var terminalTab: some View {
+        Section("Phone terminal") {
+            Toggle("Allow phone terminal", isOn: Binding(
+                get: { model.allowPhoneTerminal },
+                set: { enabled in
+                    if enabled {
+                        confirmEnablePhoneTerminal = true
+                    } else {
+                        model.setAllowPhoneTerminal(false)
+                    }
+                }
+            ))
+            Text(model.terminalStatusMessage ?? TerminalPermissionCopy.disabled)
+                .foregroundStyle(model.allowPhoneTerminal ? Color.primary : Color.red)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Commands run in the Mac login shell as your user. The session starts in your home folder and keeps the working directory until the phone disconnects, unpairs, or this setting is turned off. Leave this off unless you want the paired phone to run commands. Remote click and keyboard control are not included.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(TerminalPermissionCopy.inheritedPermissions)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.terminalCommandRunning {
+                if let command = model.terminalCommandText, !command.isEmpty {
+                    Text(command)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+                Button("Stop") {
+                    model.stopTerminalFromHost()
+                }
+            }
+        }
+        .confirmationDialog(
+            "Allow the paired phone to run commands on this Mac?",
+            isPresented: $confirmEnablePhoneTerminal,
+            titleVisibility: .visible
+        ) {
+            Button("Allow phone terminal") {
+                model.setAllowPhoneTerminal(true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Whoever holds the pairing token can run a shell as your Mac user. \(TerminalPermissionCopy.inheritedPermissions)")
         }
     }
 

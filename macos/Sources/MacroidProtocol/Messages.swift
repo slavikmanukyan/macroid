@@ -61,7 +61,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.text",
         "file.drop",
         "notification.mirror",
-        "screen.view"
+        "screen.view",
+        "terminal.shell"
     ]
 
     public static let v11Capabilities = [
@@ -73,11 +74,13 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.text",
         "file.drop",
         "notification.mirror",
-        "screen.view"
+        "screen.view",
+        "terminal.shell"
     ]
 
     public static let notificationMirror = "notification.mirror"
     public static let screenView = "screen.view"
+    public static let terminalShell = "terminal.shell"
 }
 
 public struct ClipboardUpdate: Codable, Sendable, Equatable {
@@ -727,5 +730,83 @@ public struct ScreenFrame: Codable, Sendable, Equatable {
         guard ClipboardDigest.sha256(of: bytes) == sha256 else { throw MacroidProtocolError.hashMismatch }
         guard bytes.starts(with: Data([0xFF, 0xD8, 0xFF])) else { throw MacroidProtocolError.unsupportedMime(mimeType) }
         return bytes
+    }
+}
+
+public struct TerminalRun: Codable, Sendable, Equatable {
+    public var commandId: LowercaseUUID
+    public var command: String
+
+    public init(commandId: LowercaseUUID, command: String) {
+        self.commandId = commandId
+        self.command = command
+    }
+
+    public var sanitizedCommand: String? {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard trimmed.count <= MacroidConstants.maxTerminalCommandChars else { return nil }
+        guard !trimmed.contains("\0") else { return nil }
+        return trimmed
+    }
+}
+
+public struct TerminalStop: Codable, Sendable, Equatable {
+    public var commandId: LowercaseUUID?
+
+    public init(commandId: LowercaseUUID? = nil) {
+        self.commandId = commandId
+    }
+}
+
+public enum TerminalStream: String, Codable, Sendable, Equatable {
+    case stdout
+    case stderr
+}
+
+public struct TerminalOutput: Codable, Sendable, Equatable {
+    public var commandId: LowercaseUUID
+    public var stream: TerminalStream
+    public var seq: Int
+    public var text: String
+
+    public init(commandId: LowercaseUUID, stream: TerminalStream, seq: Int, text: String) {
+        self.commandId = commandId
+        self.stream = stream
+        self.seq = seq
+        self.text = text
+    }
+}
+
+public enum TerminalStatusState: String, Codable, Sendable, Equatable {
+    case idle
+    case running
+    case finished
+    case failed
+    case stopped
+    case permissionRequired = "permission_required"
+    case unavailable
+    case error
+}
+
+public struct TerminalStatus: Codable, Sendable, Equatable {
+    public var commandId: LowercaseUUID?
+    public var state: TerminalStatusState
+    public var exitCode: Int?
+    public var reason: String?
+    public var cwd: String?
+
+    public init(
+        commandId: LowercaseUUID? = nil,
+        state: TerminalStatusState,
+        exitCode: Int? = nil,
+        reason: String? = nil,
+        cwd: String? = nil
+    ) {
+        self.commandId = commandId
+        self.state = state
+        self.exitCode = exitCode
+        self.reason = reason
+        self.cwd = cwd
     }
 }

@@ -1,0 +1,10 @@
+{
+  "id": "terminal-status-running",
+  "description": "Host reports that the shell command is running.",
+  "schema": "terminal.status",
+  "expect": "valid",
+  "document": {
+    "commandId": "550e8400-e29b-41d4-a716-446655440401",
+    "state": "running"
+  }
+}

@@ -5,6 +5,7 @@ import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
 import MacroidScreen
+import MacroidTerminal
 import MacroidTransport
 import Observation
 
@@ -42,6 +43,11 @@ final class AppModel {
     private(set) var screenStreamActive = false
     private(set) var screenViewStatusMessage: String?
     private(set) var allowScreenView = false
+    private(set) var peerSupportsTerminal = false
+    private(set) var terminalCommandRunning = false
+    /// Local-only command text for the menu bar. Never logged.
+    private(set) var terminalCommandText: String?
+    private(set) var terminalStatusMessage: String?
 
     var autoSync: Bool
     var serverPort: Int
@@ -53,6 +59,7 @@ final class AppModel {
     var maxImageDimension: Int
     private(set) var allowedActions: Set<String>
     private(set) var lastQuickActionMessage: String?
+    var allowPhoneTerminal: Bool
 
     let deviceId: LowercaseUUID
     let deviceName: String
@@ -77,6 +84,7 @@ final class AppModel {
     private(set) var peerCapabilities: Set<String> = Set(DeviceHello.v1Capabilities)
     private let actionExecutor: any ActionExecuting
     private let screenCapturer: any ScreenCapturing
+    private let shellRunner: any ShellRunning
 
     private var historyStore = ClipboardHistory()
     private var started = false
@@ -91,6 +99,12 @@ final class AppModel {
     private var lastReceivedDismissTask: Task<Void, Never>?
     private var screenStreamTask: Task<Void, Never>?
     private var screenStreamPeerId: LowercaseUUID?
+    private var terminalTask: Task<Void, Never>?
+    private var terminalCommandId: LowercaseUUID?
+    private var terminalPeerId: LowercaseUUID?
+    private var terminalSeq = 0
+    private var terminalStopNotifyPeer = false
+    private var terminalWorkingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
 
     init(
         discovery: any TailscaleDiscovering,
@@ -111,6 +125,7 @@ final class AppModel {
         fileDropCompletionDismissDelay: TimeInterval = 8,
         actionExecutor: any ActionExecuting = NativeActionExecutor(),
         screenCapturer: any ScreenCapturing = LiveScreenCapturer(),
+        shellRunner: any ShellRunning = LiveShellRunner(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
@@ -127,6 +142,7 @@ final class AppModel {
         self.fileDrop = fileDrop
         self.actionExecutor = actionExecutor
         self.screenCapturer = screenCapturer
+        self.shellRunner = shellRunner
         self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
@@ -149,6 +165,8 @@ final class AppModel {
         self.maxImageDimension = settings.maxImageDimension
         self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         self.allowScreenView = settings.allowScreenView
+        self.allowPhoneTerminal = settings.allowPhoneTerminal
+        refreshTerminalStatusMessage()
         applyClipboardMediaSettings()
         self.notificationMirror.showBannersEnabled = settings.showMirroredNotifications
         self.notificationMirror.sendDismiss = { [weak self] key, peerId in
@@ -173,6 +191,9 @@ final class AppModel {
     }
 
     var menuBarSymbol: String {
+        if terminalCommandRunning {
+            return "terminal.fill"
+        }
         if screenStreamActive {
             return "eye.fill"
         }
@@ -315,11 +336,19 @@ final class AppModel {
         Task { await stopScreenStream(notifyPeer: true) }
     }
 
+    func stopTerminalFromHost() {
+        Task { await stopTerminalCommand(TerminalStop(), notifyPeer: true) }
+    }
+
     func notePeerCapabilities(_ capabilities: [String]) {
         peerCapabilities = Set(capabilities)
         notificationMirror.peerSupportsMirrorEnabled = peerCapabilities.contains(DeviceHello.notificationMirror)
         peerSupportsFileDrop = peerCapabilities.contains("file.drop")
         peerSupportsScreenView = peerCapabilities.contains(DeviceHello.screenView)
+        peerSupportsTerminal = peerCapabilities.contains(DeviceHello.terminalShell)
+        if peerSupportsTerminal {
+            Task { await self.publishTerminalIdleIfReady() }
+        }
     }
 
     func handleInboundNotificationPost(_ post: NotificationPost, from peerId: LowercaseUUID? = nil) async {
@@ -504,6 +533,8 @@ final class AppModel {
         isBusy = true
         defer { isBusy = false }
         await stopScreenStream(notifyPeer: false)
+        await stopTerminalCommand(TerminalStop(), notifyPeer: false)
+        resetTerminalWorkingDirectory()
         do {
             try await revokePairing(for: peer)
         } catch {
@@ -698,6 +729,11 @@ final class AppModel {
         await router.register(
             NamespaceHandler(namespace: "screen") { [weak self] envelope in
                 await self?.dispatchScreen(envelope)
+            }
+        )
+        await router.register(
+            NamespaceHandler(namespace: "terminal") { [weak self] envelope in
+                await self?.dispatchTerminal(envelope)
             }
         )
     }
@@ -1155,9 +1191,12 @@ final class AppModel {
                 recordPairingSuccess(deviceName: pairedPeers.first?.deviceName ?? "Android phone")
             }
             await resumeOutboundFileDropIfNeeded()
+            await publishTerminalIdleIfReady()
         case .disconnected:
             peerSessionActive = false
             await stopScreenStream(notifyPeer: false)
+            await stopTerminalCommand(TerminalStop(), notifyPeer: false)
+            resetTerminalWorkingDirectory()
             fileDrop.pauseInboundOnDisconnect()
             let dismissedTransferId = pendingFileDrop?.offer.transferId.description
             pendingFileDrop = nil
@@ -1303,7 +1342,8 @@ final class AppModel {
                 maxImageBytes: maxImageBytes,
                 maxImageDimension: maxImageDimension,
                 allowedActions: Array(allowedActions).sorted(),
-                allowScreenView: allowScreenView
+                allowScreenView: allowScreenView,
+                allowPhoneTerminal: allowPhoneTerminal
             )
         )
     }
@@ -1827,6 +1867,249 @@ final class AppModel {
     }
 
     private func sendScreenEnvelope<T: Encodable>(
+        type: MessageType,
+        payload: T,
+        to peerId: LowercaseUUID
+    ) async throws {
+        guard let sender else { throw TransportError.unauthorized }
+        let envelope = AnyEnvelope(
+            type: type,
+            sourceDeviceId: deviceId,
+            payload: try EnvelopePayload.encode(payload)
+        )
+        try await sender.send(envelope, to: peerId)
+    }
+
+    func setAllowPhoneTerminal(_ enabled: Bool) {
+        allowPhoneTerminal = enabled
+        persistSettings()
+        if !enabled {
+            Task {
+                await stopTerminalCommand(TerminalStop(), notifyPeer: true)
+                await waitUntilTerminalIdle()
+                resetTerminalWorkingDirectory()
+                await publishTerminalIdleIfReady(force: true)
+            }
+        } else {
+            Task { await publishTerminalIdleIfReady() }
+        }
+        refreshTerminalStatusMessage()
+    }
+
+    func dispatchTerminal(_ envelope: AnyEnvelope) async {
+        switch envelope.type {
+        case .terminalRun:
+            guard let run = try? EnvelopePayload.decode(TerminalRun.self, from: envelope) else {
+                await sendTerminalStatus(
+                    TerminalStatus(state: .error, reason: "invalid_command"),
+                    to: envelope.sourceDeviceId
+                )
+                return
+            }
+            await startTerminalCommand(run, from: envelope.sourceDeviceId)
+        case .terminalStop:
+            let stop = (try? EnvelopePayload.decode(TerminalStop.self, from: envelope)) ?? TerminalStop()
+            await stopTerminalCommand(stop, notifyPeer: true)
+        default:
+            return
+        }
+    }
+
+    private func startTerminalCommand(_ run: TerminalRun, from peerId: LowercaseUUID) async {
+        guard peerSessionActive else { return }
+        guard peerSupportsTerminal else {
+            await sendTerminalStatus(
+                TerminalStatus(commandId: run.commandId, state: .unavailable, reason: "capability_missing"),
+                to: peerId
+            )
+            return
+        }
+        guard allowPhoneTerminal else {
+            refreshTerminalStatusMessage()
+            await sendTerminalStatus(
+                TerminalStatus(commandId: run.commandId, state: .permissionRequired, reason: "terminal_disabled"),
+                to: peerId
+            )
+            return
+        }
+        guard let command = run.sanitizedCommand else {
+            await sendTerminalStatus(
+                TerminalStatus(commandId: run.commandId, state: .error, reason: "invalid_command"),
+                to: peerId
+            )
+            return
+        }
+        if terminalCommandRunning || shellRunner.isRunning {
+            await sendTerminalStatus(
+                TerminalStatus(commandId: run.commandId, state: .unavailable, reason: "busy"),
+                to: peerId
+            )
+            return
+        }
+
+        shellRunner.resetStop()
+        terminalCommandId = run.commandId
+        terminalPeerId = peerId
+        terminalSeq = 0
+        terminalCommandText = command
+        terminalCommandRunning = true
+        refreshTerminalStatusMessage()
+        await sendTerminalStatus(
+            TerminalStatus(commandId: run.commandId, state: .running),
+            to: peerId
+        )
+
+        terminalTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await self.shellRunner.run(
+                    command: command,
+                    workingDirectory: self.terminalWorkingDirectory
+                ) { stream, text in
+                    await self.emitTerminalOutput(stream: stream, text: text, commandId: run.commandId, peerId: peerId)
+                }
+                await self.finishTerminalCommand(result, commandId: run.commandId, peerId: peerId)
+            } catch ShellRunnerError.invalidCommand {
+                await self.failTerminalCommand(commandId: run.commandId, peerId: peerId, reason: "invalid_command")
+            } catch ShellRunnerError.busy {
+                await self.failTerminalCommand(
+                    commandId: run.commandId,
+                    peerId: peerId,
+                    state: .unavailable,
+                    reason: "busy"
+                )
+            } catch {
+                await self.failTerminalCommand(commandId: run.commandId, peerId: peerId, reason: "shell_unavailable")
+            }
+        }
+    }
+
+    private func emitTerminalOutput(
+        stream: ShellStreamKind,
+        text: String,
+        commandId: LowercaseUUID,
+        peerId: LowercaseUUID
+    ) async {
+        guard terminalCommandRunning, terminalCommandId == commandId, terminalPeerId == peerId else { return }
+        var remaining = text
+        while !remaining.isEmpty {
+            let chunk = String(remaining.prefix(MacroidConstants.maxTerminalOutputChunkChars))
+            remaining.removeFirst(chunk.count)
+            let payload = TerminalOutput(
+                commandId: commandId,
+                stream: stream == .stderr ? .stderr : .stdout,
+                seq: terminalSeq,
+                text: chunk
+            )
+            terminalSeq += 1
+            try? await sendTerminalEnvelope(type: .terminalOutput, payload: payload, to: peerId)
+        }
+    }
+
+    private func finishTerminalCommand(
+        _ result: ShellRunResult,
+        commandId: LowercaseUUID,
+        peerId: LowercaseUUID
+    ) async {
+        guard terminalCommandId == commandId else { return }
+        terminalTask = nil
+        terminalCommandRunning = false
+        terminalCommandId = nil
+        terminalPeerId = nil
+        terminalCommandText = nil
+        rememberTerminalWorkingDirectory(result.workingDirectory)
+        refreshTerminalStatusMessage()
+        if result.stopped {
+            if terminalStopNotifyPeer {
+                await sendTerminalStatus(
+                    TerminalStatus(commandId: commandId, state: .stopped),
+                    to: peerId
+                )
+            }
+            terminalStopNotifyPeer = false
+            return
+        }
+        let state: TerminalStatusState = result.exitCode == 0 ? .finished : .failed
+        await sendTerminalStatus(
+            TerminalStatus(commandId: commandId, state: state, exitCode: Int(result.exitCode)),
+            to: peerId
+        )
+    }
+
+    private func failTerminalCommand(
+        commandId: LowercaseUUID,
+        peerId: LowercaseUUID,
+        state: TerminalStatusState = .error,
+        reason: String
+    ) async {
+        guard terminalCommandId == commandId else { return }
+        terminalTask = nil
+        terminalCommandRunning = false
+        terminalCommandId = nil
+        terminalPeerId = nil
+        terminalCommandText = nil
+        refreshTerminalStatusMessage()
+        await sendTerminalStatus(
+            TerminalStatus(commandId: commandId, state: state, reason: reason),
+            to: peerId
+        )
+    }
+
+    private func stopTerminalCommand(_ stop: TerminalStop, notifyPeer: Bool) async {
+        if let requested = stop.commandId, let current = terminalCommandId, requested != current {
+            return
+        }
+        guard terminalCommandRunning || shellRunner.isRunning else { return }
+        terminalStopNotifyPeer = notifyPeer
+        shellRunner.stop()
+    }
+
+    private func refreshTerminalStatusMessage() {
+        if terminalCommandRunning {
+            terminalStatusMessage = TerminalPermissionCopy.running
+        } else if allowPhoneTerminal {
+            terminalStatusMessage = TerminalPermissionCopy.enabled
+        } else {
+            terminalStatusMessage = TerminalPermissionCopy.disabled
+        }
+    }
+
+    private func sendTerminalStatus(_ status: TerminalStatus, to peerId: LowercaseUUID) async {
+        var payload = status
+        if payload.cwd == nil {
+            payload.cwd = terminalWorkingDirectory
+        }
+        try? await sendTerminalEnvelope(type: .terminalStatus, payload: payload, to: peerId)
+    }
+
+    private func rememberTerminalWorkingDirectory(_ path: String?) {
+        guard peerSessionActive, allowPhoneTerminal else {
+            resetTerminalWorkingDirectory()
+            return
+        }
+        guard let path, !path.isEmpty, path.count <= 4096 else { return }
+        terminalWorkingDirectory = path
+    }
+
+    private func resetTerminalWorkingDirectory() {
+        terminalWorkingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
+    }
+
+    private func waitUntilTerminalIdle() async {
+        for _ in 0..<50 {
+            if !terminalCommandRunning && !shellRunner.isRunning { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    private func publishTerminalIdleIfReady(force: Bool = false) async {
+        guard peerSessionActive, !terminalCommandRunning else { return }
+        guard force || allowPhoneTerminal else { return }
+        guard let peerId = activePeer.flatMap({ LowercaseUUID(string: $0.id) }) else { return }
+        await sendTerminalStatus(TerminalStatus(state: .idle), to: peerId)
+    }
+
+    private func sendTerminalEnvelope<T: Encodable>(
         type: MessageType,
         payload: T,
         to peerId: LowercaseUUID

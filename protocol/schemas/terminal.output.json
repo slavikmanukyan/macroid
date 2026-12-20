@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/terminal.output.json",
+  "title": "terminal.output payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["commandId", "stream", "seq", "text"],
+  "properties": {
+    "commandId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "stream": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/terminalStream"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 8192
+    }
+  }
+}

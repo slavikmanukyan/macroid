@@ -61,7 +61,15 @@ Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Fun
 - [x] Android screen view opened from the connected home screen
 - [x] Pinch-zoom, pan, landscape, and a reconnect resume while the viewer stays open
 - [ ] Remote click / keyboard control
-- [ ] Terminal tab
+
+## v1.6 — Phone terminal
+
+- [x] `terminal.run` / `terminal.stop` / `terminal.output` / `terminal.status`
+- [x] Capability token `terminal.shell` in `device.hello`
+- [x] Paired, Bearer-authenticated shell on the existing WebSocket
+- [x] Mac default-deny until **Allow phone terminal** is enabled
+- [x] Android terminal screen opened from the connected home screen
+- [ ] Remote click / keyboard control
 
 ## Later
 

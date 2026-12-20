@@ -1,0 +1,10 @@
+{
+  "id": "terminal-run-empty-command",
+  "description": "terminal.run rejects an empty command.",
+  "schema": "terminal.run",
+  "expect": "schema_invalid",
+  "document": {
+    "commandId": "550e8400-e29b-41d4-a716-446655440401",
+    "command": ""
+  }
+}

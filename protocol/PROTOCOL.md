@@ -198,6 +198,10 @@ v1 registered types:
 | `screen.stop` | Android → macOS | [`screen.stop.json`](schemas/screen.stop.json) |
 | `screen.status` | macOS → Android | [`screen.status.json`](schemas/screen.status.json) |
 | `screen.frame` | macOS → Android | [`screen.frame.json`](schemas/screen.frame.json) |
+| `terminal.run` | Android → macOS | [`terminal.run.json`](schemas/terminal.run.json) |
+| `terminal.stop` | Android → macOS | [`terminal.stop.json`](schemas/terminal.stop.json) |
+| `terminal.output` | macOS → Android | [`terminal.output.json`](schemas/terminal.output.json) |
+| `terminal.status` | macOS → Android | [`terminal.status.json`](schemas/terminal.status.json) |
 
 Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dispatch is by **namespace** (`clipboard`, `device`, `file`, …) so feature modules can register independently. This is how v1 peers stay compatible when a v1.1 peer sends `clipboard.image` or `file.drop.offer`.
 
@@ -258,6 +262,7 @@ v1 capability tokens:
 | `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
 | `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
 | `screen.view` | Send/receive `screen.start` / `screen.stop` / `screen.status` / `screen.frame` for a view-only Mac screen stream. |
+| `terminal.shell` | Send/receive `terminal.run` / `terminal.stop` / `terminal.output` / `terminal.status` so the paired phone can run a Mac shell command. |
 
 Intersection rules:
 
@@ -272,6 +277,7 @@ Intersection rules:
 9. Notification mirroring is enabled only when **both** hellos include `notification.mirror`. Peers that omit the token MUST ignore `notification.*` types (unknown-type rule still applies).
 10. Quick actions are enabled only when **both** hellos include `action.invoke`. The Mac still default-denies each catalog action until the user grants it.
 11. Screen view is enabled only when **both** hellos include `screen.view`. Missing `screen.view` MUST NOT close the socket. Peers that omit the token MUST ignore `screen.*` types.
+12. The phone terminal is enabled only when **both** hellos include `terminal.shell`. Missing `terminal.shell` MUST NOT close the socket. Peers that omit the token MUST ignore `terminal.*` types. The Mac MUST still default-deny shell commands until the user enables the phone terminal in Settings.
 
 ---
 
@@ -649,7 +655,7 @@ Android MUST invoke the matching `PendingIntent` only if that notification and a
 
 ## 10. Quick actions
 
-Quick actions let the paired phone ask the Mac to perform a **fixed catalog** operation. There is **no remote shell**, no arbitrary command string, and no AppleScript payload on the wire.
+Quick actions let the paired phone ask the Mac to perform a **fixed catalog** operation. Quick actions carry **no** arbitrary command string and no AppleScript payload. A separate opt-in phone terminal is specified in [§14](#14-phone-terminal).
 
 A feature is enabled only when **both** `device.hello` messages advertise `action.invoke`. The Mac MUST still default-deny every catalog action until the user grants it in Settings.
 
@@ -856,7 +862,7 @@ On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-
 
 ## 13. Screen view
 
-View-only streaming of the Mac display to the paired phone. Both peers MUST advertise capability `screen.view`. Frames stay on the existing authenticated WebSocket. This step does **not** include remote click, keyboard, or a terminal.
+View-only streaming of the Mac display to the paired phone. Both peers MUST advertise capability `screen.view`. Frames stay on the existing authenticated WebSocket. Screen view does **not** include remote click or keyboard control. The phone terminal is a separate feature ([§14](#14-phone-terminal)).
 
 The host MUST require a valid pairing Bearer token on `/v1/ws` before any `screen.*` message is accepted. The Mac user MUST opt in with **Allow screen view**, which is off by default. If screen view is off, the host MUST reply `screen.status` `{ "state": "unavailable", "reason": "disabled_on_host" }` and MUST NOT request Screen Recording permission or start capture. Capture MUST NOT start until the phone sends `screen.start`. The host MUST stop capture when it receives `screen.stop`, the session disconnects, the phone unpairs, the Mac user turns screen view off, or the Mac user presses **Stop viewing**. After a reconnect, the phone SHOULD send `screen.start` again only while its screen viewer is still open and the host has not already stopped the stream. The phone MUST NOT send `screen.start` to resume capture while the app is backgrounded, the viewer is closed, or the Mac user has pressed **Stop viewing** or turned screen view off.
 
@@ -941,18 +947,122 @@ The encoded JSON frame MUST stay within `maxFrameBytes` (2.5 MiB). Receivers MUS
 
 ---
 
-## 14. Implementation notes
+## 14. Phone terminal
+
+The paired phone can type a command, see stdout/stderr, and stop a running command. Both peers MUST advertise capability `terminal.shell`. Messages stay on the existing authenticated WebSocket. This is **not** remote click or keyboard control of the Mac GUI.
+
+The host MUST require a valid pairing Bearer token on `/v1/ws` before any `terminal.*` message is accepted. Unpaired tailnet peers MUST receive **401** and MUST NOT start a shell. The Mac MUST default-deny the phone terminal until the user enables **Allow phone terminal** in Settings. While it is disabled, the host MUST reply `terminal.status` with `state: "permission_required"` and `reason: "terminal_disabled"` and MUST NOT spawn a process.
+
+Commands run in a real login shell (`/bin/zsh -lc` on macOS, falling back to `/bin/sh -c`) as the Macroid process user. The host MUST keep a session working directory that starts at that user’s home. Each command MUST run in the current session directory, and a successful `cd` MUST update that directory for later commands. The host MUST reset the session directory to home on WebSocket disconnect, unpair, or when **Allow phone terminal** is turned off. One command MAY run at a time. A second `terminal.run` while a command is running MUST be rejected with `state: "unavailable"` and `reason: "busy"`.
+
+The host MUST stop the running process on `terminal.stop`, WebSocket disconnect, or unpair. Leaving the phone terminal screen MUST NOT stop a running command.
+
+This runner MUST NOT answer interactive prompts. Command text, output, and phone command history MUST NOT be logged. Phone command history MUST stay in memory for the app session and MUST NOT be persisted.
+
+
+
+### 14.1 Flow
+
+```
+phone                          Mac
+  |  terminal.run                |
+  |----------------------------->|
+  |  terminal.status running     |
+  |<-----------------------------|
+  |  terminal.output  (repeat)   |
+  |<-----------------------------|
+  |  terminal.status finished    |
+  |<-----------------------------|
+```
+
+The phone MAY send `terminal.stop` at any time while a command is running.
+
+### 14.2 `terminal.run`
+
+```json
+{
+  "commandId": "550e8400-e29b-41d4-a716-446655440401",
+  "command": "uname -a"
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `commandId` | UUID minted by the phone for this command. |
+| `command` | Shell command text. 1–4096 characters. MUST NOT be empty or whitespace-only. MUST NOT contain NUL. |
+
+The host MUST reject a command that fails these checks with `terminal.status` `{ "state": "error", "reason": "invalid_command" }` and MUST NOT spawn a process.
+
+### 14.3 `terminal.stop`
+
+```json
+{
+  "commandId": "550e8400-e29b-41d4-a716-446655440401"
+}
+```
+
+`commandId` is optional. When present, the host MUST stop only that command. When omitted, the host MUST stop the current command if one is running. Unknown or already-finished ids are ignored. After a successful stop the host SHOULD reply `terminal.status` `{ "state": "stopped" }`.
+
+### 14.4 `terminal.output`
+
+```json
+{
+  "commandId": "550e8400-e29b-41d4-a716-446655440401",
+  "stream": "stdout",
+  "seq": 0,
+  "text": "Darwin\n"
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `commandId` | Matches the `terminal.run` that started the command. |
+| `stream` | `stdout` or `stderr`. |
+| `seq` | Zero-based chunk index, incremented per command across both streams. |
+| `text` | UTF-8 chunk. Max 8192 characters. |
+
+The host SHOULD stream output as it is produced. Combined stdout+stderr for one command MUST be capped at 524288 UTF-8 bytes (`maxTerminalOutputBytes`). After the cap, the host MUST stop sending further `terminal.output` for that command and MAY append a final stderr chunk noting truncation. The process MAY keep running until it exits or is stopped.
+
+### 14.5 `terminal.status`
+
+```json
+{
+  "commandId": "550e8400-e29b-41d4-a716-446655440401",
+  "state": "finished",
+  "exitCode": 0,
+  "cwd": "/Users/example"
+}
+```
+
+| `state` | Meaning |
+| --- | --- |
+| `idle` | No command is running. Used to publish the session working directory. |
+| `running` | The shell process started. |
+| `finished` | The process exited 0. `exitCode` SHOULD be `0`. |
+| `failed` | The process exited non-zero. `exitCode` SHOULD be the exit status. |
+| `stopped` | The phone, disconnect, or unpair stopped the process. |
+| `permission_required` | The user has not enabled the phone terminal on the Mac. |
+| `unavailable` | Capability missing, session inactive, or another command is already running. |
+| `error` | The shell could not start, or the command was invalid. |
+
+`reason` is an optional snake_case token (`terminal_disabled`, `capability_missing`, `busy`, `invalid_command`, `shell_unavailable`, `session_inactive`).
+
+`cwd` is the optional host session working directory after this status, 1–4096 characters. The host SHOULD include `cwd` on every `terminal.status`. The phone SHOULD show that directory.
+
+---
+
+## 15. Implementation notes
 
 - JSON: UTF-8, no BOM, `application/json` for HTTP.
 - UUID: lowercase, RFC 4122 variant; version 4 recommended.
 - Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, image/file chunk `data`, or screen frame `data`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, `transferId`, and `frameId` only.
+- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, image/file chunk `data`, screen frame `data`, terminal `command`, terminal output `text`, or phone terminal history. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, `transferId`, `frameId`, and `commandId` only.
 
 ---
 
-## 15. Schema index
+## 16. Schema index
 
 | File | Validates |
 | --- | --- |
@@ -983,6 +1093,10 @@ The encoded JSON frame MUST stay within `maxFrameBytes` (2.5 MiB). Receivers MUS
 | [`screen.stop.json`](schemas/screen.stop.json) | Stop Mac screen stream |
 | [`screen.status.json`](schemas/screen.status.json) | Stream / permission state |
 | [`screen.frame.json`](schemas/screen.frame.json) | JPEG screen frame |
+| [`terminal.run.json`](schemas/terminal.run.json) | Run a Mac shell command |
+| [`terminal.stop.json`](schemas/terminal.stop.json) | Stop a running command |
+| [`terminal.output.json`](schemas/terminal.output.json) | stdout/stderr chunk |
+| [`terminal.status.json`](schemas/terminal.status.json) | Command / permission state |
 
 Validate with:
 

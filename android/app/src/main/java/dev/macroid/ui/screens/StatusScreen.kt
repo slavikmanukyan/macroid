@@ -96,6 +96,8 @@ fun StatusScreen(
     onQuickAction: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onOpenScreen: () -> Unit = {},
+    onOpenTerminal: () -> Unit = {},
+    onStopTerminal: () -> Unit = {},
     onRetryConnection: () -> Unit = {},
     onFeedbackShown: () -> Unit = {}
 ) {
@@ -165,6 +167,36 @@ fun StatusScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.view_mac_screen))
+                }
+                OutlinedButton(
+                    onClick = onOpenTerminal,
+                    enabled = state.connection == ConnectionStatus.CONNECTED && state.syncEnabled && !state.paused,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.mac_terminal))
+                }
+                if (state.terminalStatus == "running") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+                    ) {
+                        Text(
+                            stringResource(R.string.mac_terminal_home_running),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            stringResource(R.string.mac_terminal_running),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onStopTerminal,
+                            enabled = state.connection == ConnectionStatus.CONNECTED,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.mac_terminal_stop))
+                        }
+                    }
                 }
             }
             TransferCard(

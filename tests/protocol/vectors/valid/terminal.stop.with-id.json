@@ -1,0 +1,9 @@
+{
+  "id": "terminal-stop-with-id",
+  "description": "Phone stops the matching running command.",
+  "schema": "terminal.stop",
+  "expect": "valid",
+  "document": {
+    "commandId": "550e8400-e29b-41d4-a716-446655440401"
+  }
+}

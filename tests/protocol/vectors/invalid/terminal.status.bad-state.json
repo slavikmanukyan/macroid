@@ -1,0 +1,9 @@
+{
+  "id": "terminal-status-bad-state",
+  "description": "Unknown terminal.status state is invalid.",
+  "schema": "terminal.status",
+  "expect": "schema_invalid",
+  "document": {
+    "state": "paused"
+  }
+}

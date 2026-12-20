@@ -1,0 +1,11 @@
+{
+  "id": "terminal-status-failed",
+  "description": "Command exited non-zero.",
+  "schema": "terminal.status",
+  "expect": "valid",
+  "document": {
+    "commandId": "550e8400-e29b-41d4-a716-446655440401",
+    "state": "failed",
+    "exitCode": 1
+  }
+}

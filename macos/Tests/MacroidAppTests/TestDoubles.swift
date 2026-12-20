@@ -4,6 +4,7 @@ import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
 import MacroidScreen
+import MacroidTerminal
 import MacroidTransport
 
 final class InMemoryTokenStore: TokenStoring, @unchecked Sendable {
@@ -176,5 +177,81 @@ final class FakeScreenCapturer: ScreenCapturing, @unchecked Sendable {
             throw ScreenCaptureError.encodeFailed
         }
         return CapturedScreenFrame(jpeg: jpeg, width: min(32, maxWidth), height: min(24, maxHeight))
+    }
+}
+
+final class FakeShellRunner: ShellRunning, @unchecked Sendable {
+    var runCalls = 0
+    var stopCalls = 0
+    var lastCommand: String?
+    var stdout = "ok\n"
+    var stderr = ""
+    var exitCode: Int32 = 0
+    var holdUntilStop = false
+    private let lock = NSLock()
+    private var stopped = false
+    private var running = false
+
+    var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return running
+    }
+
+    func resetStop() {
+        lock.lock()
+        stopped = false
+        lock.unlock()
+    }
+
+    var lastWorkingDirectory: String?
+    var nextWorkingDirectory: String?
+
+    func run(
+        command: String,
+        workingDirectory: String,
+        onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
+    ) async throws -> ShellRunResult {
+        lastWorkingDirectory = workingDirectory
+        lock.lock()
+        runCalls += 1
+        lastCommand = command
+        running = true
+        let alreadyStopped = stopped
+        lock.unlock()
+        if alreadyStopped {
+            lock.lock()
+            running = false
+            lock.unlock()
+            return ShellRunResult(exitCode: exitCode, stopped: true, workingDirectory: workingDirectory)
+        }
+        if !stdout.isEmpty { await onOutput(.stdout, stdout) }
+        if !stderr.isEmpty { await onOutput(.stderr, stderr) }
+        if holdUntilStop {
+            while true {
+                lock.lock()
+                let shouldStop = stopped
+                lock.unlock()
+                if shouldStop { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
+        lock.lock()
+        let wasStopped = stopped
+        running = false
+        lock.unlock()
+        return ShellRunResult(
+            exitCode: exitCode,
+            stopped: wasStopped,
+            workingDirectory: nextWorkingDirectory ?? workingDirectory
+        )
+    }
+
+    func stop() {
+        lock.lock()
+        stopCalls += 1
+        stopped = true
+        running = false
+        lock.unlock()
     }
 }

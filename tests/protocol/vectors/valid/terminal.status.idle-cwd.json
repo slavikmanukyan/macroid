@@ -1,0 +1,10 @@
+{
+  "id": "terminal-status-idle-cwd",
+  "description": "Session working directory with no command running.",
+  "schema": "terminal.status",
+  "expect": "valid",
+  "document": {
+    "state": "idle",
+    "cwd": "/Users/example"
+  }
+}

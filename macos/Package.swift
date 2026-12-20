@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "MacroidDiscovery", targets: ["MacroidDiscovery"]),
         .library(name: "MacroidActions", targets: ["MacroidActions"]),
         .library(name: "MacroidScreen", targets: ["MacroidScreen"]),
+        .library(name: "MacroidTerminal", targets: ["MacroidTerminal"]),
         .executable(name: "Macroid", targets: ["MacroidApp"])
     ],
     targets: [
@@ -59,6 +60,11 @@ let package = Package(
                 .linkedFramework("ScreenCaptureKit")
             ]
         ),
+        .target(
+            name: "MacroidTerminal",
+            dependencies: ["MacroidProtocol"],
+            path: "Sources/MacroidTerminal"
+        ),
         .executableTarget(
             name: "MacroidApp",
             dependencies: [
@@ -67,7 +73,8 @@ let package = Package(
                 "MacroidTransport",
                 "MacroidDiscovery",
                 "MacroidActions",
-                "MacroidScreen"
+                "MacroidScreen",
+                "MacroidTerminal"
             ],
             path: "Sources/MacroidApp"
         ),
@@ -102,6 +109,11 @@ let package = Package(
             path: "Tests/MacroidScreenTests"
         ),
         .testTarget(
+            name: "MacroidTerminalTests",
+            dependencies: ["MacroidTerminal", "MacroidProtocol"],
+            path: "Tests/MacroidTerminalTests"
+        ),
+        .testTarget(
             name: "MacroidAppTests",
             dependencies: [
                 "MacroidApp",
@@ -110,7 +122,8 @@ let package = Package(
                 "MacroidTransport",
                 "MacroidDiscovery",
                 "MacroidActions",
-                "MacroidScreen"
+                "MacroidScreen",
+                "MacroidTerminal"
             ],
             path: "Tests/MacroidAppTests"
         )

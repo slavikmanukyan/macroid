@@ -168,4 +168,34 @@ class MacroidStateHolderTest {
         assertNull(holder.state.value.pairingError)
         assertNull(PairingValidator.validate(pairing))
     }
+
+    @Test
+    fun terminalHistoryStaysInMemoryAndSupportsRecallAndClear() {
+        val holder = MacroidStateHolder()
+        holder.beginTerminalCommand("cmd-1", "uname -a")
+        holder.beginTerminalCommand("cmd-2", "pwd")
+        assertEquals(listOf("uname -a", "pwd"), holder.state.value.terminalHistory)
+
+        holder.recallTerminalHistory(older = true)
+        assertEquals("pwd", holder.state.value.terminalCommandDraft)
+        holder.recallTerminalHistory(older = true)
+        assertEquals("uname -a", holder.state.value.terminalCommandDraft)
+        holder.recallTerminalHistory(older = false)
+        assertEquals("pwd", holder.state.value.terminalCommandDraft)
+
+        holder.clearTerminalHistory()
+        assertTrue(holder.state.value.terminalHistory.isEmpty())
+        assertEquals("pwd", holder.state.value.terminalCommandDraft)
+    }
+
+    @Test
+    fun terminalDisconnectClearsWorkingDirectoryAndKeepsHistory() {
+        val holder = MacroidStateHolder()
+        holder.beginTerminalCommand("cmd-1", "pwd")
+        holder.setTerminalStatus("finished", exitCode = 0, cwd = "/Users/example")
+        holder.markTerminalDisconnected()
+        assertEquals("idle", holder.state.value.terminalStatus)
+        assertNull(holder.state.value.terminalCwd)
+        assertEquals(listOf("pwd"), holder.state.value.terminalHistory)
+    }
 }
