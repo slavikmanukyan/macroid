@@ -1924,6 +1924,7 @@ final class AppModel {
             return
         }
 
+        shellRunner.resetStop()
         terminalCommandId = run.commandId
         terminalPeerId = peerId
         terminalSeq = 0

@@ -188,33 +188,61 @@ final class FakeShellRunner: ShellRunning, @unchecked Sendable {
     var stderr = ""
     var exitCode: Int32 = 0
     var holdUntilStop = false
+    private let lock = NSLock()
     private var stopped = false
     private var running = false
 
-    var isRunning: Bool { running }
+    var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return running
+    }
+
+    func resetStop() {
+        lock.lock()
+        stopped = false
+        lock.unlock()
+    }
 
     func run(
         command: String,
         onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
     ) async throws -> ShellRunResult {
+        lock.lock()
         runCalls += 1
         lastCommand = command
         running = true
-        stopped = false
+        let alreadyStopped = stopped
+        lock.unlock()
+        if alreadyStopped {
+            lock.lock()
+            running = false
+            lock.unlock()
+            return ShellRunResult(exitCode: exitCode, stopped: true)
+        }
         if !stdout.isEmpty { await onOutput(.stdout, stdout) }
         if !stderr.isEmpty { await onOutput(.stderr, stderr) }
         if holdUntilStop {
-            while !stopped {
+            while true {
+                lock.lock()
+                let shouldStop = stopped
+                lock.unlock()
+                if shouldStop { break }
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
         }
+        lock.lock()
+        let wasStopped = stopped
         running = false
-        return ShellRunResult(exitCode: exitCode, stopped: stopped)
+        lock.unlock()
+        return ShellRunResult(exitCode: exitCode, stopped: wasStopped)
     }
 
     func stop() {
+        lock.lock()
         stopCalls += 1
         stopped = true
         running = false
+        lock.unlock()
     }
 }

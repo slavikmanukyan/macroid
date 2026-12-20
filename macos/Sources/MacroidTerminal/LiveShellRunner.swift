@@ -13,6 +13,10 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         withLock { process?.isRunning == true }
     }
 
+    public func resetStop() {
+        withLock { stopRequested = false }
+    }
+
     public func run(
         command: String,
         onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
@@ -25,15 +29,17 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             throw ShellRunnerError.invalidCommand
         }
 
-        let busy = withLock { () -> Bool in
+        let start = withLock { () -> (busy: Bool, stopped: Bool) in
             if self.process?.isRunning == true {
-                return true
+                return (true, false)
             }
-            stopRequested = false
-            return false
+            return (false, stopRequested)
         }
-        if busy {
+        if start.busy {
             throw ShellRunnerError.busy
+        }
+        if start.stopped {
+            return ShellRunResult(exitCode: 0, stopped: true)
         }
 
         let shell = Self.resolvedShell()
@@ -66,7 +72,13 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         let exitCode: Int32
         do {
             try child.run()
-            withLock { self.process = child }
+            let shouldStop = withLock { () -> Bool in
+                self.process = child
+                return stopRequested
+            }
+            if shouldStop {
+                child.terminate()
+            }
         } catch {
             stdout.fileHandleForReading.readabilityHandler = nil
             stderr.fileHandleForReading.readabilityHandler = nil

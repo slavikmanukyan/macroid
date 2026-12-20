@@ -33,6 +33,15 @@ final class LiveShellRunnerTests: XCTestCase {
         XCTAssertFalse(runner.isRunning)
     }
 
+    func testStopBeforeRunStartsReturnsStopped() async throws {
+        let runner = LiveShellRunner()
+        runner.resetStop()
+        runner.stop()
+        let result = try await runner.run(command: "sleep 30") { _, _ in }
+        XCTAssertTrue(result.stopped)
+        XCTAssertFalse(runner.isRunning)
+    }
+
     func testRejectsEmptyCommand() async {
         let runner = LiveShellRunner()
         do {

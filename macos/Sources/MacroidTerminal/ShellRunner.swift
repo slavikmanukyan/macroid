@@ -25,6 +25,8 @@ public enum ShellRunnerError: Error, Equatable, Sendable {
 /// Host-side shell used by the paired phone terminal. Tests inject a fake.
 public protocol ShellRunning: AnyObject, Sendable {
     var isRunning: Bool { get }
+    /// Clears a previous stop so the next `run` can start. Call before marking a command running.
+    func resetStop()
     func run(
         command: String,
         onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
