@@ -80,7 +80,7 @@ final class ScreenControlTests: XCTestCase {
         await model.dispatchScreen(try controlEnvelope(enabled: true))
 
         XCTAssertTrue(model.screenControlActive)
-        XCTAssertEqual(model.menuBarSymbol, "cursorarrow.click.2")
+        XCTAssertEqual(model.menuBarSymbol, "cursorarrow.click")
         let ready = try lastControlStatus(sender)
         XCTAssertEqual(ready.state, .ready)
 
