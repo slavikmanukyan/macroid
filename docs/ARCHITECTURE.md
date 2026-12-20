@@ -191,11 +191,15 @@ The captured clip still goes through the existing loop guard, sensitive-clip fil
 
 ## Message router
 
-Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, `device`, `file`, `notification`, `action`, `ping`, `pong`). Feature agents register a `MessageHandling` implementation. Unknown namespaces are ignored. Do not add a second socket or a process-wide `onEnvelope` closure.
+Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, `device`, `file`, `notification`, `action`, `screen`, `ping`, `pong`). Feature agents register a `MessageHandling` implementation. Unknown namespaces are ignored. Do not add a second socket or a process-wide `onEnvelope` closure.
 
 ## Capability negotiation
 
-First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. v1.1 adds `clipboard.image` and `clipboard.html`; peers that omit those tokens keep text-only sync. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Unknown future types are ignored by peers that do not implement them.
+First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. v1.1 adds `clipboard.image` and `clipboard.html`; peers that omit those tokens keep text-only sync. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Screen view requires `screen.view` on both hellos and uses `screen.start` / `stop` / `status` / `frame` on the same authenticated WebSocket. Unknown future types are ignored by peers that do not implement them.
+
+## Screen view
+
+The paired phone can open a view-only Mac screen stream from the connected home screen. The Mac captures the main display only after `screen.start`, JPEG-encodes downscaled frames, and sends `screen.frame` on the existing Bearer-authenticated WebSocket. Capture requires macOS Screen Recording permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state. Remote click, keyboard, and a terminal tab are out of scope for this step.
 
 ## Notification mirroring (Android → Mac)
 

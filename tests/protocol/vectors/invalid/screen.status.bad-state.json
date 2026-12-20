@@ -1,0 +1,9 @@
+{
+  "id": "screen-status-bad-state",
+  "description": "Unknown screen.status state is invalid.",
+  "schema": "screen.status",
+  "expect": "schema_invalid",
+  "document": {
+    "state": "recording"
+  }
+}

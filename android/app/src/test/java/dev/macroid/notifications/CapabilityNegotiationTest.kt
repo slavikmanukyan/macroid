@@ -19,6 +19,7 @@ class CapabilityNegotiationTest {
         assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.CLIPBOARD_TEXT))
         assertTrue(DeviceHello.V1_CAPABILITIES.contains("action.invoke"))
         assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.FILE_DROP))
+        assertTrue(DeviceHello.V1_CAPABILITIES.contains(Capabilities.SCREEN_VIEW))
     }
 
     @Test

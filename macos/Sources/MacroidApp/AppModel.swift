@@ -4,6 +4,7 @@ import MacroidActions
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
+import MacroidScreen
 import MacroidTransport
 import Observation
 
@@ -36,6 +37,10 @@ final class AppModel {
     private(set) var lastReceivedFileName: String?
     private(set) var lastReceivedFileURL: URL?
     private(set) var peerSupportsFileDrop = false
+    private(set) var peerSupportsScreenView = false
+    private(set) var screenRecordingGranted = false
+    private(set) var screenStreamActive = false
+    private(set) var screenViewStatusMessage: String?
 
     var autoSync: Bool
     var serverPort: Int
@@ -70,6 +75,7 @@ final class AppModel {
     private let fileDropCompletionDismissDelay: TimeInterval
     private(set) var peerCapabilities: Set<String> = Set(DeviceHello.v1Capabilities)
     private let actionExecutor: any ActionExecuting
+    private let screenCapturer: any ScreenCapturing
 
     private var historyStore = ClipboardHistory()
     private var started = false
@@ -82,6 +88,8 @@ final class AppModel {
     private var outboundImageTransferId: LowercaseUUID?
     private var outboundImageCancelled = false
     private var lastReceivedDismissTask: Task<Void, Never>?
+    private var screenStreamTask: Task<Void, Never>?
+    private var screenStreamPeerId: LowercaseUUID?
 
     init(
         discovery: any TailscaleDiscovering,
@@ -101,6 +109,7 @@ final class AppModel {
         fileDropNotificationPresenter: (any FileDropNotificationPresenting)? = nil,
         fileDropCompletionDismissDelay: TimeInterval = 8,
         actionExecutor: any ActionExecuting = NativeActionExecutor(),
+        screenCapturer: any ScreenCapturing = LiveScreenCapturer(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
@@ -116,6 +125,7 @@ final class AppModel {
         self.hostBuilder = hostBuilder
         self.fileDrop = fileDrop
         self.actionExecutor = actionExecutor
+        self.screenCapturer = screenCapturer
         self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
@@ -156,6 +166,7 @@ final class AppModel {
             }
         }
         reloadPairedPeers()
+        refreshScreenRecordingPermission()
         recomputeStatus()
     }
 
@@ -216,6 +227,7 @@ final class AppModel {
         applyLaunchAtLoginPreference()
         await reloadPairedPeersFromHost()
         await requestNotificationAuthorizationIfNeeded()
+        refreshScreenRecordingPermission()
     }
 
     func refreshTailscale() async {
@@ -289,6 +301,7 @@ final class AppModel {
         peerCapabilities = Set(capabilities)
         notificationMirror.peerSupportsMirrorEnabled = peerCapabilities.contains(DeviceHello.notificationMirror)
         peerSupportsFileDrop = peerCapabilities.contains("file.drop")
+        peerSupportsScreenView = peerCapabilities.contains(DeviceHello.screenView)
     }
 
     func handleInboundNotificationPost(_ post: NotificationPost, from peerId: LowercaseUUID? = nil) async {
@@ -472,6 +485,7 @@ final class AppModel {
     func unpair(_ peer: PairedPeer) async {
         isBusy = true
         defer { isBusy = false }
+        await stopScreenStream(notifyPeer: false)
         do {
             try await revokePairing(for: peer)
         } catch {
@@ -661,6 +675,11 @@ final class AppModel {
         await router.register(
             NamespaceHandler(namespace: "action") { [weak self] envelope in
                 await self?.dispatchAction(envelope)
+            }
+        )
+        await router.register(
+            NamespaceHandler(namespace: "screen") { [weak self] envelope in
+                await self?.dispatchScreen(envelope)
             }
         )
     }
@@ -1120,6 +1139,7 @@ final class AppModel {
             await resumeOutboundFileDropIfNeeded()
         case .disconnected:
             peerSessionActive = false
+            await stopScreenStream(notifyPeer: false)
             fileDrop.pauseInboundOnDisconnect()
             let dismissedTransferId = pendingFileDrop?.offer.transferId.description
             pendingFileDrop = nil
@@ -1597,5 +1617,183 @@ final class AppModel {
             payload: try EnvelopePayload.encode(payload)
         )
         try await sender.send(envelope)
+    }
+
+    func refreshScreenRecordingPermission() {
+        screenRecordingGranted = screenCapturer.hasPermission()
+        if screenStreamActive {
+            screenViewStatusMessage = ScreenCapturePermissionCopy.streaming
+        } else if screenRecordingGranted {
+            screenViewStatusMessage = ScreenCapturePermissionCopy.granted
+        } else {
+            screenViewStatusMessage = ScreenCapturePermissionCopy.missing
+        }
+    }
+
+    func requestScreenRecordingPermission() {
+        _ = screenCapturer.requestPermission()
+        refreshScreenRecordingPermission()
+        if !screenRecordingGranted {
+            ScreenCaptureSettings.openSystemSettings()
+        }
+    }
+
+    func dispatchScreen(_ envelope: AnyEnvelope) async {
+        switch envelope.type {
+        case .screenStart:
+            let start = (try? EnvelopePayload.decode(ScreenStart.self, from: envelope)) ?? ScreenStart()
+            await startScreenStream(start, from: envelope.sourceDeviceId)
+        case .screenStop:
+            await stopScreenStream(notifyPeer: true)
+        default:
+            return
+        }
+    }
+
+    private func startScreenStream(_ start: ScreenStart, from peerId: LowercaseUUID) async {
+        guard peerSessionActive else { return }
+        guard peerSupportsScreenView else {
+            await sendScreenStatus(
+                ScreenStatus(state: .unavailable, reason: "capability_missing"),
+                to: peerId
+            )
+            return
+        }
+        if !screenCapturer.hasPermission() {
+            _ = screenCapturer.requestPermission()
+        }
+        refreshScreenRecordingPermission()
+        guard screenCapturer.hasPermission() else {
+            screenStreamActive = false
+            screenViewStatusMessage = ScreenCapturePermissionCopy.missing
+            await sendScreenStatus(
+                ScreenStatus(state: .permissionRequired, reason: "screen_recording_denied"),
+                to: peerId
+            )
+            return
+        }
+
+        screenStreamTask?.cancel()
+        screenStreamPeerId = peerId
+        screenStreamActive = true
+        screenViewStatusMessage = ScreenCapturePermissionCopy.streaming
+        let maxWidth = start.resolvedMaxWidth
+        let maxHeight = start.resolvedMaxHeight
+        let fps = start.resolvedMaxFps
+        let quality = start.resolvedQuality
+        let interval = UInt64(1_000_000_000 / UInt64(max(1, fps)))
+
+        do {
+            let first = try await screenCapturer.captureJPEG(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight,
+                quality: quality
+            )
+            await sendScreenStatus(
+                ScreenStatus(state: .streaming, width: first.width, height: first.height),
+                to: peerId
+            )
+            try await sendScreenFrame(first, to: peerId)
+        } catch ScreenCaptureError.permissionDenied {
+            screenStreamActive = false
+            refreshScreenRecordingPermission()
+            await sendScreenStatus(
+                ScreenStatus(state: .permissionRequired, reason: "screen_recording_denied"),
+                to: peerId
+            )
+            return
+        } catch ScreenCaptureError.noDisplay {
+            screenStreamActive = false
+            await sendScreenStatus(
+                ScreenStatus(state: .unavailable, reason: "no_display"),
+                to: peerId
+            )
+            return
+        } catch {
+            screenStreamActive = false
+            await sendScreenStatus(
+                ScreenStatus(state: .error, reason: "capture_failed"),
+                to: peerId
+            )
+            return
+        }
+
+        screenStreamTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: interval)
+                guard !Task.isCancelled else { return }
+                await self?.captureAndSendScreenFrame(
+                    maxWidth: maxWidth,
+                    maxHeight: maxHeight,
+                    quality: quality,
+                    peerId: peerId
+                )
+            }
+        }
+    }
+
+    private func captureAndSendScreenFrame(
+        maxWidth: Int,
+        maxHeight: Int,
+        quality: Int,
+        peerId: LowercaseUUID
+    ) async {
+        guard screenStreamActive, screenStreamPeerId == peerId else { return }
+        do {
+            let frame = try await screenCapturer.captureJPEG(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight,
+                quality: quality
+            )
+            try await sendScreenFrame(frame, to: peerId)
+        } catch ScreenCaptureError.permissionDenied {
+            await stopScreenStream(notifyPeer: false)
+            refreshScreenRecordingPermission()
+            await sendScreenStatus(
+                ScreenStatus(state: .permissionRequired, reason: "screen_recording_denied"),
+                to: peerId
+            )
+        } catch {
+            await sendScreenStatus(
+                ScreenStatus(state: .error, reason: "capture_failed"),
+                to: peerId
+            )
+        }
+    }
+
+    private func stopScreenStream(notifyPeer: Bool) async {
+        screenStreamTask?.cancel()
+        screenStreamTask = nil
+        let peerId = screenStreamPeerId
+        screenStreamPeerId = nil
+        let wasActive = screenStreamActive
+        screenStreamActive = false
+        refreshScreenRecordingPermission()
+        if notifyPeer, wasActive, let peerId {
+            await sendScreenStatus(ScreenStatus(state: .stopped), to: peerId)
+        }
+    }
+
+    private func sendScreenFrame(_ frame: CapturedScreenFrame, to peerId: LowercaseUUID) async throws {
+        let payload = try ScreenFrame.jpeg(data: frame.jpeg, width: frame.width, height: frame.height)
+        try await sendScreenEnvelope(type: .screenFrame, payload: payload, to: peerId)
+    }
+
+    private func sendScreenStatus(_ status: ScreenStatus, to peerId: LowercaseUUID) async {
+        try? await sendScreenEnvelope(type: .screenStatus, payload: status, to: peerId)
+    }
+
+    private func sendScreenEnvelope<T: Encodable>(
+        type: MessageType,
+        payload: T,
+        to peerId: LowercaseUUID
+    ) async throws {
+        guard let sender else { throw TransportError.unauthorized }
+        let envelope = AnyEnvelope(
+            type: type,
+            sourceDeviceId: deviceId,
+            payload: try EnvelopePayload.encode(payload)
+        )
+        try await sender.send(envelope, to: peerId)
     }
 }

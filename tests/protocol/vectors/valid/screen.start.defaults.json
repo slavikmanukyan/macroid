@@ -1,0 +1,7 @@
+{
+  "id": "screen-start-defaults",
+  "description": "Empty screen.start uses host defaults.",
+  "schema": "screen.start",
+  "expect": "valid",
+  "document": {}
+}

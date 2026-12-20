@@ -1,0 +1,15 @@
+{
+  "id": "screen-frame-wrong-hash",
+  "description": "screen.frame sha256 must match the decoded JPEG bytes.",
+  "schema": "screen.frame",
+  "expect": "invariant_invalid",
+  "document": {
+    "frameId": "550e8400-e29b-41d4-a716-446655440301",
+    "mimeType": "image/jpeg",
+    "width": 1,
+    "height": 1,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "byteLength": 134,
+    "data": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="
+  }
+}

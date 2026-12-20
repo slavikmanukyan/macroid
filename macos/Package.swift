@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "MacroidTransport", targets: ["MacroidTransport"]),
         .library(name: "MacroidDiscovery", targets: ["MacroidDiscovery"]),
         .library(name: "MacroidActions", targets: ["MacroidActions"]),
+        .library(name: "MacroidScreen", targets: ["MacroidScreen"]),
         .executable(name: "Macroid", targets: ["MacroidApp"])
     ],
     targets: [
@@ -46,6 +47,18 @@ let package = Package(
                 .linkedFramework("AudioToolbox")
             ]
         ),
+        .target(
+            name: "MacroidScreen",
+            dependencies: ["MacroidProtocol"],
+            path: "Sources/MacroidScreen",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreMedia"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("ScreenCaptureKit")
+            ]
+        ),
         .executableTarget(
             name: "MacroidApp",
             dependencies: [
@@ -53,7 +66,8 @@ let package = Package(
                 "MacroidClipboard",
                 "MacroidTransport",
                 "MacroidDiscovery",
-                "MacroidActions"
+                "MacroidActions",
+                "MacroidScreen"
             ],
             path: "Sources/MacroidApp"
         ),
@@ -83,6 +97,11 @@ let package = Package(
             path: "Tests/MacroidActionsTests"
         ),
         .testTarget(
+            name: "MacroidScreenTests",
+            dependencies: ["MacroidScreen", "MacroidProtocol"],
+            path: "Tests/MacroidScreenTests"
+        ),
+        .testTarget(
             name: "MacroidAppTests",
             dependencies: [
                 "MacroidApp",
@@ -90,7 +109,8 @@ let package = Package(
                 "MacroidClipboard",
                 "MacroidTransport",
                 "MacroidDiscovery",
-                "MacroidActions"
+                "MacroidActions",
+                "MacroidScreen"
             ],
             path: "Tests/MacroidAppTests"
         )

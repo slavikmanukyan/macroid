@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/screen.status.json",
+  "title": "screen.status payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["state"],
+  "properties": {
+    "state": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/screenStatusState"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1920
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1920
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    }
+  }
+}

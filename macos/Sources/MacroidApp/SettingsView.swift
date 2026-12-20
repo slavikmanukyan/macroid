@@ -1,5 +1,6 @@
 import AppKit
 import MacroidProtocol
+import MacroidScreen
 import SwiftUI
 
 struct SettingsView: View {
@@ -16,6 +17,8 @@ struct SettingsView: View {
                 .tabItem { Label("Notifications", systemImage: "bell") }
             quickActionsTab
                 .tabItem { Label("Quick Actions", systemImage: "bolt") }
+            screenTab
+                .tabItem { Label("Screen", systemImage: "rectangle.on.rectangle") }
             devicesTab
                 .tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
             advancedTab
@@ -125,6 +128,34 @@ struct SettingsView: View {
                     ))
                 }
             }
+        }
+    }
+
+    private var screenTab: some View {
+        settingsForm {
+            Section("Mac screen view") {
+                Text(model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.missing)
+                    .foregroundStyle(model.screenRecordingGranted ? Color.primary : Color.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("The paired phone can open a view-only stream of this Mac. Remote click and keyboard control are not included yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if !model.screenRecordingGranted {
+                    Button("Grant Screen Recording…") {
+                        model.requestScreenRecordingPermission()
+                    }
+                    Text("macOS requires Screen Recording permission before Macroid can capture the display. After granting it, you may need to quit and reopen Macroid.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Button("Refresh Permission Status") {
+                        model.refreshScreenRecordingPermission()
+                    }
+                }
+            }
+        }
+        .onAppear {
+            model.refreshScreenRecordingPermission()
         }
     }
 

@@ -3,6 +3,7 @@ import XCTest
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
+import MacroidScreen
 import MacroidTransport
 
 @MainActor
@@ -377,6 +378,7 @@ final class AppModelTests: XCTestCase {
             launchAtLogin: NoOpLaunchAtLoginController(),
             pasteboardReader: pasteboard,
             notificationPresenter: notificationPresenter,
+            screenCapturer: FakeScreenCapturer(granted: true),
             deviceName: "Mac"
         )
     }

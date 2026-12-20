@@ -20,6 +20,10 @@ public enum MessageType: Hashable, Sendable, Codable {
     case fileDropChunk
     case fileDropComplete
     case fileDropCancel
+    case screenStart
+    case screenStop
+    case screenStatus
+    case screenFrame
     case custom(String)
 
     public var rawValue: String {
@@ -42,6 +46,10 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .fileDropChunk: return "file.drop.chunk"
         case .fileDropComplete: return "file.drop.complete"
         case .fileDropCancel: return "file.drop.cancel"
+        case .screenStart: return "screen.start"
+        case .screenStop: return "screen.stop"
+        case .screenStatus: return "screen.status"
+        case .screenFrame: return "screen.frame"
         case .custom(let value): return value
         }
     }
@@ -66,6 +74,10 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "file.drop.chunk": self = .fileDropChunk
         case "file.drop.complete": self = .fileDropComplete
         case "file.drop.cancel": self = .fileDropCancel
+        case "screen.start": self = .screenStart
+        case "screen.stop": self = .screenStop
+        case "screen.status": self = .screenStatus
+        case "screen.frame": self = .screenFrame
         default: self = .custom(rawValue)
         }
     }

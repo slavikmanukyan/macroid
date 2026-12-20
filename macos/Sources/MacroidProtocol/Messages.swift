@@ -60,7 +60,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.sensitive",
         "clipboard.text",
         "file.drop",
-        "notification.mirror"
+        "notification.mirror",
+        "screen.view"
     ]
 
     public static let v11Capabilities = [
@@ -71,10 +72,12 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.sensitive",
         "clipboard.text",
         "file.drop",
-        "notification.mirror"
+        "notification.mirror",
+        "screen.view"
     ]
 
     public static let notificationMirror = "notification.mirror"
+    public static let screenView = "screen.view"
 }
 
 public struct ClipboardUpdate: Codable, Sendable, Equatable {
@@ -610,5 +613,119 @@ public struct NotificationActionInvoke: Codable, Sendable, Equatable {
         self.key = key
         self.actionId = actionId
         self.replyText = replyText
+    }
+}
+
+public struct ScreenStart: Codable, Sendable, Equatable {
+    public var maxWidth: Int?
+    public var maxHeight: Int?
+    public var maxFps: Int?
+    public var quality: Int?
+
+    public init(maxWidth: Int? = nil, maxHeight: Int? = nil, maxFps: Int? = nil, quality: Int? = nil) {
+        self.maxWidth = maxWidth
+        self.maxHeight = maxHeight
+        self.maxFps = maxFps
+        self.quality = quality
+    }
+
+    public var resolvedMaxWidth: Int {
+        Self.clampDimension(maxWidth, fallback: MacroidConstants.defaultScreenMaxWidth)
+    }
+
+    public var resolvedMaxHeight: Int {
+        Self.clampDimension(maxHeight, fallback: MacroidConstants.defaultScreenMaxHeight)
+    }
+
+    public var resolvedMaxFps: Int {
+        min(MacroidConstants.maxScreenFps, max(1, maxFps ?? MacroidConstants.defaultScreenFps))
+    }
+
+    public var resolvedQuality: Int {
+        min(80, max(20, quality ?? MacroidConstants.defaultScreenJpegQuality))
+    }
+
+    private static func clampDimension(_ value: Int?, fallback: Int) -> Int {
+        min(MacroidConstants.maxScreenDimension, max(MacroidConstants.minScreenDimension, value ?? fallback))
+    }
+}
+
+public struct ScreenStop: Codable, Sendable, Equatable {
+    public init() {}
+}
+
+public enum ScreenStatusState: String, Codable, Sendable, Equatable {
+    case streaming
+    case stopped
+    case permissionRequired = "permission_required"
+    case unavailable
+    case error
+}
+
+public struct ScreenStatus: Codable, Sendable, Equatable {
+    public var state: ScreenStatusState
+    public var width: Int?
+    public var height: Int?
+    public var reason: String?
+
+    public init(state: ScreenStatusState, width: Int? = nil, height: Int? = nil, reason: String? = nil) {
+        self.state = state
+        self.width = width
+        self.height = height
+        self.reason = reason
+    }
+}
+
+public struct ScreenFrame: Codable, Sendable, Equatable {
+    public var frameId: LowercaseUUID
+    public var mimeType: String
+    public var width: Int
+    public var height: Int
+    public var sha256: String
+    public var byteLength: Int
+    public var data: String
+
+    public init(
+        frameId: LowercaseUUID = LowercaseUUID(),
+        mimeType: String = "image/jpeg",
+        width: Int,
+        height: Int,
+        sha256: String,
+        byteLength: Int,
+        data: String
+    ) {
+        self.frameId = frameId
+        self.mimeType = mimeType
+        self.width = width
+        self.height = height
+        self.sha256 = sha256
+        self.byteLength = byteLength
+        self.data = data
+    }
+
+    public static func jpeg(data jpeg: Data, width: Int, height: Int, frameId: LowercaseUUID = LowercaseUUID()) throws -> ScreenFrame {
+        guard !jpeg.isEmpty, jpeg.count <= MacroidConstants.maxScreenFrameBytes else {
+            throw MacroidProtocolError.payloadTooLarge
+        }
+        guard jpeg.starts(with: Data([0xFF, 0xD8, 0xFF])) else {
+            throw MacroidProtocolError.unsupportedMime("image/jpeg")
+        }
+        return ScreenFrame(
+            frameId: frameId,
+            width: width,
+            height: height,
+            sha256: ClipboardDigest.sha256(of: jpeg),
+            byteLength: jpeg.count,
+            data: jpeg.base64EncodedString()
+        )
+    }
+
+    public func decodedJPEG() throws -> Data {
+        guard mimeType == "image/jpeg" else { throw MacroidProtocolError.unsupportedMime(mimeType) }
+        guard let bytes = Data(base64Encoded: data) else { throw MacroidProtocolError.hashMismatch }
+        guard bytes.count == byteLength else { throw MacroidProtocolError.byteLengthMismatch }
+        guard ClipboardDigest.sha256(of: bytes) == sha256 else { throw MacroidProtocolError.hashMismatch }
+        guard bytes.starts(with: Data([0xFF, 0xD8, 0xFF])) else { throw MacroidProtocolError.unsupportedMime(mimeType) }
+        return bytes
     }
 }

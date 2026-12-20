@@ -91,6 +91,7 @@ fun StatusScreen(
     onCancelFileDrop: () -> Unit = {},
     onQuickAction: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenScreen: () -> Unit = {},
     onRetryConnection: () -> Unit = {},
     onFeedbackShown: () -> Unit = {}
 ) {
@@ -152,6 +153,13 @@ fun StatusScreen(
                     onPushClipboard = onPushClipboard,
                     onSendFile = onSendFile
                 )
+                OutlinedButton(
+                    onClick = onOpenScreen,
+                    enabled = state.connection == ConnectionStatus.CONNECTED && state.syncEnabled && !state.paused,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.view_mac_screen))
+                }
             }
             TransferCard(
                 state = state,

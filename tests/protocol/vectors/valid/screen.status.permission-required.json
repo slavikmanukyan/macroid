@@ -1,0 +1,10 @@
+{
+  "id": "screen-status-permission-required",
+  "description": "Host cannot capture until macOS Screen Recording is granted.",
+  "schema": "screen.status",
+  "expect": "valid",
+  "document": {
+    "state": "permission_required",
+    "reason": "screen_recording_denied"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "envelope-screen-frame",
+  "description": "Host sends one JPEG screen frame on the paired WebSocket.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440311",
+    "type": "screen.frame",
+    "timestamp": "2026-12-19T13:00:11.000Z",
+    "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "payload": {
+      "frameId": "550e8400-e29b-41d4-a716-446655440301",
+      "mimeType": "image/jpeg",
+      "width": 1,
+      "height": 1,
+      "sha256": "9650f149d622055c4b495e65e9148ebfc5e61b1bb00e83538e76afe48c496eaf",
+      "byteLength": 134,
+      "data": "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="
+    }
+  }
+}

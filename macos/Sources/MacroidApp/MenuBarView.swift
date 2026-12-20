@@ -1,5 +1,6 @@
 import AppKit
 import MacroidProtocol
+import MacroidScreen
 import SwiftUI
 
 struct MenuBarView: View {
@@ -11,6 +12,7 @@ struct MenuBarView: View {
             VStack(alignment: .leading, spacing: 10) {
                 headerBar
                 statusHeaderCard
+                screenPermissionBanner
                 if model.pairedPeers.isEmpty {
                     onboardingCard
                 }
@@ -113,6 +115,35 @@ struct MenuBarView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var screenPermissionBanner: some View {
+        if !model.screenRecordingGranted {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Screen Recording required")
+                    .font(.subheadline.weight(.semibold))
+                Text(ScreenCapturePermissionCopy.missing)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Grant Screen Recording…") {
+                    model.requestScreenRecordingPermission()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityElement(children: .contain)
+        } else if model.screenStreamActive {
+            Text(ScreenCapturePermissionCopy.streaming)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
     }
 
     private var controlsCard: some View {

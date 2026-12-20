@@ -32,6 +32,9 @@ import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.Capabilities
 import dev.macroid.protocol.DeviceHello
+import dev.macroid.protocol.ScreenStart
+import dev.macroid.protocol.ScreenStatus
+import dev.macroid.screen.ScreenMessageHandler
 import dev.macroid.protocol.PreparedClipboardImage
 import dev.macroid.notifications.DeviceHelloHandler
 import dev.macroid.notifications.ForwardingNotificationAccess
@@ -97,6 +100,9 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var notificationEngine: NotificationMirrorEngine
     private val notificationAccess = ForwardingNotificationAccess()
     private lateinit var quickActionClient: QuickActionClient
+    private lateinit var screenHandler: ScreenMessageHandler
+    @Volatile
+    private var latestScreenFrame: ByteArray? = null
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
         syncSensitive = { ::clipboardEngine.isInitialized && clipboardEngine.syncSensitive },
@@ -305,6 +311,31 @@ object MacroidRuntime : ClipboardPushTrigger {
         transport.session.register(ActionResultHandler { result ->
             quickActionClient.onResult(result)
         })
+        screenHandler = ScreenMessageHandler(
+            localDeviceId = deviceId,
+            send = { envelope ->
+                if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
+                    transport.socket.send(envelope)
+                }
+            },
+            onStatus = { status ->
+                scope.launch {
+                    stateHolder.setScreenStatus(status.state, status.reason, status.width, status.height)
+                    if (status.state != ScreenStatus.STREAMING) {
+                        latestScreenFrame = null
+                    }
+                    publish()
+                }
+            },
+            onFrame = { frame, bytes ->
+                latestScreenFrame = bytes
+                scope.launch {
+                    stateHolder.noteScreenFrame(frame.width, frame.height)
+                    publish()
+                }
+            }
+        )
+        transport.session.register(screenHandler)
         ClipboardPushBus.listener = { snapshot, reason ->
             scope.launch { handleSnapshot(snapshot, reason) }
         }
@@ -342,6 +373,7 @@ object MacroidRuntime : ClipboardPushTrigger {
                     }
                 } else if (status == ConnectionStatus.DISCONNECTED) {
                     fileDropEngine.pauseInboundOnDisconnect()
+                    stopScreenView(sendStop = false)
                 }
             }
         }
@@ -588,7 +620,42 @@ object MacroidRuntime : ClipboardPushTrigger {
         publish()
     }
 
+    fun latestScreenFrameBytes(): ByteArray? = latestScreenFrame
+
+    fun openScreenView() {
+        if (!initialized) return
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) {
+            publish(feedback = RuntimeCopy.peerUnreachable(strings))
+            return
+        }
+        if (!peerCapabilities.contains(Capabilities.SCREEN_VIEW)) {
+            stateHolder.setScreenView(open = true, status = ScreenStatus.UNAVAILABLE, reason = "capability_missing")
+            publish()
+            return
+        }
+        stateHolder.setScreenView(open = true, status = "connecting", reason = null)
+        publish()
+        scope.launch {
+            runCatching { screenHandler.sendStart(ScreenStart()) }
+        }
+    }
+
+    fun closeScreenView() {
+        stopScreenView(sendStop = true)
+    }
+
+    private fun stopScreenView(sendStop: Boolean) {
+        if (!::screenHandler.isInitialized) return
+        latestScreenFrame = null
+        stateHolder.clearScreenView()
+        publish()
+        if (sendStop && orchestrator.status.value == ConnectionStatus.CONNECTED) {
+            scope.launch { runCatching { screenHandler.sendStop() } }
+        }
+    }
+
     suspend fun unpair() {
+        stopScreenView(sendStop = true)
         cancelActiveTransfersForUnpair()
         orchestrator.unpair()
         peerCapabilities = emptySet()

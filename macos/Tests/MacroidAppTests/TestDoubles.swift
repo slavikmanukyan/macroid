@@ -3,6 +3,7 @@ import Foundation
 import MacroidClipboard
 import MacroidDiscovery
 import MacroidProtocol
+import MacroidScreen
 import MacroidTransport
 
 final class InMemoryTokenStore: TokenStoring, @unchecked Sendable {
@@ -136,5 +137,30 @@ final class MockClipboard: ClipboardSyncing, ClipboardInboundApplying, @unchecke
     func currentAllowedSnapshot() -> ClipboardSnapshot? {
         guard let currentText, !currentText.isEmpty else { return nil }
         return ClipboardDigest.snapshot(of: currentText)
+    }
+}
+
+final class FakeScreenCapturer: ScreenCapturing, @unchecked Sendable {
+    var granted: Bool
+    var requestCalls = 0
+    var captureCalls = 0
+    var jpeg: Data
+
+    init(granted: Bool, jpeg: Data = Data([0xFF, 0xD8, 0xFF, 0xD9])) {
+        self.granted = granted
+        self.jpeg = jpeg
+    }
+
+    func hasPermission() -> Bool { granted }
+
+    func requestPermission() -> Bool {
+        requestCalls += 1
+        return granted
+    }
+
+    func captureJPEG(maxWidth: Int, maxHeight: Int, quality: Int) async throws -> CapturedScreenFrame {
+        captureCalls += 1
+        guard granted else { throw ScreenCaptureError.permissionDenied }
+        return CapturedScreenFrame(jpeg: jpeg, width: min(32, maxWidth), height: min(24, maxHeight))
     }
 }

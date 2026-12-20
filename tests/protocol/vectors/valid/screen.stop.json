@@ -1,0 +1,7 @@
+{
+  "id": "screen-stop",
+  "description": "screen.stop has an empty payload.",
+  "schema": "screen.stop",
+  "expect": "valid",
+  "document": {}
+}

@@ -184,6 +184,56 @@ class MacroidStateHolder(
         replace(_state.value.copy(fileDropProgress = progress))
     }
 
+    fun setScreenView(
+        open: Boolean,
+        status: String? = _state.value.screenStatus,
+        reason: String? = _state.value.screenReason
+    ) {
+        replace(
+            _state.value.copy(
+                screenViewOpen = open,
+                screenStatus = status,
+                screenReason = reason
+            )
+        )
+    }
+
+    fun setScreenStatus(status: String?, reason: String?, width: Int? = null, height: Int? = null) {
+        replace(
+            _state.value.copy(
+                screenStatus = status,
+                screenReason = reason,
+                screenFrameWidth = width ?: _state.value.screenFrameWidth,
+                screenFrameHeight = height ?: _state.value.screenFrameHeight
+            )
+        )
+    }
+
+    fun noteScreenFrame(width: Int, height: Int) {
+        replace(
+            _state.value.copy(
+                screenStatus = "streaming",
+                screenReason = null,
+                screenFrameWidth = width,
+                screenFrameHeight = height,
+                screenFrameNonce = _state.value.screenFrameNonce + 1
+            )
+        )
+    }
+
+    fun clearScreenView() {
+        replace(
+            _state.value.copy(
+                screenViewOpen = false,
+                screenStatus = null,
+                screenReason = null,
+                screenFrameWidth = null,
+                screenFrameHeight = null,
+                screenFrameNonce = 0
+            )
+        )
+    }
+
     fun setLastReceivedFile(name: String?) {
         lastReceivedClearJob?.cancel()
         lastReceivedClearJob = null

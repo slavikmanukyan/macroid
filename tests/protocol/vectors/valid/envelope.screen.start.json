@@ -1,0 +1,17 @@
+{
+  "id": "envelope-screen-start",
+  "description": "Paired phone asks the Mac to start a screen stream.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440310",
+    "type": "screen.start",
+    "timestamp": "2026-12-19T13:00:10.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "maxWidth": 1280,
+      "maxFps": 3
+    }
+  }
+}
