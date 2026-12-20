@@ -25,8 +25,9 @@ enum ScreenFrameEncoder {
 
     static func jpeg(from image: CGImage, quality: Int, maxBytes: Int = MacroidConstants.maxScreenFrameBytes) throws -> EncodedScreenJPEG {
         var current = image
-        var currentQuality = min(80, max(20, quality))
-        for _ in 0..<6 {
+        let startQuality = min(80, max(20, quality))
+        var currentQuality = startQuality
+        while true {
             let data = try encode(current, quality: currentQuality)
             if data.count <= maxBytes {
                 return EncodedScreenJPEG(data: data, width: current.width, height: current.height)
@@ -35,16 +36,16 @@ enum ScreenFrameEncoder {
                 currentQuality -= 10
                 continue
             }
-            let nextWidth = max(320, current.width * 3 / 4)
-            let nextHeight = max(180, current.height * 3 / 4)
+            let nextWidth = max(1, current.width * 3 / 4)
+            let nextHeight = max(1, current.height * 3 / 4)
             guard nextWidth < current.width || nextHeight < current.height,
                   let scaled = resize(current, width: nextWidth, height: nextHeight)
             else {
-                break
+                throw ScreenCaptureError.encodeFailed
             }
             current = scaled
+            currentQuality = startQuality
         }
-        throw ScreenCaptureError.encodeFailed
     }
 
     private static func encode(_ image: CGImage, quality: Int) throws -> Data {

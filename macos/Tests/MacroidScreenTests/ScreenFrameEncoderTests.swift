@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import XCTest
 @testable import MacroidScreen
 import MacroidProtocol
@@ -29,12 +30,33 @@ final class ScreenFrameEncoderTests: XCTestCase {
 
     func testJPEGEncodeReportsSizeAfterByteCapDownscale() throws {
         let image = try XCTUnwrap(Self.noisyImage(width: 640, height: 480, noisy: true))
-        let encoded = try ScreenFrameEncoder.jpeg(from: image, quality: 80, maxBytes: 800)
-        XCTAssertLessThanOrEqual(encoded.data.count, 800)
+        let full = try ScreenFrameEncoder.jpeg(from: image, quality: 80)
+        XCTAssertEqual(full.width, 640)
+        XCTAssertEqual(full.height, 480)
+        XCTAssertGreaterThan(full.data.count, 2_000)
+
+        let cap = max(1_200, full.data.count / 8)
+        XCTAssertLessThan(cap, full.data.count)
+        let encoded = try ScreenFrameEncoder.jpeg(from: image, quality: 80, maxBytes: cap)
+        XCTAssertLessThanOrEqual(encoded.data.count, cap)
         XCTAssertLessThan(encoded.width, 640)
         XCTAssertLessThan(encoded.height, 480)
-        XCTAssertGreaterThanOrEqual(encoded.width, 1)
-        XCTAssertGreaterThanOrEqual(encoded.height, 1)
+        let decoded = try XCTUnwrap(Self.decodedSize(encoded.data))
+        XCTAssertEqual(encoded.width, decoded.0)
+        XCTAssertEqual(encoded.height, decoded.1)
+        let frame = try ScreenFrame.jpeg(data: encoded.data, width: encoded.width, height: encoded.height)
+        XCTAssertEqual(frame.width, decoded.0)
+        XCTAssertEqual(frame.height, decoded.1)
+        XCTAssertEqual(frame.byteLength, encoded.data.count)
+    }
+
+    private static func decodedSize(_ data: Data) -> (Int, Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {
+            return nil
+        }
+        return (image.width, image.height)
     }
 
     private static func solidImage(width: Int, height: Int) -> CGImage? {
