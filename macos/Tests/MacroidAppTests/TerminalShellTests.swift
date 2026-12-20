@@ -73,7 +73,7 @@ final class TerminalShellTests: XCTestCase {
         }))
         XCTAssertEqual(try EnvelopePayload.decode(TerminalStatus.self, from: finished).cwd, "/tmp/macroid-session")
 
-        await model.handleSessionEvent(.disconnected)
+        await model.handleSessionEvent(.disconnected(deviceId: phoneId, reason: .peerClosed))
         runner.nextWorkingDirectory = nil
         await model.handleSessionEvent(.connected(deviceId: phoneId))
         await model.dispatchTerminal(try runEnvelope(command: "pwd"))
