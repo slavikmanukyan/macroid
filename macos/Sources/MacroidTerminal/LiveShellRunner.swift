@@ -10,9 +10,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
     public init() {}
 
     public var isRunning: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return process?.isRunning == true
+        withLock { process?.isRunning == true }
     }
 
     public func run(
@@ -27,13 +25,16 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             throw ShellRunnerError.invalidCommand
         }
 
-        lock.lock()
-        if process?.isRunning == true {
-            lock.unlock()
+        let busy = withLock { () -> Bool in
+            if process?.isRunning == true {
+                return true
+            }
+            stopRequested = false
+            return false
+        }
+        if busy {
             throw ShellRunnerError.busy
         }
-        stopRequested = false
-        lock.unlock()
 
         let shell = Self.resolvedShell()
         guard FileManager.default.isExecutableFile(atPath: shell.path) else {
@@ -42,7 +43,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
 
         let process = Process()
         process.executableURL = shell.url
-        process.arguments = shell.arguments(for: trimmed)
+        process.arguments = shell.arguments(trimmed)
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var environment = ProcessInfo.processInfo.environment
         environment["TERM"] = "dumb"
@@ -65,9 +66,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         let exitCode: Int32
         do {
             try process.run()
-            lock.lock()
-            self.process = process
-            lock.unlock()
+            withLock { self.process = process }
         } catch {
             stdout.fileHandleForReading.readabilityHandler = nil
             stderr.fileHandleForReading.readabilityHandler = nil
@@ -90,19 +89,20 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             await onOutput(chunk.stream, chunk.text)
         }
 
-        lock.lock()
-        let stopped = stopRequested
-        self.process = nil
-        lock.unlock()
+        let stopped = withLock { () -> Bool in
+            let stopped = stopRequested
+            self.process = nil
+            return stopped
+        }
 
         return ShellRunResult(exitCode: exitCode, stopped: stopped)
     }
 
     public func stop() {
-        lock.lock()
-        stopRequested = true
-        let running = process
-        lock.unlock()
+        let running = withLock { () -> Process? in
+            stopRequested = true
+            return process
+        }
         guard let running, running.isRunning else { return }
         running.terminate()
         DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
@@ -117,6 +117,12 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             return ("/bin/zsh", URL(fileURLWithPath: "/bin/zsh"), { ["-lc", $0] })
         }
         return ("/bin/sh", URL(fileURLWithPath: "/bin/sh"), { ["-c", $0] })
+    }
+
+    private func withLock<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
     }
 }
 

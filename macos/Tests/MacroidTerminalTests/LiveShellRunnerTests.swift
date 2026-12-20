@@ -52,11 +52,17 @@ private final class OutputBox: @unchecked Sendable {
     private(set) var stderr = ""
 
     func append(stream: ShellStreamKind, text: String) async {
+        withLock {
+            switch stream {
+            case .stdout: stdout += text
+            case .stderr: stderr += text
+            }
+        }
+    }
+
+    private func withLock(_ body: () -> Void) {
         lock.lock()
         defer { lock.unlock() }
-        switch stream {
-        case .stdout: stdout += text
-        case .stderr: stderr += text
-        }
+        body()
     }
 }
