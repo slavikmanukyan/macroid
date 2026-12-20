@@ -1,0 +1,14 @@
+{
+  "id": "device-hello-screen-control",
+  "description": "Hello advertising screen.control alongside screen.view.",
+  "schema": "device.hello",
+  "expect": "valid",
+  "document": {
+    "deviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "deviceName": "My Mac",
+    "platform": "macos",
+    "appVersion": "0.1.0",
+    "protocolVersion": 1,
+    "capabilities": ["clipboard.request", "clipboard.text", "screen.control", "screen.view"]
+  }
+}

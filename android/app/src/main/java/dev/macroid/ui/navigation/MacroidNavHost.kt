@@ -83,7 +83,32 @@ fun MacroidNavHost(
             ScreenScreen(
                 state = state,
                 frameBytes = MacroidRuntime.latestScreenFrameBytes(),
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onPointer = { action, x, y, button, clickCount, deltaX, deltaY ->
+                    MacroidRuntime.sendScreenPointer(
+                        action = action,
+                        x = x,
+                        y = y,
+                        button = button,
+                        clickCount = clickCount,
+                        deltaX = deltaX,
+                        deltaY = deltaY
+                    )
+                },
+                onKey = { key, text, modifiers ->
+                    MacroidRuntime.sendScreenKey(
+                        key = key,
+                        text = text,
+                        modifiers = modifiers.ifEmpty { null }
+                    )
+                },
+                onKeyboardDraftChange = { text, modifiers ->
+                    MacroidRuntime.setScreenKeyboardDraft(text, modifiers)
+                },
+                onControlEnabledChange = { MacroidRuntime.setScreenControlEnabled(it) },
+                onPauseControl = { MacroidRuntime.pauseScreenControl() },
+                onResumeControl = { MacroidRuntime.resumeScreenControl() },
+                onRetryControl = { MacroidRuntime.retryScreenControl() }
             )
         }
         composable(Routes.TERMINAL) {

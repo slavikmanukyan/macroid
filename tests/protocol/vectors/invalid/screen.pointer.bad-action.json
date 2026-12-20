@@ -1,0 +1,11 @@
+{
+  "id": "screen-pointer-bad-action",
+  "description": "Unknown screen.pointer action is invalid.",
+  "schema": "screen.pointer",
+  "expect": "schema_invalid",
+  "document": {
+    "action": "hover",
+    "x": 0.1,
+    "y": 0.1
+  }
+}

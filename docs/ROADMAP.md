@@ -60,7 +60,7 @@ Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Fun
 - [x] Mac **Allow screen view** opt-in, off by default, with a Stop viewing control
 - [x] Android screen view opened from the connected home screen
 - [x] Pinch-zoom, pan, landscape, and a reconnect resume while the viewer stays open
-- [ ] Remote click / keyboard control
+- [x] Remote click / keyboard control (`screen.control`, off by default)
 
 ## v1.6 — Phone terminal
 
@@ -69,7 +69,6 @@ Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Fun
 - [x] Paired, Bearer-authenticated shell on the existing WebSocket
 - [x] Mac default-deny until **Allow phone terminal** is enabled
 - [x] Android terminal screen opened from the connected home screen
-- [ ] Remote click / keyboard control
 
 ## Later
 

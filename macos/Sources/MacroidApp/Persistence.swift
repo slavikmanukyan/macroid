@@ -37,6 +37,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
     private let maxImageDimensionKey = "dev.macroid.settings.maxImageDimension"
     private let allowScreenViewKey = "dev.macroid.settings.allowScreenView"
     private let allowPhoneTerminalKey = "dev.macroid.settings.allowPhoneTerminal"
+    private let allowScreenControlKey = "dev.macroid.settings.allowScreenControl"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -56,6 +57,8 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
             ?? AppSettings.default.allowScreenView
         let allowPhoneTerminal = defaults.object(forKey: allowPhoneTerminalKey) as? Bool
             ?? AppSettings.default.allowPhoneTerminal
+        let allowScreenControl = defaults.object(forKey: allowScreenControlKey) as? Bool
+            ?? AppSettings.default.allowScreenControl
         return AppSettings(
             autoSync: autoSync,
             serverPort: AppSettings.sanitizedPort(storedPort),
@@ -66,7 +69,8 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
             maxImageDimension: AppSettings.sanitizedImageDimension(maxDimension),
             allowedActions: allowed,
             allowScreenView: allowScreenView,
-            allowPhoneTerminal: allowPhoneTerminal
+            allowPhoneTerminal: allowPhoneTerminal,
+            allowScreenControl: allowScreenControl
         )
     }
 
@@ -81,6 +85,7 @@ final class UserDefaultsSettingsStore: SettingsStoring, @unchecked Sendable {
         defaults.set(settings.allowedActions, forKey: allowedActionsKey)
         defaults.set(settings.allowScreenView, forKey: allowScreenViewKey)
         defaults.set(settings.allowPhoneTerminal, forKey: allowPhoneTerminalKey)
+        defaults.set(settings.allowScreenControl, forKey: allowScreenControlKey)
     }
 
     func loadDeviceId() -> LowercaseUUID {

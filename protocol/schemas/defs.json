@@ -80,6 +80,31 @@
       "type": "string",
       "enum": ["idle", "running", "finished", "failed", "stopped", "permission_required", "unavailable", "error"]
     },
+    "screenControlStatusState": {
+      "type": "string",
+      "enum": ["ready", "stopped", "permission_required", "unavailable", "error"]
+    },
+    "screenPointerAction": {
+      "type": "string",
+      "enum": ["move", "down", "up", "click", "scroll"]
+    },
+    "screenPointerButton": {
+      "type": "string",
+      "enum": ["left", "right", "middle"]
+    },
+    "screenKeyAction": {
+      "type": "string",
+      "enum": ["down", "up", "press"]
+    },
+    "screenKeyModifier": {
+      "type": "string",
+      "enum": ["shift", "control", "option", "command"]
+    },
+    "normalizedUnit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
     "terminalCommand": {
       "type": "string",
       "minLength": 1,

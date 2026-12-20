@@ -61,6 +61,7 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.text",
         "file.drop",
         "notification.mirror",
+        "screen.control",
         "screen.view",
         "terminal.shell"
     ]
@@ -74,12 +75,14 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.text",
         "file.drop",
         "notification.mirror",
+        "screen.control",
         "screen.view",
         "terminal.shell"
     ]
 
     public static let notificationMirror = "notification.mirror"
     public static let screenView = "screen.view"
+    public static let screenControl = "screen.control"
     public static let terminalShell = "terminal.shell"
 }
 
@@ -808,5 +811,135 @@ public struct TerminalStatus: Codable, Sendable, Equatable {
         self.exitCode = exitCode
         self.reason = reason
         self.cwd = cwd
+    }
+}
+
+public struct ScreenControl: Codable, Sendable, Equatable {
+    public var enabled: Bool
+
+    public init(enabled: Bool) {
+        self.enabled = enabled
+    }
+}
+
+public enum ScreenControlStatusState: String, Codable, Sendable, Equatable {
+    case ready
+    case stopped
+    case permissionRequired = "permission_required"
+    case unavailable
+    case error
+}
+
+public struct ScreenControlStatus: Codable, Sendable, Equatable {
+    public var state: ScreenControlStatusState
+    public var reason: String?
+
+    public init(state: ScreenControlStatusState, reason: String? = nil) {
+        self.state = state
+        self.reason = reason
+    }
+}
+
+public enum ScreenPointerAction: String, Codable, Sendable, Equatable {
+    case move
+    case down
+    case up
+    case click
+    case scroll
+}
+
+public enum ScreenPointerButton: String, Codable, Sendable, Equatable {
+    case left
+    case right
+    case middle
+}
+
+public struct ScreenPointer: Codable, Sendable, Equatable {
+    public var action: ScreenPointerAction
+    public var x: Double
+    public var y: Double
+    public var button: ScreenPointerButton?
+    public var clickCount: Int?
+    public var deltaX: Double?
+    public var deltaY: Double?
+
+    public init(
+        action: ScreenPointerAction,
+        x: Double,
+        y: Double,
+        button: ScreenPointerButton? = nil,
+        clickCount: Int? = nil,
+        deltaX: Double? = nil,
+        deltaY: Double? = nil
+    ) {
+        self.action = action
+        self.x = x
+        self.y = y
+        self.button = button
+        self.clickCount = clickCount
+        self.deltaX = deltaX
+        self.deltaY = deltaY
+    }
+
+    public var resolvedButton: ScreenPointerButton { button ?? .left }
+
+    public var resolvedClickCount: Int {
+        min(3, max(1, clickCount ?? 1))
+    }
+
+    public var isValid: Bool {
+        guard x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { return false }
+        if let clickCount, !(1...3).contains(clickCount) { return false }
+        if let deltaX, !deltaX.isFinite || abs(deltaX) > MacroidConstants.maxScreenPointerScrollDelta { return false }
+        if let deltaY, !deltaY.isFinite || abs(deltaY) > MacroidConstants.maxScreenPointerScrollDelta { return false }
+        return true
+    }
+}
+
+public enum ScreenKeyAction: String, Codable, Sendable, Equatable {
+    case down
+    case up
+    case press
+}
+
+public enum ScreenKeyModifier: String, Codable, Sendable, Equatable {
+    case shift
+    case control
+    case option
+    case command
+}
+
+public struct ScreenKey: Codable, Sendable, Equatable {
+    public var action: ScreenKeyAction
+    public var key: String?
+    public var text: String?
+    public var modifiers: [ScreenKeyModifier]?
+
+    public init(
+        action: ScreenKeyAction,
+        key: String? = nil,
+        text: String? = nil,
+        modifiers: [ScreenKeyModifier]? = nil
+    ) {
+        self.action = action
+        self.key = key
+        self.text = text
+        self.modifiers = modifiers
+    }
+
+    public var isValid: Bool {
+        let hasKey = !(key ?? "").isEmpty
+        let hasText = !(text ?? "").isEmpty
+        guard hasKey || hasText else { return false }
+        if let key, key.count > MacroidConstants.maxScreenKeyChars || key.contains("\0") {
+            return false
+        }
+        if let text, text.count > MacroidConstants.maxScreenKeyTextChars || text.contains("\0") {
+            return false
+        }
+        if let modifiers {
+            guard modifiers.count <= 4, Set(modifiers).count == modifiers.count else { return false }
+        }
+        return true
     }
 }

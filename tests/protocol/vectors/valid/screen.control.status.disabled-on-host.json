@@ -1,0 +1,10 @@
+{
+  "id": "screen-control-status-disabled-on-host",
+  "description": "Host refuses remote control until the Mac user opts in.",
+  "schema": "screen.control.status",
+  "expect": "valid",
+  "document": {
+    "state": "unavailable",
+    "reason": "disabled_on_host"
+  }
+}

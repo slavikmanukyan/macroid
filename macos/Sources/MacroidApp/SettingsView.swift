@@ -1,5 +1,6 @@
 import AppKit
 import MacroidProtocol
+import MacroidControl
 import MacroidScreen
 import MacroidTerminal
 import SwiftUI
@@ -48,7 +49,7 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: return "Sync behavior and media size limits."
         case .notifications: return "Mirrored Android banners on this Mac."
         case .quickActions: return "Remote actions stay denied until you grant them."
-        case .screen: return "View-only Mac display stream for the paired phone."
+        case .screen: return "Mac display stream and optional remote control for the paired phone."
         case .terminal: return "Paired phone can run commands in a Mac shell."
         case .devices: return "Phones that can sync with this Mac."
         case .advanced: return "Tailscale reachability and the local host port."
@@ -62,6 +63,7 @@ struct SettingsView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var peerPendingUnpair: PairedPeer?
     @State private var confirmEnablePhoneTerminal = false
+    @State private var confirmEnableScreenControl = false
 
     private var paneSelection: Binding<SettingsPane?> {
         Binding(
@@ -252,7 +254,7 @@ struct SettingsView: View {
             Text(model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.disabled)
                 .foregroundStyle(model.allowScreenView && !model.screenRecordingGranted ? Color.red : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("The paired phone can open a view-only stream of this Mac. Remote click and keyboard control are not included.")
+            Text("The paired phone can open a stream of this Mac after you turn on Allow screen view. Pointer and keyboard control stay off until you also turn on Allow screen control.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if model.screenStreamActive {
@@ -272,9 +274,55 @@ struct SettingsView: View {
                     model.refreshScreenRecordingPermission()
                 }
             }
+            Toggle("Allow screen control", isOn: Binding(
+                get: { model.allowScreenControl },
+                set: { enabled in
+                    if enabled {
+                        confirmEnableScreenControl = true
+                    } else {
+                        model.setAllowScreenControl(false)
+                    }
+                }
+            ))
+            Text("Off by default. The paired phone can click and type on this Mac only after you turn this on, Allow screen view is on, and the phone is viewing the screen.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(model.screenControlStatusMessage ?? ScreenControlPermissionCopy.disabled)
+                .foregroundStyle(model.allowScreenControl && !model.accessibilityGranted ? Color.red : Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.allowScreenControl && !model.accessibilityGranted {
+                Button("Grant Accessibility…") {
+                    model.requestAccessibilityPermission()
+                }
+                Text("macOS requires Accessibility permission before Macroid can move the pointer or type. After granting it, you may need to quit and reopen Macroid.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if model.allowScreenControl {
+                Button("Refresh Accessibility Status") {
+                    model.refreshAccessibilityPermission()
+                }
+            }
+            if model.screenControlActive {
+                Button("Stop control") {
+                    model.stopScreenControlFromHost()
+                }
+            }
+        }
+        .confirmationDialog(
+            "Allow the paired phone to click and type on this Mac?",
+            isPresented: $confirmEnableScreenControl,
+            titleVisibility: .visible
+        ) {
+            Button("Allow screen control") {
+                model.setAllowScreenControl(true)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Whoever holds the pairing token can move the pointer and type while viewing this Mac. Leave this off unless you want remote control.")
         }
         .onAppear {
             model.refreshScreenRecordingPermission()
+            model.refreshAccessibilityPermission()
         }
     }
 
@@ -293,7 +341,7 @@ struct SettingsView: View {
             Text(model.terminalStatusMessage ?? TerminalPermissionCopy.disabled)
                 .foregroundStyle(model.allowPhoneTerminal ? Color.primary : Color.red)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Commands run in the Mac login shell as your user. The session starts in your home folder and keeps the working directory until the phone disconnects, unpairs, or this setting is turned off. Leave this off unless you want the paired phone to run commands. Remote click and keyboard control are not included.")
+            Text("Commands run in the Mac login shell as your user. The session starts in your home folder and keeps the working directory until the phone disconnects, unpairs, or this setting is turned off. Leave this off unless you want the paired phone to run commands. Pointer and keyboard control are a separate Screen setting.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(TerminalPermissionCopy.inheritedPermissions)

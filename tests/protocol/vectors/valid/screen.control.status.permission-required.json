@@ -1,0 +1,10 @@
+{
+  "id": "screen-control-status-permission-required",
+  "description": "Host reports that Accessibility permission is missing.",
+  "schema": "screen.control.status",
+  "expect": "valid",
+  "document": {
+    "state": "permission_required",
+    "reason": "accessibility_denied"
+  }
+}

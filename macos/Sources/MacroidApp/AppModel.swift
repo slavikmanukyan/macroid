@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import MacroidActions
 import MacroidClipboard
+import MacroidControl
 import MacroidDiscovery
 import MacroidProtocol
 import MacroidScreen
@@ -48,6 +49,11 @@ final class AppModel {
     /// Local-only command text for the menu bar. Never logged.
     private(set) var terminalCommandText: String?
     private(set) var terminalStatusMessage: String?
+    private(set) var peerSupportsScreenControl = false
+    private(set) var accessibilityGranted = false
+    private(set) var screenControlActive = false
+    private(set) var screenControlStatusMessage: String?
+    private(set) var allowScreenControl = false
 
     var autoSync: Bool
     var serverPort: Int
@@ -85,6 +91,7 @@ final class AppModel {
     private let actionExecutor: any ActionExecuting
     private let screenCapturer: any ScreenCapturing
     private let shellRunner: any ShellRunning
+    private let inputInjector: any InputInjecting
 
     private var historyStore = ClipboardHistory()
     private var started = false
@@ -105,6 +112,10 @@ final class AppModel {
     private var terminalSeq = 0
     private var terminalStopNotifyPeer = false
     private var terminalWorkingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
+    private var screenControlPeerId: LowercaseUUID?
+    private var accessibilityControlPrompted = false
+    private var lastPointerMoveAt: Date?
+    private let pointerMoveMinInterval: TimeInterval = 0.030
 
     init(
         discovery: any TailscaleDiscovering,
@@ -126,6 +137,7 @@ final class AppModel {
         actionExecutor: any ActionExecuting = NativeActionExecutor(),
         screenCapturer: any ScreenCapturing = LiveScreenCapturer(),
         shellRunner: any ShellRunning = LiveShellRunner(),
+        inputInjector: any InputInjecting = LiveInputInjector(),
         deviceName: String = Host.current().localizedName ?? "Mac"
     ) {
         self.discovery = discovery
@@ -143,6 +155,7 @@ final class AppModel {
         self.actionExecutor = actionExecutor
         self.screenCapturer = screenCapturer
         self.shellRunner = shellRunner
+        self.inputInjector = inputInjector
         self.hostTokenStore = hostTokenStore ?? (server as? MacroidServer)?.tokenStore
         self.deviceName = deviceName
         self.deviceId = settingsStore.loadDeviceId()
@@ -166,7 +179,9 @@ final class AppModel {
         self.allowedActions = Set(ActionAllowlist(granted: Set(settings.allowedActions)).sortedGranted)
         self.allowScreenView = settings.allowScreenView
         self.allowPhoneTerminal = settings.allowPhoneTerminal
+        self.allowScreenControl = settings.allowScreenControl
         refreshTerminalStatusMessage()
+        refreshAccessibilityPermission()
         applyClipboardMediaSettings()
         self.notificationMirror.showBannersEnabled = settings.showMirroredNotifications
         self.notificationMirror.sendDismiss = { [weak self] key, peerId in
@@ -187,12 +202,16 @@ final class AppModel {
         }
         reloadPairedPeers()
         refreshScreenRecordingPermission()
+        refreshAccessibilityPermission()
         recomputeStatus()
     }
 
     var menuBarSymbol: String {
         if terminalCommandRunning {
             return "terminal.fill"
+        }
+        if screenControlActive {
+            return "cursorarrow.click"
         }
         if screenStreamActive {
             return "eye.fill"
@@ -254,6 +273,7 @@ final class AppModel {
         await reloadPairedPeersFromHost()
         await requestNotificationAuthorizationIfNeeded()
         refreshScreenRecordingPermission()
+        refreshAccessibilityPermission()
     }
 
     func refreshTailscale() async {
@@ -328,12 +348,37 @@ final class AppModel {
         persistSettings()
         refreshScreenRecordingPermission()
         if !enabled {
-            Task { await stopScreenStream(notifyPeer: true) }
+            Task {
+                await stopScreenControl(notifyPeer: true)
+                await stopScreenStream(notifyPeer: true)
+            }
+        }
+    }
+
+    func setAllowScreenControl(_ enabled: Bool) {
+        allowScreenControl = enabled
+        persistSettings()
+        refreshAccessibilityPermission()
+        if !enabled {
+            accessibilityControlPrompted = false
+            Task { await stopScreenControl(notifyPeer: true) }
+        }
+    }
+
+    func requestAccessibilityPermission() {
+        _ = inputInjector.requestPermission()
+        refreshAccessibilityPermission()
+        if !accessibilityGranted {
+            ScreenControlSettings.openSystemSettings()
         }
     }
 
     func stopScreenViewFromHost() {
         Task { await stopScreenStream(notifyPeer: true) }
+    }
+
+    func stopScreenControlFromHost() {
+        Task { await stopScreenControl(notifyPeer: true) }
     }
 
     func stopTerminalFromHost() {
@@ -346,6 +391,7 @@ final class AppModel {
         peerSupportsFileDrop = peerCapabilities.contains("file.drop")
         peerSupportsScreenView = peerCapabilities.contains(DeviceHello.screenView)
         peerSupportsTerminal = peerCapabilities.contains(DeviceHello.terminalShell)
+        peerSupportsScreenControl = peerCapabilities.contains(DeviceHello.screenControl)
         if peerSupportsTerminal {
             Task { await self.publishTerminalIdleIfReady() }
         }
@@ -532,6 +578,7 @@ final class AppModel {
     func unpair(_ peer: PairedPeer) async {
         isBusy = true
         defer { isBusy = false }
+        await stopScreenControl(notifyPeer: false)
         await stopScreenStream(notifyPeer: false)
         await stopTerminalCommand(TerminalStop(), notifyPeer: false)
         resetTerminalWorkingDirectory()
@@ -1194,6 +1241,7 @@ final class AppModel {
             await publishTerminalIdleIfReady()
         case .disconnected:
             peerSessionActive = false
+            await stopScreenControl(notifyPeer: false)
             await stopScreenStream(notifyPeer: false)
             await stopTerminalCommand(TerminalStop(), notifyPeer: false)
             resetTerminalWorkingDirectory()
@@ -1343,7 +1391,8 @@ final class AppModel {
                 maxImageDimension: maxImageDimension,
                 allowedActions: Array(allowedActions).sorted(),
                 allowScreenView: allowScreenView,
-                allowPhoneTerminal: allowPhoneTerminal
+                allowPhoneTerminal: allowPhoneTerminal,
+                allowScreenControl: allowScreenControl
             )
         )
     }
@@ -1705,7 +1754,23 @@ final class AppModel {
             let start = (try? EnvelopePayload.decode(ScreenStart.self, from: envelope)) ?? ScreenStart()
             await startScreenStream(start, from: envelope.sourceDeviceId)
         case .screenStop:
+            await stopScreenControl(notifyPeer: true)
             await stopScreenStream(notifyPeer: true)
+        case .screenControl:
+            guard let control = try? EnvelopePayload.decode(ScreenControl.self, from: envelope) else {
+                return
+            }
+            await handleScreenControl(control, from: envelope.sourceDeviceId)
+        case .screenPointer:
+            guard let pointer = try? EnvelopePayload.decode(ScreenPointer.self, from: envelope) else {
+                return
+            }
+            await handleScreenPointer(pointer, from: envelope.sourceDeviceId)
+        case .screenKey:
+            guard let key = try? EnvelopePayload.decode(ScreenKey.self, from: envelope) else {
+                return
+            }
+            await handleScreenKey(key, from: envelope.sourceDeviceId)
         default:
             return
         }
@@ -1834,7 +1899,158 @@ final class AppModel {
         }
     }
 
+    func refreshAccessibilityPermission() {
+        accessibilityGranted = inputInjector.hasPermission()
+        if !allowScreenControl {
+            screenControlStatusMessage = ScreenControlPermissionCopy.disabled
+        } else if screenControlActive {
+            screenControlStatusMessage = ScreenControlPermissionCopy.active
+        } else if accessibilityGranted {
+            screenControlStatusMessage = ScreenControlPermissionCopy.granted
+        } else {
+            screenControlStatusMessage = ScreenControlPermissionCopy.missing
+        }
+    }
+
+    private func handleScreenControl(_ control: ScreenControl, from peerId: LowercaseUUID) async {
+        if !control.enabled {
+            await stopScreenControl(notifyPeer: true)
+            return
+        }
+        await startScreenControl(from: peerId)
+    }
+
+    private func startScreenControl(from peerId: LowercaseUUID) async {
+        guard peerSessionActive else { return }
+        guard peerSupportsScreenControl else {
+            await sendScreenControlStatus(
+                ScreenControlStatus(state: .unavailable, reason: "capability_missing"),
+                to: peerId
+            )
+            return
+        }
+        guard allowScreenControl else {
+            refreshAccessibilityPermission()
+            await sendScreenControlStatus(
+                ScreenControlStatus(state: .unavailable, reason: "disabled_on_host"),
+                to: peerId
+            )
+            return
+        }
+        guard allowScreenView else {
+            await sendScreenControlStatus(
+                ScreenControlStatus(state: .unavailable, reason: "screen_view_disabled"),
+                to: peerId
+            )
+            return
+        }
+        guard screenStreamActive, screenStreamPeerId == peerId else {
+            await sendScreenControlStatus(
+                ScreenControlStatus(state: .unavailable, reason: "screen_not_streaming"),
+                to: peerId
+            )
+            return
+        }
+        if !inputInjector.hasPermission() {
+            if !accessibilityControlPrompted {
+                accessibilityControlPrompted = true
+                _ = inputInjector.requestPermission()
+            }
+        }
+        refreshAccessibilityPermission()
+        guard inputInjector.hasPermission() else {
+            screenControlActive = false
+            screenControlStatusMessage = ScreenControlPermissionCopy.missing
+            await sendScreenControlStatus(
+                ScreenControlStatus(state: .permissionRequired, reason: "accessibility_denied"),
+                to: peerId
+            )
+            return
+        }
+        screenControlPeerId = peerId
+        screenControlActive = true
+        refreshAccessibilityPermission()
+        await sendScreenControlStatus(ScreenControlStatus(state: .ready), to: peerId)
+    }
+
+    private func handleScreenPointer(_ pointer: ScreenPointer, from peerId: LowercaseUUID) async {
+        guard canInjectControl(from: peerId), pointer.isValid else { return }
+        if pointer.action == .move {
+            let now = Date()
+            if let lastPointerMoveAt, now.timeIntervalSince(lastPointerMoveAt) < pointerMoveMinInterval {
+                return
+            }
+            lastPointerMoveAt = now
+        }
+        do {
+            try inputInjector.injectPointer(pointer)
+        } catch InputInjectionError.permissionDenied {
+            await failScreenControl(reason: "accessibility_denied", permissionRequired: true, to: peerId)
+        } catch InputInjectionError.invalidEvent {
+            return
+        } catch {
+            await failScreenControl(reason: "injection_failed", permissionRequired: false, to: peerId)
+        }
+    }
+
+    private func handleScreenKey(_ key: ScreenKey, from peerId: LowercaseUUID) async {
+        guard canInjectControl(from: peerId), key.isValid else { return }
+        do {
+            try inputInjector.injectKey(key)
+        } catch InputInjectionError.permissionDenied {
+            await failScreenControl(reason: "accessibility_denied", permissionRequired: true, to: peerId)
+        } catch InputInjectionError.invalidEvent {
+            return
+        } catch {
+            await failScreenControl(reason: "injection_failed", permissionRequired: false, to: peerId)
+        }
+    }
+
+    private func canInjectControl(from peerId: LowercaseUUID) -> Bool {
+        peerSessionActive
+            && allowScreenControl
+            && screenControlActive
+            && screenStreamActive
+            && screenControlPeerId == peerId
+            && screenStreamPeerId == peerId
+    }
+
+    private func failScreenControl(reason: String, permissionRequired: Bool, to peerId: LowercaseUUID) async {
+        await stopScreenControl(notifyPeer: false)
+        refreshAccessibilityPermission()
+        if permissionRequired {
+            await sendScreenControlStatus(
+                ScreenControlStatus(state: .permissionRequired, reason: reason),
+                to: peerId
+            )
+        } else {
+            await sendScreenControlStatus(
+                ScreenControlStatus(state: .error, reason: reason),
+                to: peerId
+            )
+        }
+    }
+
+    private func stopScreenControl(notifyPeer: Bool) async {
+        let peerId = screenControlPeerId
+        let wasActive = screenControlActive
+        inputInjector.releaseHeldButtons()
+        lastPointerMoveAt = nil
+        screenControlPeerId = nil
+        screenControlActive = false
+        accessibilityControlPrompted = false
+        refreshAccessibilityPermission()
+        if notifyPeer, wasActive, let peerId {
+            await sendScreenControlStatus(ScreenControlStatus(state: .stopped), to: peerId)
+        }
+    }
+
+    private func sendScreenControlStatus(_ status: ScreenControlStatus, to peerId: LowercaseUUID) async {
+        try? await sendScreenEnvelope(type: .screenControlStatus, payload: status, to: peerId)
+    }
+
     private func stopScreenStream(notifyPeer: Bool) async {
+        await stopScreenControl(notifyPeer: notifyPeer)
         screenStreamTask?.cancel()
         screenStreamTask = nil
         screenCapturer.endCapture()

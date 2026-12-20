@@ -1,0 +1,12 @@
+{
+  "id": "screen-pointer-scroll",
+  "description": "Normalized scroll on the viewed Mac display.",
+  "schema": "screen.pointer",
+  "expect": "valid",
+  "document": {
+    "action": "scroll",
+    "x": 0.5,
+    "y": 0.5,
+    "deltaY": -3
+  }
+}

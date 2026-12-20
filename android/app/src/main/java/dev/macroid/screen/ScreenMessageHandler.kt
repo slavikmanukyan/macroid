@@ -5,7 +5,11 @@ import dev.macroid.protocol.Envelope
 import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.MessageHandling
 import dev.macroid.protocol.MessageTypes
+import dev.macroid.protocol.ScreenControl
+import dev.macroid.protocol.ScreenControlStatus
 import dev.macroid.protocol.ScreenFrame
+import dev.macroid.protocol.ScreenKey
+import dev.macroid.protocol.ScreenPointer
 import dev.macroid.protocol.ScreenStart
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.protocol.ScreenStop
@@ -19,6 +23,7 @@ class ScreenMessageHandler(
     private val send: suspend (Envelope) -> Unit,
     private val onStatus: (ScreenStatus) -> Unit,
     private val onFrame: (ScreenFrame, ByteArray) -> Unit,
+    private val onControlStatus: (ScreenControlStatus) -> Unit = {},
     private val clock: () -> Instant = Instant::now,
     private val idFactory: () -> String = { UUID.randomUUID().toString() }
 ) : MessageHandling {
@@ -31,6 +36,12 @@ class ScreenMessageHandler(
                     MacroidJson.format.decodeFromJsonElement(ScreenStatus.serializer(), envelope.payload)
                 }.getOrNull() ?: return
                 onStatus(status)
+            }
+            MessageTypes.SCREEN_CONTROL_STATUS -> {
+                val status = runCatching {
+                    MacroidJson.format.decodeFromJsonElement(ScreenControlStatus.serializer(), envelope.payload)
+                }.getOrNull() ?: return
+                onControlStatus(status)
             }
             MessageTypes.SCREEN_FRAME -> {
                 val frame = runCatching {
@@ -48,6 +59,18 @@ class ScreenMessageHandler(
 
     suspend fun sendStop() {
         sendTyped(MessageTypes.SCREEN_STOP, ScreenStop.serializer(), ScreenStop())
+    }
+
+    suspend fun sendControl(enabled: Boolean) {
+        sendTyped(MessageTypes.SCREEN_CONTROL, ScreenControl.serializer(), ScreenControl(enabled))
+    }
+
+    suspend fun sendPointer(pointer: ScreenPointer) {
+        sendTyped(MessageTypes.SCREEN_POINTER, ScreenPointer.serializer(), pointer)
+    }
+
+    suspend fun sendKey(key: ScreenKey) {
+        sendTyped(MessageTypes.SCREEN_KEY, ScreenKey.serializer(), key)
     }
 
     private suspend fun <T> sendTyped(

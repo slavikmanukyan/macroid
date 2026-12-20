@@ -1,0 +1,19 @@
+{
+  "id": "envelope-screen-pointer",
+  "description": "Paired phone sends a pointer click on the viewed Mac screen.",
+  "schema": "envelope",
+  "expect": "valid",
+  "document": {
+    "version": 1,
+    "id": "550e8400-e29b-41d4-a716-446655440501",
+    "type": "screen.pointer",
+    "timestamp": "2026-12-19T13:00:20.000Z",
+    "sourceDeviceId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "payload": {
+      "action": "click",
+      "x": 0.42,
+      "y": 0.31,
+      "button": "left"
+    }
+  }
+}

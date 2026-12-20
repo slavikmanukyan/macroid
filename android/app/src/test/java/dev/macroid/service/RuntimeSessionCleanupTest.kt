@@ -76,6 +76,8 @@ class RuntimeSessionCleanupTest {
         assertTrue(withoutMedia.contains("screen.view"))
         assertTrue(withMedia.contains("terminal.shell"))
         assertTrue(withoutMedia.contains("terminal.shell"))
+        assertTrue(withMedia.contains("screen.control"))
+        assertTrue(withoutMedia.contains("screen.control"))
     }
 
     @Test

@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "MacroidActions", targets: ["MacroidActions"]),
         .library(name: "MacroidScreen", targets: ["MacroidScreen"]),
         .library(name: "MacroidTerminal", targets: ["MacroidTerminal"]),
+        .library(name: "MacroidControl", targets: ["MacroidControl"]),
         .executable(name: "Macroid", targets: ["MacroidApp"])
     ],
     targets: [
@@ -65,6 +66,16 @@ let package = Package(
             dependencies: ["MacroidProtocol"],
             path: "Sources/MacroidTerminal"
         ),
+        .target(
+            name: "MacroidControl",
+            dependencies: ["MacroidProtocol"],
+            path: "Sources/MacroidControl",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("CoreGraphics")
+            ]
+        ),
         .executableTarget(
             name: "MacroidApp",
             dependencies: [
@@ -74,7 +85,8 @@ let package = Package(
                 "MacroidDiscovery",
                 "MacroidActions",
                 "MacroidScreen",
-                "MacroidTerminal"
+                "MacroidTerminal",
+                "MacroidControl"
             ],
             path: "Sources/MacroidApp"
         ),
@@ -114,6 +126,11 @@ let package = Package(
             path: "Tests/MacroidTerminalTests"
         ),
         .testTarget(
+            name: "MacroidControlTests",
+            dependencies: ["MacroidControl", "MacroidProtocol"],
+            path: "Tests/MacroidControlTests"
+        ),
+        .testTarget(
             name: "MacroidAppTests",
             dependencies: [
                 "MacroidApp",
@@ -123,7 +140,8 @@ let package = Package(
                 "MacroidDiscovery",
                 "MacroidActions",
                 "MacroidScreen",
-                "MacroidTerminal"
+                "MacroidTerminal",
+                "MacroidControl"
             ],
             path: "Tests/MacroidAppTests"
         )

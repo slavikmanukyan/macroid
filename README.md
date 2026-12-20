@@ -8,7 +8,7 @@
 [![macOS](https://img.shields.io/badge/macOS-14%2B-black.svg)](macos/)
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84.svg)](android/)
 
-Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. File drop sends a user-confirmed file over the same WebSocket. Notification mirroring forwards Android notifications to the Mac, redacted by default. After pairing, the phone can open a view-only Mac screen stream once the Mac user turns on **Allow screen view** (off by default) and grants macOS Screen Recording permission. The wire protocol is intentionally small, versioned, and extensible so later features can land as new message types — not as a rewrite. Clipboard images, HTML/RTF, allowlisted quick actions, and screen view already use that additive path.
+Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. File drop sends a user-confirmed file over the same WebSocket. Notification mirroring forwards Android notifications to the Mac, redacted by default. After pairing, the phone can open a Mac screen stream once the Mac user turns on **Allow screen view** (off by default) and grants macOS Screen Recording permission. Pointer and keyboard control stay off until the Mac user also turns on **Allow screen control** and grants Accessibility. The wire protocol is intentionally small, versioned, and extensible so later features can land as new message types — not as a rewrite. Clipboard images, HTML/RTF, allowlisted quick actions, and screen view already use that additive path.
 
 Traffic stays on [Tailscale](https://tailscale.com/) WireGuard. There is **no Macroid cloud**, no account, and no clipboard content leaving your tailnet.
 
@@ -69,7 +69,8 @@ Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs
 | File drop / AirDrop-style send | |
 | Notification mirroring (Android → Mac, redacted by default) | |
 | Allowlisted quick actions | |
-| View-only Mac screen stream | Remote click / keyboard |
+| Mac screen stream | |
+| Mac screen pointer and keyboard control | |
 | Paired phone Mac terminal | |
 | Capability negotiation (`device.hello`) | |
 | SHA-256 loop prevention | |
@@ -86,6 +87,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 - **Notification privacy:** mirroring is off by default. Message bodies stay hidden unless **Full notification text** is enabled.
 - **Optional Shizuku auto-sync:** off by default. Setup notes: [`docs/SHIZUKU.md`](docs/SHIZUKU.md).
 - **Phone terminal:** off by default. The paired phone can run Mac shell commands only after **Allow phone terminal** is enabled in Macroid Settings → Terminal. The phone shows the session working directory. Command history stays in memory for the app session.
+- **Screen control:** off by default. Opening the Mac screen stays look-only until the phone turns on Control. The paired phone can click and type only after the Mac user confirms **Allow screen control** and grants Accessibility. **Stop control** on the Mac leaves the stream view-only.
 
 ## Quick start
 
@@ -115,6 +117,7 @@ python3 tests/protocol/validate.py
 | [`macos/Sources/MacroidDiscovery`](macos/Sources/MacroidDiscovery) | Tailscale CLI / LocalAPI | macOS discovery |
 | [`macos/Sources/MacroidActions`](macos/Sources/MacroidActions) | Allowlisted native quick-action handlers | macOS actions |
 | [`macos/Sources/MacroidScreen`](macos/Sources/MacroidScreen) | ScreenCaptureKit JPEG capture for the paired screen view | macOS screen |
+| [`macos/Sources/MacroidControl`](macos/Sources/MacroidControl) | Accessibility pointer and keyboard injection for paired screen control | macOS control |
 | [`macos/Sources/MacroidApp`](macos/Sources/MacroidApp) | SwiftUI menu bar | macOS app |
 | [`android/.../protocol`](android/app/src/main/java/dev/macroid/protocol) | Kotlinx Serialization models | Android protocol |
 | [`android/.../transport`](android/app/src/main/java/dev/macroid/transport) | OkHttp WS + pairing client | Android transport |

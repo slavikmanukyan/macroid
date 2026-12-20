@@ -24,6 +24,9 @@ const val MAX_TERMINAL_COMMAND_CHARS = 4_096
 const val MAX_TERMINAL_OUTPUT_CHUNK_CHARS = 8_192
 const val MAX_TERMINAL_OUTPUT_BYTES = 524_288
 const val MAX_TERMINAL_UI_CHARS = 65_536
+const val MAX_SCREEN_KEY_CHARS = 32
+const val MAX_SCREEN_KEY_TEXT_CHARS = 256
+const val MAX_SCREEN_POINTER_SCROLL_DELTA = 100.0
 const val WS_PATH = "/v1/ws"
 const val HEALTH_PATH = "/v1/health"
 const val PAIR_PATH = "/v1/pair"
@@ -56,6 +59,10 @@ object MessageTypes {
     const val TERMINAL_STOP = "terminal.stop"
     const val TERMINAL_OUTPUT = "terminal.output"
     const val TERMINAL_STATUS = "terminal.status"
+    const val SCREEN_CONTROL = "screen.control"
+    const val SCREEN_CONTROL_STATUS = "screen.control.status"
+    const val SCREEN_POINTER = "screen.pointer"
+    const val SCREEN_KEY = "screen.key"
 }
 
 object Capabilities {
@@ -66,6 +73,7 @@ object Capabilities {
     const val FILE_DROP = "file.drop"
     const val SCREEN_VIEW = "screen.view"
     const val TERMINAL_SHELL = "terminal.shell"
+    const val SCREEN_CONTROL = "screen.control"
 }
 
 const val MAX_NOTIFICATION_TEXT_CHARS = 4096
@@ -109,6 +117,7 @@ data class DeviceHello(
             Capabilities.CLIPBOARD_TEXT,
             Capabilities.FILE_DROP,
             Capabilities.NOTIFICATION_MIRROR,
+            Capabilities.SCREEN_CONTROL,
             Capabilities.SCREEN_VIEW,
             Capabilities.TERMINAL_SHELL
         )
@@ -121,6 +130,7 @@ data class DeviceHello(
             "clipboard.text",
             "file.drop",
             "notification.mirror",
+            "screen.control",
             "screen.view",
             "terminal.shell"
         )
@@ -436,5 +446,64 @@ data class TerminalStatus(
         const val UNAVAILABLE = "unavailable"
         const val ERROR = "error"
         const val IDLE = "idle"
+    }
+}
+
+@Serializable
+data class ScreenControl(
+    val enabled: Boolean
+)
+
+@Serializable
+data class ScreenControlStatus(
+    val state: String,
+    val reason: String? = null
+) {
+    companion object {
+        const val READY = "ready"
+        const val STOPPED = "stopped"
+        const val PERMISSION_REQUIRED = "permission_required"
+        const val UNAVAILABLE = "unavailable"
+        const val ERROR = "error"
+    }
+}
+
+@Serializable
+data class ScreenPointer(
+    val action: String,
+    val x: Double,
+    val y: Double,
+    val button: String? = null,
+    val clickCount: Int? = null,
+    val deltaX: Double? = null,
+    val deltaY: Double? = null
+) {
+    companion object {
+        const val MOVE = "move"
+        const val DOWN = "down"
+        const val UP = "up"
+        const val CLICK = "click"
+        const val SCROLL = "scroll"
+        const val LEFT = "left"
+        const val RIGHT = "right"
+        const val MIDDLE = "middle"
+    }
+}
+
+@Serializable
+data class ScreenKey(
+    val action: String,
+    val key: String? = null,
+    val text: String? = null,
+    val modifiers: List<String>? = null
+) {
+    companion object {
+        const val DOWN = "down"
+        const val UP = "up"
+        const val PRESS = "press"
+        const val SHIFT = "shift"
+        const val CONTROL = "control"
+        const val OPTION = "option"
+        const val COMMAND = "command"
     }
 }

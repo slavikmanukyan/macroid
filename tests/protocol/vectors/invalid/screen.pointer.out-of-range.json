@@ -1,0 +1,11 @@
+{
+  "id": "screen-pointer-out-of-range",
+  "description": "screen.pointer coordinates must stay in 0–1.",
+  "schema": "screen.pointer",
+  "expect": "schema_invalid",
+  "document": {
+    "action": "click",
+    "x": 1.2,
+    "y": 0.3
+  }
+}

@@ -83,6 +83,10 @@ class GoldenVectorRoundTripTest {
             "terminal.stop" -> roundTrip(document, TerminalStop.serializer())
             "terminal.output" -> roundTrip(document, TerminalOutput.serializer())
             "terminal.status" -> roundTrip(document, TerminalStatus.serializer())
+            "screen.control" -> roundTrip(document, ScreenControl.serializer())
+            "screen.control.status" -> roundTrip(document, ScreenControlStatus.serializer())
+            "screen.pointer" -> roundTrip(document, ScreenPointer.serializer())
+            "screen.key" -> roundTrip(document, ScreenKey.serializer())
             else -> error("unhandled schema $schema")
         }
     }

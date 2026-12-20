@@ -33,10 +33,14 @@ import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.Capabilities
 import dev.macroid.protocol.DeviceHello
 import dev.macroid.protocol.MAX_TERMINAL_COMMAND_CHARS
+import dev.macroid.protocol.ScreenControlStatus
+import dev.macroid.protocol.ScreenKey
+import dev.macroid.protocol.ScreenPointer
 import dev.macroid.protocol.ScreenStart
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.protocol.TerminalOutput
 import dev.macroid.protocol.TerminalStatus
+import dev.macroid.screen.ScreenKeyboardDiff
 import dev.macroid.screen.ScreenMessageHandler
 import dev.macroid.terminal.TerminalCommandMatch
 import dev.macroid.terminal.TerminalMessageHandler
@@ -69,10 +73,13 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -111,6 +118,10 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var terminalHandler: TerminalMessageHandler
     @Volatile
     private var latestScreenFrame: ByteArray? = null
+    private var screenControlRetryJob: Job? = null
+    private var screenControlRetryAttempt = 0
+    private var screenControlLocalStop = false
+    private val screenControlRetryDelaysMs = longArrayOf(2_000, 4_000, 8_000)
     private val autoSyncPolicy = ClipboardAutoSyncPolicy(
         coordinator = coordinator,
         syncSensitive = { ::clipboardEngine.isInitialized && clipboardEngine.syncSensitive },
@@ -336,8 +347,10 @@ object MacroidRuntime : ClipboardPushTrigger {
                     stateHolder.setScreenStatus(status.state, status.reason, status.width, status.height)
                     if (status.state == ScreenStatus.STREAMING) {
                         stateHolder.setScreenReconnecting(false)
+                        maybeEnableScreenControl()
                     } else {
                         latestScreenFrame = null
+                        stateHolder.setScreenControlStatus(ScreenControlStatus.STOPPED, status.reason)
                     }
                     publish()
                 }
@@ -353,6 +366,32 @@ object MacroidRuntime : ClipboardPushTrigger {
                 scope.launch {
                     if (!stateHolder.state.value.screenViewOpen) return@launch
                     stateHolder.noteScreenFrame(frame.width, frame.height)
+                    publish()
+                }
+            },
+            onControlStatus = { status ->
+                scope.launch {
+                    if (!stateHolder.state.value.screenViewOpen) return@launch
+                    stateHolder.setScreenControlStatus(status.state, status.reason)
+                    val current = stateHolder.state.value
+                    if (status.state == ScreenControlStatus.STOPPED &&
+                        current.screenControlRequested &&
+                        !current.screenControlPaused &&
+                        !screenControlLocalStop &&
+                        current.screenStatus == ScreenStatus.STREAMING &&
+                        !current.screenReconnecting
+                    ) {
+                        stateHolder.setScreenControlRequested(false)
+                    }
+                    if (status.state == ScreenControlStatus.PERMISSION_REQUIRED &&
+                        current.screenControlRequested &&
+                        !current.screenControlPaused
+                    ) {
+                        startScreenControlRetry()
+                    } else if (status.state != ScreenControlStatus.PERMISSION_REQUIRED) {
+                        stopScreenControlRetry()
+                    }
+                    screenControlLocalStop = false
                     publish()
                 }
             }
@@ -682,13 +721,136 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
         if (!peerCapabilities.contains(Capabilities.SCREEN_VIEW)) {
             stateHolder.setScreenView(open = true, status = ScreenStatus.UNAVAILABLE, reason = "capability_missing")
+            stateHolder.setScreenControlStatus(ScreenControlStatus.UNAVAILABLE, "capability_missing")
             publish()
             return
         }
         stateHolder.setScreenView(open = true, status = "connecting", reason = null)
+        stateHolder.setScreenControlStatus(null, null)
+        stateHolder.setScreenControlRequested(false)
         publish()
         scope.launch {
             runCatching { screenHandler.sendStart(ScreenStart()) }
+        }
+    }
+
+    fun setScreenControlEnabled(enabled: Boolean) {
+        if (!initialized || !::screenHandler.isInitialized) return
+        if (!stateHolder.state.value.screenViewOpen) return
+        screenControlLocalStop = !enabled
+        stateHolder.setScreenControlRequested(enabled, paused = false)
+        if (!enabled) {
+            stopScreenControlRetry()
+        }
+        publish()
+        if (enabled) {
+            screenControlRetryAttempt = 0
+        }
+        if (stateHolder.state.value.screenStatus != ScreenStatus.STREAMING) return
+        if (!peerCapabilities.contains(Capabilities.SCREEN_CONTROL)) return
+        scope.launch {
+            runCatching { screenHandler.sendControl(enabled) }
+        }
+    }
+
+    fun pauseScreenControl() {
+        if (!initialized || !::screenHandler.isInitialized) return
+        if (!stateHolder.state.value.screenControlRequested) return
+        screenControlLocalStop = true
+        stateHolder.setScreenControlRequested(true, paused = true)
+        stopScreenControlRetry()
+        publish()
+        scope.launch {
+            runCatching { screenHandler.sendControl(false) }
+        }
+    }
+
+    fun resumeScreenControl() {
+        if (!initialized) return
+        if (!stateHolder.state.value.screenControlRequested) return
+        setScreenControlEnabled(true)
+    }
+
+    fun retryScreenControl() {
+        if (!initialized || !::screenHandler.isInitialized) return
+        val state = stateHolder.state.value
+        if (!state.screenViewOpen || !state.screenControlRequested || state.screenControlPaused) return
+        if (state.screenStatus != ScreenStatus.STREAMING) return
+        if (!peerCapabilities.contains(Capabilities.SCREEN_CONTROL)) return
+        stopScreenControlRetry()
+        scope.launch {
+            runCatching { screenHandler.sendControl(true) }
+        }
+        startScreenControlRetry()
+    }
+
+    fun sendScreenPointer(
+        action: String,
+        x: Double,
+        y: Double,
+        button: String = ScreenPointer.LEFT,
+        clickCount: Int = 1,
+        deltaX: Double? = null,
+        deltaY: Double? = null
+    ) {
+        if (!initialized || !::screenHandler.isInitialized) return
+        if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) return
+        scope.launch {
+            runCatching {
+                screenHandler.sendPointer(
+                    ScreenPointer(
+                        action = action,
+                        x = x.coerceIn(0.0, 1.0),
+                        y = y.coerceIn(0.0, 1.0),
+                        button = button,
+                        clickCount = clickCount.coerceIn(1, 3),
+                        deltaX = deltaX,
+                        deltaY = deltaY
+                    )
+                )
+            }
+        }
+    }
+
+    fun sendScreenKey(key: String? = null, text: String? = null, modifiers: List<String>? = null) {
+        if (!initialized || !::screenHandler.isInitialized) return
+        if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) return
+        if (key.isNullOrEmpty() && text.isNullOrEmpty()) return
+        if (key == "Enter") {
+            stateHolder.setScreenKeyboardDraft("")
+            publish()
+        }
+        scope.launch {
+            runCatching {
+                screenHandler.sendKey(
+                    ScreenKey(
+                        action = ScreenKey.PRESS,
+                        key = key,
+                        text = text,
+                        modifiers = modifiers
+                    )
+                )
+            }
+        }
+    }
+
+    fun setScreenKeyboardDraft(text: String, modifiers: List<String> = emptyList()) {
+        val previous = stateHolder.state.value.screenKeyboardDraft
+        stateHolder.setScreenKeyboardDraft(text)
+        publish()
+        if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
+        val edit = ScreenKeyboardDiff.diff(previous, stateHolder.state.value.screenKeyboardDraft)
+        repeat(edit.backspaces) { sendScreenKey(key = "Backspace") }
+        if (edit.inserted.isNotEmpty()) {
+            if (modifiers.isEmpty()) {
+                sendScreenKey(text = edit.inserted)
+            } else {
+                edit.inserted.forEach { ch ->
+                    sendScreenKey(key = ch.toString(), modifiers = modifiers)
+                }
+            }
         }
     }
 
@@ -804,10 +966,15 @@ object MacroidRuntime : ClipboardPushTrigger {
     private fun stopScreenView(sendStop: Boolean) {
         if (!::screenHandler.isInitialized) return
         latestScreenFrame = null
+        stopScreenControlRetry()
+        screenControlLocalStop = false
         stateHolder.clearScreenView()
         publish()
         if (sendStop && transport.socket.sessionState == SocketSessionState.CONNECTED) {
-            scope.launch { runCatching { screenHandler.sendStop() } }
+            scope.launch {
+                runCatching { screenHandler.sendControl(false) }
+                runCatching { screenHandler.sendStop() }
+            }
         }
     }
 
@@ -828,6 +995,7 @@ object MacroidRuntime : ClipboardPushTrigger {
             latestScreenFrame = null
             stateHolder.setScreenReconnecting(true)
             stateHolder.setScreenStatus("connecting", null)
+            stateHolder.setScreenControlStatus(ScreenControlStatus.STOPPED, "reconnecting")
             publish()
         }
     }
@@ -854,6 +1022,41 @@ object MacroidRuntime : ClipboardPushTrigger {
         scope.launch {
             runCatching { screenHandler.sendStart(ScreenStart()) }
         }
+    }
+
+    private fun maybeEnableScreenControl() {
+        val state = stateHolder.state.value
+        if (!state.screenControlRequested || state.screenControlPaused) return
+        if (!peerCapabilities.contains(Capabilities.SCREEN_CONTROL)) return
+        scope.launch {
+            runCatching { screenHandler.sendControl(true) }
+        }
+    }
+
+    private fun startScreenControlRetry() {
+        if (screenControlRetryJob?.isActive == true) return
+        if (screenControlRetryAttempt >= screenControlRetryDelaysMs.size) return
+        screenControlRetryJob = scope.launch {
+            while (isActive && screenControlRetryAttempt < screenControlRetryDelaysMs.size) {
+                delay(screenControlRetryDelaysMs[screenControlRetryAttempt])
+                val state = stateHolder.state.value
+                if (!state.screenViewOpen ||
+                    !state.screenControlRequested ||
+                    state.screenControlPaused ||
+                    state.screenControlStatus != ScreenControlStatus.PERMISSION_REQUIRED
+                ) {
+                    break
+                }
+                screenControlRetryAttempt += 1
+                runCatching { screenHandler.sendControl(true) }
+            }
+        }
+    }
+
+    private fun stopScreenControlRetry() {
+        screenControlRetryJob?.cancel()
+        screenControlRetryJob = null
+        screenControlRetryAttempt = 0
     }
 
     suspend fun unpair() {

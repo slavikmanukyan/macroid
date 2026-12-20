@@ -15,5 +15,6 @@ final class ConstantsSmokeTests: XCTestCase {
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("action.invoke"))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("screen.view"))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("terminal.shell"))
+        XCTAssertTrue(DeviceHello.v1Capabilities.contains("screen.control"))
     }
 }
