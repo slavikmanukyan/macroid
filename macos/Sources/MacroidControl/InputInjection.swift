@@ -13,6 +13,8 @@ public protocol InputInjecting: Sendable {
     func requestPermission() -> Bool
     func injectPointer(_ event: ScreenPointer) throws
     func injectKey(_ event: ScreenKey) throws
+    /// Posts mouse-up for any button this injector still holds down.
+    func releaseHeldButtons()
 }
 
 public enum ScreenControlPermissionCopy: Sendable {
@@ -45,14 +47,13 @@ public enum ScreenControlMapping: Sendable {
 }
 
 public enum ScreenKeyMapping: Sendable {
-    /// US ANSI virtual key codes for named keys and unshifted characters.
+    /// Layout-independent named keys. Printable characters use the Unicode path.
     public static func virtualKeyCode(for key: String) -> UInt16? {
-        namedKeys[key] ?? namedKeys[key.lowercased()] ?? characterKeys[key.lowercased()]
+        namedKeys[key] ?? namedKeys[key.lowercased()]
     }
 
-    public static func needsShift(for key: String) -> Bool {
-        guard key.count == 1, let scalar = key.unicodeScalars.first else { return false }
-        return CharacterSet.uppercaseLetters.contains(scalar) || shiftedCharacters.contains(key)
+    public static func isPrintableCharacter(_ key: String) -> Bool {
+        key.count == 1 && virtualKeyCode(for: key) == nil
     }
 
     private static let namedKeys: [String: UInt16] = [
@@ -71,18 +72,33 @@ public enum ScreenKeyMapping: Sendable {
         "PageDown": 121,
         "ForwardDelete": 117
     ]
+}
 
-    private static let characterKeys: [String: UInt16] = [
-        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
-        "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
-        "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
-        "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
-        "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
-        "m": 46, ".": 47, "`": 50
-    ]
+public enum ScreenUnicodeChunks: Sendable {
+    /// `CGEventKeyboardSetUnicodeString` truncates past this many UTF-16 units.
+    public static let maxUTF16UnitsPerEvent = 20
 
-    private static let shiftedCharacters: Set<String> = [
-        "!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "_", "+", "{", "}", "|",
-        ":", "\"", "<", ">", "?", "~"
-    ]
+    /// Splits `text` into UTF-16 slices of at most `maxUTF16UnitsPerEvent`,
+    /// without breaking a surrogate pair across slices.
+    public static func utf16Slices(of text: String) -> [[UInt16]] {
+        let units = Array(text.utf16)
+        var slices: [[UInt16]] = []
+        var index = 0
+        while index < units.count {
+            var end = min(index + maxUTF16UnitsPerEvent, units.count)
+            if end < units.count, end > index, isLeadSurrogate(units[end - 1]) {
+                end -= 1
+            }
+            if end == index {
+                end = min(index + 2, units.count)
+            }
+            slices.append(Array(units[index..<end]))
+            index = end
+        }
+        return slices
+    }
+
+    private static func isLeadSurrogate(_ unit: UInt16) -> Bool {
+        (0xD800...0xDBFF).contains(unit)
+    }
 }

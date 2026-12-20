@@ -6,6 +6,10 @@ import MacroidProtocol
 
 /// Posts CGEvents to the main display. Requires Accessibility permission.
 public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var pressedButtons: [ScreenPointerButton] = []
+    private var lastPoint = CGPoint.zero
+
     public init() {}
 
     public func hasPermission() -> Bool {
@@ -30,9 +34,20 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
             height: bounds.size.height
         )
         let point = CGPoint(x: mapped.x, y: mapped.y)
+        remember(point: point)
         switch event.action {
         case .move:
-            try postMouse(type: .mouseMoved, point: point, button: event.resolvedButton, clickCount: 1)
+            let held = currentPressedButton()
+            if let held {
+                try postMouse(
+                    type: mouseDraggedType(held),
+                    point: point,
+                    button: held,
+                    clickCount: 1
+                )
+            } else {
+                try postMouse(type: .mouseMoved, point: point, button: event.resolvedButton, clickCount: 1)
+            }
         case .down:
             try postMouse(
                 type: mouseDownType(event.resolvedButton),
@@ -40,6 +55,7 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
                 button: event.resolvedButton,
                 clickCount: event.resolvedClickCount
             )
+            noteButtonDown(event.resolvedButton)
         case .up:
             try postMouse(
                 type: mouseUpType(event.resolvedButton),
@@ -47,6 +63,7 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
                 button: event.resolvedButton,
                 clickCount: event.resolvedClickCount
             )
+            noteButtonUp(event.resolvedButton)
         case .click:
             try postMouse(type: .mouseMoved, point: point, button: event.resolvedButton, clickCount: 1)
             try postMouse(
@@ -61,6 +78,7 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
                 button: event.resolvedButton,
                 clickCount: event.resolvedClickCount
             )
+            noteButtonUp(event.resolvedButton)
         case .scroll:
             try postScroll(point: point, deltaX: event.deltaX ?? 0, deltaY: event.deltaY ?? 0)
         }
@@ -70,13 +88,30 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
         guard hasPermission() else { throw InputInjectionError.permissionDenied }
         guard event.isValid else { throw InputInjectionError.invalidEvent }
         if let text = event.text, !text.isEmpty, event.key == nil {
-            try postUnicode(text, action: event.action, modifiers: event.modifiers ?? [])
+            try postUnicode(text, action: event.action)
             return
         }
         guard let key = event.key else { throw InputInjectionError.invalidEvent }
         try postKey(key, action: event.action, modifiers: event.modifiers ?? [])
         if let text = event.text, !text.isEmpty, event.action == .press {
-            try postUnicode(text, action: .press, modifiers: [])
+            try postUnicode(text, action: .press)
+        }
+    }
+
+    public func releaseHeldButtons() {
+        lock.lock()
+        let buttons = pressedButtons
+        let point = lastPoint
+        pressedButtons.removeAll()
+        lock.unlock()
+        guard hasPermission() else { return }
+        for button in buttons.reversed() {
+            try? postMouse(
+                type: mouseUpType(button),
+                point: point,
+                button: button,
+                clickCount: 1
+            )
         }
     }
 
@@ -116,10 +151,7 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
 
     private func postKey(_ key: String, action: ScreenKeyAction, modifiers: [ScreenKeyModifier]) throws {
         if let code = ScreenKeyMapping.virtualKeyCode(for: key) {
-            var flags = cgFlags(modifiers)
-            if ScreenKeyMapping.needsShift(for: key) {
-                flags.insert(.maskShift)
-            }
+            let flags = cgFlags(modifiers)
             switch action {
             case .down:
                 try postVirtualKey(code, keyDown: true, flags: flags)
@@ -131,7 +163,11 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
             }
             return
         }
-        try postUnicode(key, action: action, modifiers: modifiers)
+        if ScreenKeyMapping.isPrintableCharacter(key) {
+            try postUnicode(key, action: action)
+            return
+        }
+        throw InputInjectionError.invalidEvent
     }
 
     private func postVirtualKey(_ code: UInt16, keyDown: Bool, flags: CGEventFlags) throws {
@@ -142,17 +178,21 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
         event.post(tap: .cghidEventTap)
     }
 
-    private func postUnicode(_ text: String, action: ScreenKeyAction, modifiers: [ScreenKeyModifier]) throws {
-        var utf16 = Array(text.utf16)
-        let flags = cgFlags(modifiers)
-        switch action {
-        case .down:
-            try postUnicodeEvent(utf16: &utf16, keyDown: true, flags: flags)
-        case .up:
-            try postUnicodeEvent(utf16: &utf16, keyDown: false, flags: flags)
-        case .press:
-            try postUnicodeEvent(utf16: &utf16, keyDown: true, flags: flags)
-            try postUnicodeEvent(utf16: &utf16, keyDown: false, flags: flags)
+    private func postUnicode(_ text: String, action: ScreenKeyAction) throws {
+        // Unicode events use virtual key 0 (`a`). Applying Command/Control/Option
+        // would turn typed text into shortcuts, so modifiers stay clear here.
+        let flags: CGEventFlags = []
+        for slice in ScreenUnicodeChunks.utf16Slices(of: text) {
+            var utf16 = slice
+            switch action {
+            case .down:
+                try postUnicodeEvent(utf16: &utf16, keyDown: true, flags: flags)
+            case .up:
+                try postUnicodeEvent(utf16: &utf16, keyDown: false, flags: flags)
+            case .press:
+                try postUnicodeEvent(utf16: &utf16, keyDown: true, flags: flags)
+                try postUnicodeEvent(utf16: &utf16, keyDown: false, flags: flags)
+            }
         }
     }
 
@@ -181,6 +221,14 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
         }
     }
 
+    private func mouseDraggedType(_ button: ScreenPointerButton) -> CGEventType {
+        switch button {
+        case .left: return .leftMouseDragged
+        case .right: return .rightMouseDragged
+        case .middle: return .otherMouseDragged
+        }
+    }
+
     private func cgButton(_ button: ScreenPointerButton) -> CGMouseButton {
         switch button {
         case .left: return .left
@@ -200,6 +248,31 @@ public final class LiveInputInjector: InputInjecting, @unchecked Sendable {
             }
         }
         return flags
+    }
+
+    private func remember(point: CGPoint) {
+        lock.lock()
+        lastPoint = point
+        lock.unlock()
+    }
+
+    private func noteButtonDown(_ button: ScreenPointerButton) {
+        lock.lock()
+        pressedButtons.removeAll { $0 == button }
+        pressedButtons.append(button)
+        lock.unlock()
+    }
+
+    private func noteButtonUp(_ button: ScreenPointerButton) {
+        lock.lock()
+        pressedButtons.removeAll { $0 == button }
+        lock.unlock()
+    }
+
+    private func currentPressedButton() -> ScreenPointerButton? {
+        lock.lock()
+        defer { lock.unlock() }
+        return pressedButtons.last
     }
 }
 

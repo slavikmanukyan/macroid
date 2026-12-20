@@ -113,6 +113,8 @@ final class AppModel {
     private var terminalStopNotifyPeer = false
     private var terminalWorkingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
     private var screenControlPeerId: LowercaseUUID?
+    private var lastPointerMoveAt: Date?
+    private let pointerMoveMinInterval: TimeInterval = 0.030
 
     init(
         discovery: any TailscaleDiscovering,
@@ -1964,10 +1966,19 @@ final class AppModel {
 
     private func handleScreenPointer(_ pointer: ScreenPointer, from peerId: LowercaseUUID) async {
         guard canInjectControl(from: peerId), pointer.isValid else { return }
+        if pointer.action == .move {
+            let now = Date()
+            if let lastPointerMoveAt, now.timeIntervalSince(lastPointerMoveAt) < pointerMoveMinInterval {
+                return
+            }
+            lastPointerMoveAt = now
+        }
         do {
             try inputInjector.injectPointer(pointer)
         } catch InputInjectionError.permissionDenied {
             await failScreenControl(reason: "accessibility_denied", permissionRequired: true, to: peerId)
+        } catch InputInjectionError.invalidEvent {
+            return
         } catch {
             await failScreenControl(reason: "injection_failed", permissionRequired: false, to: peerId)
         }
@@ -1979,6 +1990,8 @@ final class AppModel {
             try inputInjector.injectKey(key)
         } catch InputInjectionError.permissionDenied {
             await failScreenControl(reason: "accessibility_denied", permissionRequired: true, to: peerId)
+        } catch InputInjectionError.invalidEvent {
+            return
         } catch {
             await failScreenControl(reason: "injection_failed", permissionRequired: false, to: peerId)
         }
@@ -2012,6 +2025,8 @@ final class AppModel {
     private func stopScreenControl(notifyPeer: Bool) async {
         let peerId = screenControlPeerId
         let wasActive = screenControlActive
+        inputInjector.releaseHeldButtons()
+        lastPointerMoveAt = nil
         screenControlPeerId = nil
         screenControlActive = false
         refreshAccessibilityPermission()

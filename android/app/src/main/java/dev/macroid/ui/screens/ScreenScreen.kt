@@ -61,6 +61,7 @@ import dev.macroid.protocol.ScreenControlStatus
 import dev.macroid.protocol.ScreenPointer
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.screen.ScreenPointerMapper
+import dev.macroid.screen.ScreenPointerMoveThrottle
 import dev.macroid.service.ConnectionStatus
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.ScreenViewPolicy
@@ -115,6 +116,7 @@ fun ScreenScreen(
     var chromeVisible by remember { mutableStateOf(true) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var lastPoint by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    val moveThrottle = remember { ScreenPointerMoveThrottle() }
 
     LaunchedEffect(framesLive) {
         if (framesLive) {
@@ -185,6 +187,7 @@ fun ScreenScreen(
                         if (!controlReady) return@pointerInput
                         detectDragGestures(
                             onDragStart = { offset ->
+                                moveThrottle.reset()
                                 mapTouch(offset, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
                                     lastPoint = x to y
                                     onPointer(ScreenPointer.DOWN, x, y, ScreenPointer.LEFT)
@@ -193,18 +196,30 @@ fun ScreenScreen(
                             onDrag = { change, _ ->
                                 mapTouch(change.position, viewSize, state, scale, offsetX, offsetY)?.let { (x, y) ->
                                     lastPoint = x to y
-                                    onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT)
+                                    moveThrottle.offer(x, y)?.let { (mx, my) ->
+                                        onPointer(ScreenPointer.MOVE, mx, my, ScreenPointer.LEFT)
+                                    }
                                 }
                             },
                             onDragEnd = {
+                                moveThrottle.flush()?.let { (x, y) ->
+                                    lastPoint = x to y
+                                    onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT)
+                                }
                                 lastPoint?.let { (x, y) ->
                                     onPointer(ScreenPointer.UP, x, y, ScreenPointer.LEFT)
                                 }
+                                moveThrottle.reset()
                             },
                             onDragCancel = {
+                                moveThrottle.flush()?.let { (x, y) ->
+                                    lastPoint = x to y
+                                    onPointer(ScreenPointer.MOVE, x, y, ScreenPointer.LEFT)
+                                }
                                 lastPoint?.let { (x, y) ->
                                     onPointer(ScreenPointer.UP, x, y, ScreenPointer.LEFT)
                                 }
+                                moveThrottle.reset()
                             }
                         )
                     },

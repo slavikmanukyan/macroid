@@ -93,8 +93,50 @@ final class ScreenControlTests: XCTestCase {
 
         await model.dispatchScreen(try controlEnvelope(enabled: false))
         XCTAssertFalse(model.screenControlActive)
+        XCTAssertGreaterThanOrEqual(injector.releaseHeldButtonsCalls, 1)
         await model.dispatchScreen(try pointerEnvelope())
         XCTAssertEqual(injector.pointerEvents.count, 1)
+    }
+
+    func testStoppingControlReleasesHeldButtonsAfterPointerDown() async throws {
+        let capturer = FakeScreenCapturer(granted: true)
+        let injector = FakeInputInjector(granted: true)
+        let sender = RecordingSender()
+        let model = makeModel(capturer: capturer, injector: injector, sender: sender)
+        model.setAllowScreenView(true)
+        model.setAllowScreenControl(true)
+        await model.handleSessionEvent(.connected(deviceId: phoneId))
+        model.notePeerCapabilities(DeviceHello.v11Capabilities)
+        await model.dispatchScreen(try startEnvelope())
+        await model.dispatchScreen(try controlEnvelope(enabled: true))
+        await model.dispatchScreen(try pointerEnvelope(action: .down))
+
+        await model.handleSessionEvent(.disconnected)
+        XCTAssertFalse(model.screenControlActive)
+        XCTAssertGreaterThanOrEqual(injector.releaseHeldButtonsCalls, 1)
+    }
+
+    func testExcessPointerMovesAreDropped() async throws {
+        let capturer = FakeScreenCapturer(granted: true)
+        let injector = FakeInputInjector(granted: true)
+        let sender = RecordingSender()
+        let model = makeModel(capturer: capturer, injector: injector, sender: sender)
+        model.setAllowScreenView(true)
+        model.setAllowScreenControl(true)
+        await model.handleSessionEvent(.connected(deviceId: phoneId))
+        model.notePeerCapabilities(DeviceHello.v11Capabilities)
+        await model.dispatchScreen(try startEnvelope())
+        await model.dispatchScreen(try controlEnvelope(enabled: true))
+
+        await model.dispatchScreen(try pointerEnvelope(action: .move, x: 0.10, y: 0.10))
+        await model.dispatchScreen(try pointerEnvelope(action: .move, x: 0.20, y: 0.20))
+        XCTAssertEqual(injector.pointerEvents.map(\.action), [.move])
+        XCTAssertEqual(injector.pointerEvents.first?.x, 0.10)
+
+        try await Task.sleep(nanoseconds: 40_000_000)
+        await model.dispatchScreen(try pointerEnvelope(action: .move, x: 0.30, y: 0.30))
+        XCTAssertEqual(injector.pointerEvents.count, 2)
+        XCTAssertEqual(injector.pointerEvents.last?.x, 0.30)
     }
 
     func testTurningControlOffStopsInjectionAndKeepsViewStream() async throws {
@@ -140,11 +182,15 @@ final class ScreenControlTests: XCTestCase {
         )
     }
 
-    private func pointerEnvelope() throws -> AnyEnvelope {
+    private func pointerEnvelope(
+        action: ScreenPointerAction = .click,
+        x: Double = 0.42,
+        y: Double = 0.31
+    ) throws -> AnyEnvelope {
         AnyEnvelope(
             type: .screenPointer,
             sourceDeviceId: phoneId,
-            payload: try EnvelopePayload.encode(ScreenPointer(action: .click, x: 0.42, y: 0.31, button: .left))
+            payload: try EnvelopePayload.encode(ScreenPointer(action: action, x: x, y: y, button: .left))
         )
     }
 

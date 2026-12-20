@@ -186,6 +186,7 @@ final class FakeInputInjector: InputInjecting, @unchecked Sendable {
     var requestCalls = 0
     var pointerEvents: [ScreenPointer] = []
     var keyEvents: [ScreenKey] = []
+    var releaseHeldButtonsCalls = 0
     var failNextInjection = false
 
     init(granted: Bool) {
@@ -215,6 +216,10 @@ final class FakeInputInjector: InputInjecting, @unchecked Sendable {
         }
         guard granted else { throw InputInjectionError.permissionDenied }
         keyEvents.append(event)
+    }
+
+    func releaseHeldButtons() {
+        releaseHeldButtonsCalls += 1
     }
 }
 

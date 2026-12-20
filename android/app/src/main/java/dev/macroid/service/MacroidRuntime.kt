@@ -40,6 +40,7 @@ import dev.macroid.protocol.ScreenStart
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.protocol.TerminalOutput
 import dev.macroid.protocol.TerminalStatus
+import dev.macroid.screen.ScreenKeyboardDiff
 import dev.macroid.screen.ScreenMessageHandler
 import dev.macroid.terminal.TerminalCommandMatch
 import dev.macroid.terminal.TerminalMessageHandler
@@ -734,6 +735,10 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
         if (orchestrator.status.value != ConnectionStatus.CONNECTED) return
         if (key.isNullOrEmpty() && text.isNullOrEmpty()) return
+        if (key == "Enter") {
+            stateHolder.setScreenKeyboardDraft("")
+            publish()
+        }
         scope.launch {
             runCatching {
                 screenHandler.sendKey(
@@ -753,13 +758,10 @@ object MacroidRuntime : ClipboardPushTrigger {
         stateHolder.setScreenKeyboardDraft(text)
         publish()
         if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
-        when {
-            text.length > previous.length && text.startsWith(previous) -> {
-                sendScreenKey(text = text.removePrefix(previous))
-            }
-            text.length < previous.length && previous.startsWith(text) -> {
-                repeat(previous.length - text.length) { sendScreenKey(key = "Backspace") }
-            }
+        val edit = ScreenKeyboardDiff.diff(previous, stateHolder.state.value.screenKeyboardDraft)
+        repeat(edit.backspaces) { sendScreenKey(key = "Backspace") }
+        if (edit.inserted.isNotEmpty()) {
+            sendScreenKey(text = edit.inserted)
         }
     }
 

@@ -16,13 +16,38 @@ final class ScreenControlMappingTests: XCTestCase {
         XCTAssertEqual(mapped.y, 269.75, accuracy: 0.001)
     }
 
-    func testNamedAndLetterKeysResolveToVirtualCodes() {
+    func testNamedKeysResolveToVirtualCodesAndPrintableCharactersDoNot() {
         XCTAssertEqual(ScreenKeyMapping.virtualKeyCode(for: "Enter"), 36)
-        XCTAssertEqual(ScreenKeyMapping.virtualKeyCode(for: "a"), 0)
-        XCTAssertEqual(ScreenKeyMapping.virtualKeyCode(for: "A"), 0)
-        XCTAssertTrue(ScreenKeyMapping.needsShift(for: "A"))
-        XCTAssertFalse(ScreenKeyMapping.needsShift(for: "a"))
-        XCTAssertNil(ScreenKeyMapping.virtualKeyCode(for: "🙂"))
+        XCTAssertEqual(ScreenKeyMapping.virtualKeyCode(for: "Backspace"), 51)
+        XCTAssertNil(ScreenKeyMapping.virtualKeyCode(for: "a"))
+        XCTAssertNil(ScreenKeyMapping.virtualKeyCode(for: "A"))
+        XCTAssertNil(ScreenKeyMapping.virtualKeyCode(for: "F5"))
+        XCTAssertTrue(ScreenKeyMapping.isPrintableCharacter("a"))
+        XCTAssertTrue(ScreenKeyMapping.isPrintableCharacter("🙂"))
+        XCTAssertFalse(ScreenKeyMapping.isPrintableCharacter("Enter"))
+        XCTAssertFalse(ScreenKeyMapping.isPrintableCharacter("F5"))
+    }
+
+    func testUnicodeSlicesStayWithinTwentyUnitsAndKeepSurrogatePairs() {
+        let ascii = String(repeating: "a", count: 45)
+        let asciiSlices = ScreenUnicodeChunks.utf16Slices(of: ascii)
+        XCTAssertEqual(asciiSlices.map(\.count), [20, 20, 5])
+        XCTAssertEqual(asciiSlices.flatMap { $0 }, Array(ascii.utf16))
+
+        let emoji = String(repeating: "🙂", count: 12)
+        let emojiSlices = ScreenUnicodeChunks.utf16Slices(of: emoji)
+        XCTAssertTrue(emojiSlices.allSatisfy { $0.count <= 20 })
+        XCTAssertEqual(emojiSlices.flatMap { $0 }, Array(emoji.utf16))
+        for slice in emojiSlices {
+            XCTAssertEqual(slice.count % 2, 0)
+            XCTAssertFalse(slice.isEmpty)
+            if let last = slice.last {
+                XCTAssertFalse((UInt16(0xD800)...UInt16(0xDBFF)).contains(last) && slice.count == 1)
+            }
+        }
+        XCTAssertTrue(emojiSlices.contains { slice in
+            slice.count >= 2 && (UInt16(0xD800)...UInt16(0xDBFF)).contains(slice[slice.count - 2])
+        })
     }
 
     func testPointerAndKeyValidation() {
