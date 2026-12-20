@@ -361,16 +361,18 @@ object MacroidRuntime : ClipboardPushTrigger {
         terminalHandler = TerminalMessageHandler(
             localDeviceId = deviceId,
             send = { envelope ->
-                if (orchestrator.status.value == ConnectionStatus.CONNECTED) {
-                    transport.socket.send(envelope)
+                check(orchestrator.status.value == ConnectionStatus.CONNECTED) {
+                    "terminal send requires a connected session"
                 }
+                transport.socket.send(envelope)
             },
             onStatus = { status ->
                 scope.launch {
                     if (!TerminalCommandMatch.applies(status.commandId, stateHolder.state.value.terminalCommandId)) {
                         return@launch
                     }
-                    stateHolder.setTerminalStatus(status.state, status.reason, status.exitCode)
+                    val cwd = if (status.state == TerminalStatus.PERMISSION_REQUIRED) null else status.cwd
+                    stateHolder.setTerminalStatus(status.state, status.reason, status.exitCode, cwd)
                     publish()
                 }
             },
@@ -713,9 +715,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     fun closeTerminal() {
-        if (stateHolder.state.value.terminalStatus == TerminalStatus.RUNNING) {
-            stopTerminalCommand()
-        }
+        // Leaving the terminal screen keeps a running command alive.
     }
 
     fun setTerminalDraft(command: String) {
@@ -750,7 +750,14 @@ object MacroidRuntime : ClipboardPushTrigger {
         stateHolder.beginTerminalCommand(commandId, command)
         publish()
         scope.launch {
-            runCatching { terminalHandler.sendRun(commandId, command) }
+            val sent = runCatching { terminalHandler.sendRun(commandId, command) }.isSuccess
+            if (!sent &&
+                stateHolder.state.value.terminalCommandId == commandId &&
+                stateHolder.state.value.terminalStatus == TerminalStatus.RUNNING
+            ) {
+                stateHolder.setTerminalStatus(TerminalStatus.ERROR, "send_failed")
+                publish()
+            }
         }
     }
 
@@ -765,10 +772,33 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
     }
 
-    private fun markTerminalDisconnected() {
-        if (stateHolder.state.value.terminalStatus == TerminalStatus.RUNNING) {
-            stateHolder.markTerminalDisconnected()
+    fun recallTerminalHistory(older: Boolean) {
+        stateHolder.recallTerminalHistory(older)
+        publish()
+    }
+
+    fun recallTerminalHistoryEntry(command: String) {
+        stateHolder.recallTerminalHistoryEntry(command)
+        publish()
+    }
+
+    fun clearTerminalHistory() {
+        stateHolder.clearTerminalHistory()
+        publish()
+    }
+
+    fun copyTerminalHistory(): Boolean {
+        if (!initialized) return false
+        val text = stateHolder.state.value.terminalCommandDraft.ifBlank {
+            stateHolder.state.value.terminalHistory.lastOrNull().orEmpty()
         }
+        if (text.isBlank()) return false
+        AndroidClipboardWriter(appContext).write(ClipboardDigest.snapshot(text))
+        return true
+    }
+
+    private fun markTerminalDisconnected() {
+        stateHolder.markTerminalDisconnected()
     }
 
     private fun stopScreenView(sendStop: Boolean) {
@@ -829,6 +859,7 @@ object MacroidRuntime : ClipboardPushTrigger {
     suspend fun unpair() {
         stopScreenView(sendStop = true)
         stopTerminalCommand()
+        stateHolder.resetTerminalSession()
         cancelActiveTransfersForUnpair()
         orchestrator.unpair()
         peerCapabilities = emptySet()

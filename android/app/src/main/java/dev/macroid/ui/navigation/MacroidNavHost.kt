@@ -1,15 +1,10 @@
 package dev.macroid.ui.navigation
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -76,6 +71,7 @@ fun MacroidNavHost(
                     MacroidRuntime.openTerminal()
                     navController.navigate(Routes.TERMINAL)
                 },
+                onStopTerminal = { MacroidRuntime.stopTerminalCommand() },
                 onFeedbackShown = { MacroidRuntime.clearFeedback() }
             )
         }
@@ -91,23 +87,17 @@ fun MacroidNavHost(
             )
         }
         composable(Routes.TERMINAL) {
-            val activity = LocalContext.current.findActivity()
-            DisposableEffect(Unit) {
-                onDispose {
-                    if (activity?.isChangingConfigurations != true) {
-                        MacroidRuntime.closeTerminal()
-                    }
-                }
-            }
             TerminalScreen(
                 state = state,
-                onBack = {
-                    MacroidRuntime.closeTerminal()
-                    navController.popBackStack()
-                },
+                onBack = { navController.popBackStack() },
                 onCommandChange = { MacroidRuntime.setTerminalDraft(it) },
                 onRun = { MacroidRuntime.runTerminalCommand() },
-                onStop = { MacroidRuntime.stopTerminalCommand() }
+                onStop = { MacroidRuntime.stopTerminalCommand() },
+                onHistoryOlder = { MacroidRuntime.recallTerminalHistory(older = true) },
+                onHistoryNewer = { MacroidRuntime.recallTerminalHistory(older = false) },
+                onHistorySelect = { MacroidRuntime.recallTerminalHistoryEntry(it) },
+                onHistoryCopy = { MacroidRuntime.copyTerminalHistory() },
+                onHistoryClear = { MacroidRuntime.clearTerminalHistory() }
             )
         }
         composable(Routes.PAIRING) {
@@ -168,10 +158,4 @@ fun MacroidNavHost(
             )
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

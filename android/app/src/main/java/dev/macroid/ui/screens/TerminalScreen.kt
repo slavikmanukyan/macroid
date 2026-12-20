@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,7 +51,12 @@ fun TerminalScreen(
     onBack: () -> Unit,
     onCommandChange: (String) -> Unit,
     onRun: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onHistoryOlder: () -> Unit = {},
+    onHistoryNewer: () -> Unit = {},
+    onHistorySelect: (String) -> Unit = {},
+    onHistoryCopy: () -> Unit = {},
+    onHistoryClear: () -> Unit = {}
 ) {
     val connected = state.connection == ConnectionStatus.CONNECTED
     val running = state.terminalStatus == TerminalStatus.RUNNING
@@ -107,6 +113,17 @@ fun TerminalScreen(
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
+                    Text(
+                        text = state.terminalCwd?.let { stringResource(R.string.mac_terminal_cwd, it) }
+                            ?: stringResource(R.string.mac_terminal_cwd_unknown),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stringResource(R.string.mac_terminal_no_prompts),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             Text(
@@ -121,6 +138,65 @@ fun TerminalScreen(
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodySmall
             )
+            Text(stringResource(R.string.mac_terminal_history), style = MaterialTheme.typography.titleSmall)
+            if (state.terminalHistory.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.mac_terminal_history_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+                ) {
+                    state.terminalHistory.takeLast(8).forEach { command ->
+                        Text(
+                            text = command,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !running) { onHistorySelect(command) },
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+            ) {
+                OutlinedButton(
+                    onClick = onHistoryOlder,
+                    enabled = state.terminalHistory.isNotEmpty() && !running,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.mac_terminal_history_older))
+                }
+                OutlinedButton(
+                    onClick = onHistoryNewer,
+                    enabled = state.terminalHistory.isNotEmpty() && !running,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.mac_terminal_history_newer))
+                }
+                OutlinedButton(
+                    onClick = onHistoryCopy,
+                    enabled = state.terminalCommandDraft.isNotBlank() || state.terminalHistory.isNotEmpty(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.mac_terminal_history_copy))
+                }
+                OutlinedButton(
+                    onClick = onHistoryClear,
+                    enabled = state.terminalHistory.isNotEmpty(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(stringResource(R.string.mac_terminal_history_clear))
+                }
+            }
             OutlinedTextField(
                 value = state.terminalCommandDraft,
                 onValueChange = onCommandChange,
@@ -171,12 +247,16 @@ private fun terminalStatusText(state: MacroidUiState): String {
         )
         TerminalStatus.STOPPED -> stringResource(R.string.mac_terminal_stopped)
         TerminalStatus.PERMISSION_REQUIRED -> stringResource(R.string.mac_terminal_permission_required)
-        TerminalStatus.UNAVAILABLE -> if (state.terminalReason == "busy") {
-            stringResource(R.string.mac_terminal_busy)
-        } else {
-            stringResource(R.string.mac_terminal_unavailable)
+        TerminalStatus.UNAVAILABLE -> when (state.terminalReason) {
+            "busy" -> stringResource(R.string.mac_terminal_busy)
+            "capability_missing" -> stringResource(R.string.mac_terminal_capability_missing)
+            else -> stringResource(R.string.mac_terminal_unavailable)
         }
-        TerminalStatus.ERROR -> stringResource(R.string.mac_terminal_error)
+        TerminalStatus.ERROR -> when (state.terminalReason) {
+            "invalid_command" -> stringResource(R.string.mac_terminal_invalid_command)
+            "send_failed" -> stringResource(R.string.mac_terminal_send_failed)
+            else -> stringResource(R.string.mac_terminal_error)
+        }
         else -> stringResource(R.string.mac_terminal_idle)
     }
 }

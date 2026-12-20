@@ -228,18 +228,28 @@ class MacroidStateHolder(
     }
 
     fun setTerminalDraft(command: String) {
-        replace(_state.value.copy(terminalCommandDraft = command.take(4_096)))
+        replace(
+            _state.value.copy(
+                terminalCommandDraft = command.take(4_096),
+                terminalHistoryCursor = _state.value.terminalHistory.size,
+                terminalHistoryDraftBackup = command.take(4_096)
+            )
+        )
     }
 
     fun beginTerminalCommand(commandId: String, command: String) {
         val prefix = if (_state.value.terminalOutput.isBlank()) "" else _state.value.terminalOutput + "\n"
+        val history = (_state.value.terminalHistory + command).takeLast(100)
         replace(
             _state.value.copy(
                 terminalCommandId = commandId,
                 terminalStatus = "running",
                 terminalReason = null,
                 terminalExitCode = null,
-                terminalOutput = (prefix + "$ $command\n").takeLast(65_536)
+                terminalOutput = (prefix + "$ $command\n").takeLast(65_536),
+                terminalHistory = history,
+                terminalHistoryCursor = history.size,
+                terminalHistoryDraftBackup = ""
             )
         )
     }
@@ -252,12 +262,18 @@ class MacroidStateHolder(
         )
     }
 
-    fun setTerminalStatus(status: String?, reason: String? = null, exitCode: Int? = null) {
+    fun setTerminalStatus(
+        status: String?,
+        reason: String? = null,
+        exitCode: Int? = null,
+        cwd: String? = _state.value.terminalCwd
+    ) {
         replace(
             _state.value.copy(
                 terminalStatus = status,
                 terminalReason = reason,
-                terminalExitCode = exitCode
+                terminalExitCode = exitCode,
+                terminalCwd = cwd?.take(4_096)
             )
         )
     }
@@ -267,7 +283,73 @@ class MacroidStateHolder(
             _state.value.copy(
                 terminalStatus = "idle",
                 terminalReason = "not_connected",
-                terminalCommandId = null
+                terminalCommandId = null,
+                terminalCwd = null
+            )
+        )
+    }
+
+    fun recallTerminalHistory(older: Boolean) {
+        val history = _state.value.terminalHistory
+        if (history.isEmpty()) return
+        val cursor = _state.value.terminalHistoryCursor.coerceIn(0, history.size)
+        if (older) {
+            if (cursor <= 0) return
+            val backup = if (cursor == history.size) {
+                _state.value.terminalCommandDraft
+            } else {
+                _state.value.terminalHistoryDraftBackup
+            }
+            val next = cursor - 1
+            replace(
+                _state.value.copy(
+                    terminalHistoryCursor = next,
+                    terminalHistoryDraftBackup = backup,
+                    terminalCommandDraft = history[next]
+                )
+            )
+            return
+        }
+        if (cursor >= history.size) return
+        val next = cursor + 1
+        val draft = if (next >= history.size) _state.value.terminalHistoryDraftBackup else history[next]
+        replace(
+            _state.value.copy(
+                terminalHistoryCursor = next.coerceAtMost(history.size),
+                terminalCommandDraft = draft
+            )
+        )
+    }
+
+    fun recallTerminalHistoryEntry(command: String) {
+        val index = _state.value.terminalHistory.indexOfLast { it == command }
+        replace(
+            _state.value.copy(
+                terminalCommandDraft = command.take(4_096),
+                terminalHistoryCursor = if (index >= 0) index else _state.value.terminalHistory.size,
+                terminalHistoryDraftBackup = _state.value.terminalCommandDraft
+            )
+        )
+    }
+
+    fun clearTerminalHistory() {
+        replace(
+            _state.value.copy(
+                terminalHistory = emptyList(),
+                terminalHistoryCursor = 0,
+                terminalHistoryDraftBackup = ""
+            )
+        )
+    }
+
+    fun resetTerminalSession() {
+        replace(
+            _state.value.copy(
+                terminalStatus = "idle",
+                terminalReason = null,
+                terminalExitCode = null,
+                terminalCommandId = null,
+                terminalCwd = null
             )
         )
     }

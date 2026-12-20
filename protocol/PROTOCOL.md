@@ -953,11 +953,13 @@ The paired phone can type a command, see stdout/stderr, and stop a running comma
 
 The host MUST require a valid pairing Bearer token on `/v1/ws` before any `terminal.*` message is accepted. Unpaired tailnet peers MUST receive **401** and MUST NOT start a shell. The Mac MUST default-deny the phone terminal until the user enables **Allow phone terminal** in Settings. While it is disabled, the host MUST reply `terminal.status` with `state: "permission_required"` and `reason: "terminal_disabled"` and MUST NOT spawn a process.
 
-Commands run in a real login shell (`/bin/zsh -lc` on macOS, falling back to `/bin/sh -c`) as the Macroid process user, with the working directory set to that user’s home. One command MAY run at a time. A second `terminal.run` while a command is running MUST be rejected with `state: "unavailable"` and `reason: "busy"`.
+Commands run in a real login shell (`/bin/zsh -lc` on macOS, falling back to `/bin/sh -c`) as the Macroid process user. The host MUST keep a session working directory that starts at that user’s home. Each command MUST run in the current session directory, and a successful `cd` MUST update that directory for later commands. The host MUST reset the session directory to home on WebSocket disconnect, unpair, or when **Allow phone terminal** is turned off. One command MAY run at a time. A second `terminal.run` while a command is running MUST be rejected with `state: "unavailable"` and `reason: "busy"`.
 
-The host MUST stop the running process on `terminal.stop`, WebSocket disconnect, or unpair.
+The host MUST stop the running process on `terminal.stop`, WebSocket disconnect, or unpair. Leaving the phone terminal screen MUST NOT stop a running command.
 
-Command text and output MUST NOT be logged.
+This runner MUST NOT answer interactive prompts. Command text, output, and phone command history MUST NOT be logged. Phone command history MUST stay in memory for the app session and MUST NOT be persisted.
+
+
 
 ### 14.1 Flow
 
@@ -1027,12 +1029,14 @@ The host SHOULD stream output as it is produced. Combined stdout+stderr for one 
 {
   "commandId": "550e8400-e29b-41d4-a716-446655440401",
   "state": "finished",
-  "exitCode": 0
+  "exitCode": 0,
+  "cwd": "/Users/example"
 }
 ```
 
 | `state` | Meaning |
 | --- | --- |
+| `idle` | No command is running. Used to publish the session working directory. |
 | `running` | The shell process started. |
 | `finished` | The process exited 0. `exitCode` SHOULD be `0`. |
 | `failed` | The process exited non-zero. `exitCode` SHOULD be the exit status. |
@@ -1043,6 +1047,8 @@ The host SHOULD stream output as it is produced. Combined stdout+stderr for one 
 
 `reason` is an optional snake_case token (`terminal_disabled`, `capability_missing`, `busy`, `invalid_command`, `shell_unavailable`, `session_inactive`).
 
+`cwd` is the optional host session working directory after this status, 1–4096 characters. The host SHOULD include `cwd` on every `terminal.status`. The phone SHOULD show that directory.
+
 ---
 
 ## 15. Implementation notes
@@ -1052,7 +1058,7 @@ The host SHOULD stream output as it is produced. Combined stdout+stderr for one 
 - Timestamps: senders emit UTC with a `Z` suffix (golden vectors use fractional seconds, e.g. `.000Z`). Receivers MUST accept fractional and non-fractional seconds and `+00:00`.
 - SHA-256: lowercase hex, 64 characters.
 - Clipboard empty string is a valid update (user cleared clipboard); hosts MAY debounce empty updates by 300ms to avoid spam.
-- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, image/file chunk `data`, screen frame `data`, terminal `command`, or terminal output `text`. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, `transferId`, `frameId`, and `commandId` only.
+- Logging: NEVER log clipboard `text`, `html`, `rtf`, notification `title` / `text` / `replyText`, `deviceToken`, `pairingCode`, image/file chunk `data`, screen frame `data`, terminal `command`, terminal output `text`, or phone terminal history. Log `sha256`, `byteLength`, `id`, `type`, notification `key`, `packageName`, `transferId`, `frameId`, and `commandId` only.
 
 ---
 

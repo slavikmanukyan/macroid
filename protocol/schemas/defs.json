@@ -78,7 +78,7 @@
     },
     "terminalStatusState": {
       "type": "string",
-      "enum": ["running", "finished", "failed", "stopped", "permission_required", "unavailable", "error"]
+      "enum": ["idle", "running", "finished", "failed", "stopped", "permission_required", "unavailable", "error"]
     },
     "terminalCommand": {
       "type": "string",

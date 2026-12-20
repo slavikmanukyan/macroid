@@ -89,7 +89,11 @@ data class MacroidUiState(
     val terminalStatus: String? = null,
     val terminalReason: String? = null,
     val terminalExitCode: Int? = null,
-    val terminalCommandId: String? = null
+    val terminalCommandId: String? = null,
+    val terminalCwd: String? = null,
+    val terminalHistory: List<String> = emptyList(),
+    val terminalHistoryCursor: Int = 0,
+    val terminalHistoryDraftBackup: String = ""
 ) {
     val isPaired: Boolean get() = !pairedHost.isNullOrBlank()
 }

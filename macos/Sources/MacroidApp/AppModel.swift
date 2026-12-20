@@ -104,6 +104,7 @@ final class AppModel {
     private var terminalPeerId: LowercaseUUID?
     private var terminalSeq = 0
     private var terminalStopNotifyPeer = false
+    private var terminalWorkingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
 
     init(
         discovery: any TailscaleDiscovering,
@@ -345,6 +346,9 @@ final class AppModel {
         peerSupportsFileDrop = peerCapabilities.contains("file.drop")
         peerSupportsScreenView = peerCapabilities.contains(DeviceHello.screenView)
         peerSupportsTerminal = peerCapabilities.contains(DeviceHello.terminalShell)
+        if peerSupportsTerminal {
+            Task { await self.publishTerminalIdleIfReady() }
+        }
     }
 
     func handleInboundNotificationPost(_ post: NotificationPost, from peerId: LowercaseUUID? = nil) async {
@@ -530,6 +534,7 @@ final class AppModel {
         defer { isBusy = false }
         await stopScreenStream(notifyPeer: false)
         await stopTerminalCommand(TerminalStop(), notifyPeer: false)
+        resetTerminalWorkingDirectory()
         do {
             try await revokePairing(for: peer)
         } catch {
@@ -1186,10 +1191,12 @@ final class AppModel {
                 recordPairingSuccess(deviceName: pairedPeers.first?.deviceName ?? "Android phone")
             }
             await resumeOutboundFileDropIfNeeded()
+            await publishTerminalIdleIfReady()
         case .disconnected:
             peerSessionActive = false
             await stopScreenStream(notifyPeer: false)
             await stopTerminalCommand(TerminalStop(), notifyPeer: false)
+            resetTerminalWorkingDirectory()
             fileDrop.pauseInboundOnDisconnect()
             let dismissedTransferId = pendingFileDrop?.offer.transferId.description
             pendingFileDrop = nil
@@ -1877,7 +1884,14 @@ final class AppModel {
         allowPhoneTerminal = enabled
         persistSettings()
         if !enabled {
-            Task { await stopTerminalCommand(TerminalStop(), notifyPeer: true) }
+            Task {
+                await stopTerminalCommand(TerminalStop(), notifyPeer: true)
+                await waitUntilTerminalIdle()
+                resetTerminalWorkingDirectory()
+                await publishTerminalIdleIfReady(force: true)
+            }
+        } else {
+            Task { await publishTerminalIdleIfReady() }
         }
         refreshTerminalStatusMessage()
     }
@@ -1948,7 +1962,10 @@ final class AppModel {
         terminalTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await self.shellRunner.run(command: command) { stream, text in
+                let result = try await self.shellRunner.run(
+                    command: command,
+                    workingDirectory: self.terminalWorkingDirectory
+                ) { stream, text in
                     await self.emitTerminalOutput(stream: stream, text: text, commandId: run.commandId, peerId: peerId)
                 }
                 await self.finishTerminalCommand(result, commandId: run.commandId, peerId: peerId)
@@ -2000,6 +2017,7 @@ final class AppModel {
         terminalCommandId = nil
         terminalPeerId = nil
         terminalCommandText = nil
+        rememberTerminalWorkingDirectory(result.workingDirectory)
         refreshTerminalStatusMessage()
         if result.stopped {
             if terminalStopNotifyPeer {
@@ -2057,7 +2075,38 @@ final class AppModel {
     }
 
     private func sendTerminalStatus(_ status: TerminalStatus, to peerId: LowercaseUUID) async {
-        try? await sendTerminalEnvelope(type: .terminalStatus, payload: status, to: peerId)
+        var payload = status
+        if payload.cwd == nil {
+            payload.cwd = terminalWorkingDirectory
+        }
+        try? await sendTerminalEnvelope(type: .terminalStatus, payload: payload, to: peerId)
+    }
+
+    private func rememberTerminalWorkingDirectory(_ path: String?) {
+        guard peerSessionActive, allowPhoneTerminal else {
+            resetTerminalWorkingDirectory()
+            return
+        }
+        guard let path, !path.isEmpty, path.count <= 4096 else { return }
+        terminalWorkingDirectory = path
+    }
+
+    private func resetTerminalWorkingDirectory() {
+        terminalWorkingDirectory = FileManager.default.homeDirectoryForCurrentUser.path
+    }
+
+    private func waitUntilTerminalIdle() async {
+        for _ in 0..<50 {
+            if !terminalCommandRunning && !shellRunner.isRunning { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    private func publishTerminalIdleIfReady(force: Bool = false) async {
+        guard peerSessionActive, !terminalCommandRunning else { return }
+        guard force || allowPhoneTerminal else { return }
+        guard let peerId = activePeer.flatMap({ LowercaseUUID(string: $0.id) }) else { return }
+        await sendTerminalStatus(TerminalStatus(state: .idle), to: peerId)
     }
 
     private func sendTerminalEnvelope<T: Encodable>(

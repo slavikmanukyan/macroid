@@ -293,7 +293,7 @@ struct SettingsView: View {
             Text(model.terminalStatusMessage ?? TerminalPermissionCopy.disabled)
                 .foregroundStyle(model.allowPhoneTerminal ? Color.primary : Color.red)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Commands run in the Mac login shell as your user, in your home folder. Leave this off unless you want the paired phone to run commands. Remote click and keyboard control are not included.")
+            Text("Commands run in the Mac login shell as your user. The session starts in your home folder and keeps the working directory until the phone disconnects, unpairs, or this setting is turned off. Leave this off unless you want the paired phone to run commands. Remote click and keyboard control are not included.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(TerminalPermissionCopy.inheritedPermissions)

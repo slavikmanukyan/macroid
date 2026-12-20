@@ -779,6 +779,7 @@ public struct TerminalOutput: Codable, Sendable, Equatable {
 }
 
 public enum TerminalStatusState: String, Codable, Sendable, Equatable {
+    case idle
     case running
     case finished
     case failed
@@ -793,16 +794,19 @@ public struct TerminalStatus: Codable, Sendable, Equatable {
     public var state: TerminalStatusState
     public var exitCode: Int?
     public var reason: String?
+    public var cwd: String?
 
     public init(
         commandId: LowercaseUUID? = nil,
         state: TerminalStatusState,
         exitCode: Int? = nil,
-        reason: String? = nil
+        reason: String? = nil,
+        cwd: String? = nil
     ) {
         self.commandId = commandId
         self.state = state
         self.exitCode = exitCode
         self.reason = reason
+        self.cwd = cwd
     }
 }

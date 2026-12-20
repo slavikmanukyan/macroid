@@ -21,6 +21,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
 
     public func run(
         command: String,
+        workingDirectory: String,
         onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
     ) async throws -> ShellRunResult {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -43,7 +44,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         }
         if start.stopped {
             withLock { sessionActive = false }
-            return ShellRunResult(exitCode: 0, stopped: true)
+            return ShellRunResult(exitCode: 0, stopped: true, workingDirectory: workingDirectory)
         }
 
         let shell = Self.resolvedShell()
@@ -54,6 +55,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
 
         let stdout = Pipe()
         let stderr = Pipe()
+        let cwdPipe = Pipe()
         let collector = OutputCollector()
         let pipeState = PipeEOFState()
         stdout.fileHandleForReading.readabilityHandler = { handle in
@@ -80,18 +82,23 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             pid = try Self.spawnLoginShell(
                 path: shell.path,
                 arguments: shell.arguments(trimmed),
+                workingDirectory: workingDirectory,
                 stdout: stdout,
-                stderr: stderr
+                stderr: stderr,
+                cwdPipe: cwdPipe
             )
         } catch {
             stdout.fileHandleForReading.readabilityHandler = nil
             stderr.fileHandleForReading.readabilityHandler = nil
+            try? cwdPipe.fileHandleForWriting.close()
+            try? cwdPipe.fileHandleForReading.close()
             withLock { sessionActive = false }
             throw ShellRunnerError.shellUnavailable
         }
 
         try? stdout.fileHandleForWriting.close()
         try? stderr.fileHandleForWriting.close()
+        try? cwdPipe.fileHandleForWriting.close()
 
         let shouldStop = withLock { () -> Bool in
             processGroup = pid
@@ -144,6 +151,8 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         stderr.fileHandleForReading.readabilityHandler = nil
         try? stdout.fileHandleForReading.close()
         try? stderr.fileHandleForReading.close()
+        let reportedCwd = Self.readWorkingDirectory(from: cwdPipe) ?? workingDirectory
+        try? cwdPipe.fileHandleForReading.close()
         for chunk in collector.finish() {
             await onOutput(chunk.stream, chunk.text)
         }
@@ -155,7 +164,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             return stopped
         }
 
-        return ShellRunResult(exitCode: exitCode, stopped: stopped)
+        return ShellRunResult(exitCode: exitCode, stopped: stopped, workingDirectory: reportedCwd)
     }
 
     public func stop() {
@@ -190,8 +199,10 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
     private static func spawnLoginShell(
         path: String,
         arguments: [String],
+        workingDirectory: String,
         stdout: Pipe,
-        stderr: Pipe
+        stderr: Pipe,
+        cwdPipe: Pipe
     ) throws -> pid_t {
         var fileActions: posix_spawn_file_actions_t? = nil
         var attr: posix_spawnattr_t? = nil
@@ -222,16 +233,26 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             stderr.fileHandleForWriting.fileDescriptor,
             STDERR_FILENO
         )
+        posix_spawn_file_actions_adddup2(
+            &fileActions,
+            cwdPipe.fileHandleForWriting.fileDescriptor,
+            3
+        )
         posix_spawn_file_actions_addclose(&fileActions, stdout.fileHandleForReading.fileDescriptor)
         posix_spawn_file_actions_addclose(&fileActions, stderr.fileHandleForReading.fileDescriptor)
+        posix_spawn_file_actions_addclose(&fileActions, cwdPipe.fileHandleForReading.fileDescriptor)
 
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        _ = home.withCString { posix_spawn_file_actions_addchdir_np(&fileActions, $0) }
+        let startDirectory = Self.existingDirectory(workingDirectory)
+        _ = startDirectory.withCString { posix_spawn_file_actions_addchdir_np(&fileActions, $0) }
 
         var environment = ProcessInfo.processInfo.environment
         environment["TERM"] = "dumb"
+        environment["MACROID_TERMINAL_CWD"] = startDirectory
+        if arguments.count >= 2 {
+            environment["MACROID_TERMINAL_COMMAND"] = arguments[1]
+        }
         let envPairs = environment.map { "\($0.key)=\($0.value)" }
-        let argv = [path] + arguments
+        let argv = [path] + Self.sessionArguments(shellArguments: arguments)
 
         var pid: pid_t = 0
         let spawned = withCStringArray(argv) { argvPointer in
@@ -279,6 +300,34 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             return ("/bin/zsh", { ["-lc", $0] })
         }
         return ("/bin/sh", { ["-c", $0] })
+    }
+
+    private static func sessionArguments(shellArguments: [String]) -> [String] {
+        let flag = shellArguments.first ?? "-c"
+        let script = """
+        cwd="${MACROID_TERMINAL_CWD:-$HOME}"
+        cd -- "$cwd" || cd -- "$HOME" || exit 1
+        eval "$MACROID_TERMINAL_COMMAND"
+        macroid_status=$?
+        pwd -P >&3
+        exit $macroid_status
+        """
+        return [flag, script]
+    }
+
+    private static func existingDirectory(_ path: String) -> String {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
+            return path
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.path
+    }
+
+    private static func readWorkingDirectory(from pipe: Pipe) -> String? {
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let text = String(decoding: data, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
     }
 
     private func withLock<T>(_ body: () -> T) -> T {

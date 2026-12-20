@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import MacroidApp
 import MacroidProtocol
@@ -45,8 +46,39 @@ final class TerminalShellTests: XCTestCase {
         }))
         let payload = try EnvelopePayload.decode(TerminalStatus.self, from: finished)
         XCTAssertEqual(payload.exitCode, 0)
+        XCTAssertEqual(payload.cwd, FileManager.default.homeDirectoryForCurrentUser.path)
+        XCTAssertEqual(runner.lastWorkingDirectory, FileManager.default.homeDirectoryForCurrentUser.path)
         XCTAssertEqual(sender.destinations.last, phoneId)
         XCTAssertFalse(model.terminalCommandRunning)
+    }
+
+    func testSessionWorkingDirectoryPersistsUntilDisconnect() async throws {
+        let runner = FakeShellRunner()
+        runner.nextWorkingDirectory = "/tmp/macroid-session"
+        let sender = RecordingSender()
+        let model = makeModel(runner: runner, sender: sender, allowTerminal: true)
+        await model.handleSessionEvent(.connected(deviceId: phoneId))
+        model.notePeerCapabilities(DeviceHello.v11Capabilities)
+
+        await model.dispatchTerminal(try runEnvelope(command: "cd /tmp/macroid-session"))
+        try await waitUntilIdle(model)
+        runner.nextWorkingDirectory = "/tmp/macroid-session"
+        await model.dispatchTerminal(try runEnvelope(command: "pwd"))
+        try await waitUntilIdle(model)
+
+        XCTAssertEqual(runner.lastWorkingDirectory, "/tmp/macroid-session")
+        let finished = try XCTUnwrap(sender.envelopes.last(where: { envelope in
+            guard envelope.type == .terminalStatus else { return false }
+            return (try? EnvelopePayload.decode(TerminalStatus.self, from: envelope).state) == .finished
+        }))
+        XCTAssertEqual(try EnvelopePayload.decode(TerminalStatus.self, from: finished).cwd, "/tmp/macroid-session")
+
+        await model.handleSessionEvent(.disconnected)
+        runner.nextWorkingDirectory = nil
+        await model.handleSessionEvent(.connected(deviceId: phoneId))
+        await model.dispatchTerminal(try runEnvelope(command: "pwd"))
+        try await waitUntilIdle(model)
+        XCTAssertEqual(runner.lastWorkingDirectory, FileManager.default.homeDirectoryForCurrentUser.path)
     }
 
     func testStopSendsStoppedStatus() async throws {

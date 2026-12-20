@@ -204,10 +204,15 @@ final class FakeShellRunner: ShellRunning, @unchecked Sendable {
         lock.unlock()
     }
 
+    var lastWorkingDirectory: String?
+    var nextWorkingDirectory: String?
+
     func run(
         command: String,
+        workingDirectory: String,
         onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
     ) async throws -> ShellRunResult {
+        lastWorkingDirectory = workingDirectory
         lock.lock()
         runCalls += 1
         lastCommand = command
@@ -218,7 +223,7 @@ final class FakeShellRunner: ShellRunning, @unchecked Sendable {
             lock.lock()
             running = false
             lock.unlock()
-            return ShellRunResult(exitCode: exitCode, stopped: true)
+            return ShellRunResult(exitCode: exitCode, stopped: true, workingDirectory: workingDirectory)
         }
         if !stdout.isEmpty { await onOutput(.stdout, stdout) }
         if !stderr.isEmpty { await onOutput(.stderr, stderr) }
@@ -235,7 +240,11 @@ final class FakeShellRunner: ShellRunning, @unchecked Sendable {
         let wasStopped = stopped
         running = false
         lock.unlock()
-        return ShellRunResult(exitCode: exitCode, stopped: wasStopped)
+        return ShellRunResult(
+            exitCode: exitCode,
+            stopped: wasStopped,
+            workingDirectory: nextWorkingDirectory ?? workingDirectory
+        )
     }
 
     func stop() {

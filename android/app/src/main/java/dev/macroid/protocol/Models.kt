@@ -424,7 +424,8 @@ data class TerminalStatus(
     val commandId: String? = null,
     val state: String,
     val exitCode: Int? = null,
-    val reason: String? = null
+    val reason: String? = null,
+    val cwd: String? = null
 ) {
     companion object {
         const val RUNNING = "running"

@@ -247,5 +247,18 @@
     <string name="mac_terminal_unavailable">The paired Mac cannot run a terminal command right now.</string>
     <string name="mac_terminal_busy">A command is already running on the Mac. Stop it before starting another.</string>
     <string name="mac_terminal_error">The Mac could not start the shell for this command.</string>
+    <string name="mac_terminal_invalid_command">That command is empty or not allowed. Enter one shell command of 1 to 4096 characters.</string>
+    <string name="mac_terminal_capability_missing">This Mac app cannot run phone terminal commands. Update Macroid on the Mac, then reconnect.</string>
+    <string name="mac_terminal_send_failed">The command could not be sent to the Mac. Check the connection and try again.</string>
     <string name="mac_terminal_disconnected">Connect to the paired Mac before using the terminal.</string>
+    <string name="mac_terminal_cwd">Working directory: %1$s</string>
+    <string name="mac_terminal_cwd_unknown">Working directory appears after the Mac reports it.</string>
+    <string name="mac_terminal_no_prompts">This runner cannot answer prompts.</string>
+    <string name="mac_terminal_history">History</string>
+    <string name="mac_terminal_history_empty">Commands you run stay in memory for this app session.</string>
+    <string name="mac_terminal_history_older">Previous</string>
+    <string name="mac_terminal_history_newer">Next</string>
+    <string name="mac_terminal_history_copy">Copy</string>
+    <string name="mac_terminal_history_clear">Clear</string>
+    <string name="mac_terminal_home_running">A Mac terminal command is running</string>
 </resources>

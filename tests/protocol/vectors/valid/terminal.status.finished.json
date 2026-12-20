@@ -6,6 +6,7 @@
   "document": {
     "commandId": "550e8400-e29b-41d4-a716-446655440401",
     "state": "finished",
-    "exitCode": 0
+    "exitCode": 0,
+    "cwd": "/Users/example"
   }
 }

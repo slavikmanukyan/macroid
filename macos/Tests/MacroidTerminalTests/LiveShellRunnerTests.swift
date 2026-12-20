@@ -1,22 +1,26 @@
+import Foundation
 import XCTest
 @testable import MacroidTerminal
 
 final class LiveShellRunnerTests: XCTestCase {
+    private let home = FileManager.default.homeDirectoryForCurrentUser.path
+
     func testRunsEchoAndCapturesStdout() async throws {
         let runner = LiveShellRunner()
         let box = OutputBox()
-        let result = try await runner.run(command: "printf 'hello-macroid\\n'") { stream, text in
+        let result = try await runner.run(command: "printf 'hello-macroid\\n'", workingDirectory: home) { stream, text in
             await box.append(stream: stream, text: text)
         }
         XCTAssertFalse(result.stopped)
         XCTAssertEqual(result.exitCode, 0)
         XCTAssertTrue(box.stdout.contains("hello-macroid"))
         XCTAssertFalse(runner.isRunning)
+        XCTAssertEqual(result.workingDirectory, home)
     }
 
     func testNonZeroExitIsReported() async throws {
         let runner = LiveShellRunner()
-        let result = try await runner.run(command: "exit 7") { _, _ in }
+        let result = try await runner.run(command: "exit 7", workingDirectory: home) { _, _ in }
         XCTAssertEqual(result.exitCode, 7)
         XCTAssertFalse(result.stopped)
     }
@@ -24,7 +28,7 @@ final class LiveShellRunnerTests: XCTestCase {
     func testStopTerminatesLongRunningCommand() async throws {
         let runner = LiveShellRunner()
         let task = Task {
-            try await runner.run(command: "sleep 30") { _, _ in }
+            try await runner.run(command: "sleep 30", workingDirectory: home) { _, _ in }
         }
         try await Task.sleep(nanoseconds: 300_000_000)
         runner.stop()
@@ -37,7 +41,7 @@ final class LiveShellRunnerTests: XCTestCase {
         let runner = LiveShellRunner()
         runner.resetStop()
         runner.stop()
-        let result = try await runner.run(command: "sleep 30") { _, _ in }
+        let result = try await runner.run(command: "sleep 30", workingDirectory: home) { _, _ in }
         XCTAssertTrue(result.stopped)
         XCTAssertFalse(runner.isRunning)
     }
@@ -46,7 +50,7 @@ final class LiveShellRunnerTests: XCTestCase {
         let runner = LiveShellRunner()
         let started = Date()
         let task = Task {
-            try await runner.run(command: "sleep 30; echo done") { _, _ in }
+            try await runner.run(command: "sleep 30; echo done", workingDirectory: home) { _, _ in }
         }
         try await Task.sleep(nanoseconds: 300_000_000)
         runner.stop()
@@ -59,13 +63,29 @@ final class LiveShellRunnerTests: XCTestCase {
     func testRejectsEmptyCommand() async {
         let runner = LiveShellRunner()
         do {
-            _ = try await runner.run(command: "   ") { _, _ in }
+            _ = try await runner.run(command: "   ", workingDirectory: home) { _, _ in }
             XCTFail("expected invalid command")
         } catch ShellRunnerError.invalidCommand {
             // expected
         } catch {
             XCTFail("unexpected error \(error)")
         }
+    }
+
+    func testWorkingDirectoryPersistsAcrossCommands() async throws {
+        let runner = LiveShellRunner()
+        let first = try await runner.run(command: "cd /tmp", workingDirectory: home) { _, _ in }
+        XCTAssertEqual(first.exitCode, 0)
+        let reported = try XCTUnwrap(first.workingDirectory)
+        XCTAssertTrue(reported.hasSuffix("/tmp") || reported.hasSuffix("/private/tmp"))
+
+        let box = OutputBox()
+        let second = try await runner.run(command: "pwd -P", workingDirectory: reported) { stream, text in
+            await box.append(stream: stream, text: text)
+        }
+        XCTAssertEqual(second.exitCode, 0)
+        XCTAssertTrue(box.stdout.contains(reported))
+        XCTAssertEqual(second.workingDirectory, reported)
     }
 }
 

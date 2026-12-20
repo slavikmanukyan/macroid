@@ -85,7 +85,7 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
 - **Clipboard privacy:** password-manager bundle/package IDs are excluded; a `sensitive` flag can skip writing secrets. Details in [`docs/SECURITY.md`](docs/SECURITY.md).
 - **Notification privacy:** mirroring is off by default. Message bodies stay hidden unless **Full notification text** is enabled.
 - **Optional Shizuku auto-sync:** off by default. Setup notes: [`docs/SHIZUKU.md`](docs/SHIZUKU.md).
-- **Phone terminal:** off by default. The paired phone can run Mac shell commands only after **Allow phone terminal** is enabled in Macroid Settings → Terminal.
+- **Phone terminal:** off by default. The paired phone can run Mac shell commands only after **Allow phone terminal** is enabled in Macroid Settings → Terminal. The phone shows the session working directory. Command history stays in memory for the app session.
 
 ## Quick start
 

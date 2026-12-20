@@ -9,10 +9,12 @@ public enum ShellStreamKind: String, Sendable, Equatable {
 public struct ShellRunResult: Sendable, Equatable {
     public var exitCode: Int32
     public var stopped: Bool
+    public var workingDirectory: String?
 
-    public init(exitCode: Int32, stopped: Bool) {
+    public init(exitCode: Int32, stopped: Bool, workingDirectory: String? = nil) {
         self.exitCode = exitCode
         self.stopped = stopped
+        self.workingDirectory = workingDirectory
     }
 }
 
@@ -29,6 +31,7 @@ public protocol ShellRunning: AnyObject, Sendable {
     func resetStop()
     func run(
         command: String,
+        workingDirectory: String,
         onOutput: @escaping @Sendable (ShellStreamKind, String) async -> Void
     ) async throws -> ShellRunResult
     func stop()
