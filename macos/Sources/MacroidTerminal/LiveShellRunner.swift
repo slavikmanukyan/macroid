@@ -26,7 +26,7 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         }
 
         let busy = withLock { () -> Bool in
-            if process?.isRunning == true {
+            if self.process?.isRunning == true {
                 return true
             }
             stopRequested = false
@@ -41,19 +41,19 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             throw ShellRunnerError.shellUnavailable
         }
 
-        let process = Process()
-        process.executableURL = shell.url
-        process.arguments = shell.arguments(trimmed)
-        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        let child = Process()
+        child.executableURL = shell.url
+        child.arguments = shell.arguments(trimmed)
+        child.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var environment = ProcessInfo.processInfo.environment
         environment["TERM"] = "dumb"
-        process.environment = environment
+        child.environment = environment
 
         let stdout = Pipe()
         let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-        process.standardInput = FileHandle.nullDevice
+        child.standardOutput = stdout
+        child.standardError = stderr
+        child.standardInput = FileHandle.nullDevice
 
         let collector = OutputCollector()
         stdout.fileHandleForReading.readabilityHandler = { handle in
@@ -65,21 +65,21 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
 
         let exitCode: Int32
         do {
-            try process.run()
-            withLock { self.process = process }
+            try child.run()
+            withLock { self.process = child }
         } catch {
             stdout.fileHandleForReading.readabilityHandler = nil
             stderr.fileHandleForReading.readabilityHandler = nil
             throw ShellRunnerError.shellUnavailable
         }
 
-        while process.isRunning {
+        while child.isRunning {
             for chunk in collector.takeChunks() {
                 await onOutput(chunk.stream, chunk.text)
             }
             try await Task.sleep(nanoseconds: 80_000_000)
         }
-        exitCode = process.terminationStatus
+        exitCode = child.terminationStatus
 
         stdout.fileHandleForReading.readabilityHandler = nil
         stderr.fileHandleForReading.readabilityHandler = nil
