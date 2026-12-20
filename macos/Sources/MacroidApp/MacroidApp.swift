@@ -74,7 +74,6 @@ struct MacroidApp: App {
                 .environment(model)
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 420, height: 620)
     }
 }
 
