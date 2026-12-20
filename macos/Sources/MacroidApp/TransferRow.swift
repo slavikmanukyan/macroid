@@ -20,42 +20,46 @@ struct TransferSection: View {
     }
 
     private var transferStack: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let pending = model.pendingFileDrop {
-                IncomingFileDropCard(
-                    pending: pending,
-                    onAccept: { Task { await model.acceptIncomingFileDrop() } },
-                    onDecline: { Task { await model.declineIncomingFileDrop() } }
-                )
-            }
+        MacroidCard(emphasis: model.pendingFileDrop != nil ? .accent : .standard) {
+            VStack(alignment: .leading, spacing: 12) {
+                MacroidSectionHeader("File activity")
 
-            if let progress = model.fileDropProgress {
-                TransferRow(
-                    inbound: progress.direction == .inbound,
-                    title: progress.direction == .inbound
-                        ? "Receiving \(progress.filename)"
-                        : "Sending \(progress.filename)",
-                    fraction: progress.fraction,
-                    bytesTransferred: progress.bytesTransferred,
-                    byteLength: progress.byteLength,
-                    onCancel: { Task { await model.cancelFileDrop() } }
-                )
-            } else if let progress = model.mediaProgress {
-                TransferRow(
-                    inbound: model.mediaTransferInbound,
-                    title: model.mediaTransferLabel ?? "Transferring media",
-                    fraction: progress,
-                    bytesTransferred: model.mediaBytesTransferred,
-                    byteLength: model.mediaByteLength,
-                    onCancel: { model.cancelMediaTransfer() }
-                )
-            }
+                if let pending = model.pendingFileDrop {
+                    IncomingFileDropCard(
+                        pending: pending,
+                        onAccept: { Task { await model.acceptIncomingFileDrop() } },
+                        onDecline: { Task { await model.declineIncomingFileDrop() } }
+                    )
+                }
 
-            if let name = model.lastReceivedFileName {
-                TransferCompletionChip(
-                    filename: name,
-                    onShowInFinder: { model.revealLastReceivedFile() }
-                )
+                if let progress = model.fileDropProgress {
+                    TransferRow(
+                        inbound: progress.direction == .inbound,
+                        title: progress.direction == .inbound
+                            ? "Receiving \(progress.filename)"
+                            : "Sending \(progress.filename)",
+                        fraction: progress.fraction,
+                        bytesTransferred: progress.bytesTransferred,
+                        byteLength: progress.byteLength,
+                        onCancel: { Task { await model.cancelFileDrop() } }
+                    )
+                } else if let progress = model.mediaProgress {
+                    TransferRow(
+                        inbound: model.mediaTransferInbound,
+                        title: model.mediaTransferLabel ?? "Transferring media",
+                        fraction: progress,
+                        bytesTransferred: model.mediaBytesTransferred,
+                        byteLength: model.mediaByteLength,
+                        onCancel: { model.cancelMediaTransfer() }
+                    )
+                }
+
+                if let name = model.lastReceivedFileName {
+                    TransferCompletionChip(
+                        filename: name,
+                        onShowInFinder: { model.revealLastReceivedFile() }
+                    )
+                }
             }
         }
     }
@@ -67,15 +71,17 @@ struct IncomingFileDropCard: View {
     let onDecline: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("Incoming file")
-                .font(.caption)
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
                 Image(systemName: TransferFormatting.symbolName(forFilename: pending.sanitizedFilename))
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22)
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                    .symbolRenderingMode(.hierarchical)
+                    .frame(width: 28, height: 28)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pending.sanitizedFilename)
                         .font(.body.weight(.medium))
@@ -98,8 +104,6 @@ struct IncomingFileDropCard: View {
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(8)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Incoming file \(pending.sanitizedFilename) from \(pending.senderName)")
     }
@@ -114,12 +118,13 @@ struct TransferRow: View {
     let onCancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: inbound ? "arrow.down.circle" : "arrow.up.circle")
-                    .foregroundStyle(.secondary)
+                Image(systemName: inbound ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
+                    .foregroundStyle(.tint)
+                    .symbolRenderingMode(.hierarchical)
                 Text(title)
-                    .font(.caption)
+                    .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button(action: onCancel) {
@@ -131,8 +136,9 @@ struct TransferRow: View {
                 .accessibilityLabel("Cancel transfer")
             }
             ProgressView(value: fraction)
+                .progressViewStyle(.linear)
             Text(caption)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .contain)
@@ -166,8 +172,8 @@ struct TransferCompletionChip: View {
                 .buttonStyle(.borderless)
                 .font(.caption)
         }
-        .padding(8)
-        .background(Color.green.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(10)
+        .background(MacroidTheme.successFill, in: RoundedRectangle(cornerRadius: MacroidTheme.controlRadius, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Saved \(filename) to Downloads")
     }
