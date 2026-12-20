@@ -107,6 +107,7 @@ public struct ProcessTailscaleCommandRunner: TailscaleCommandRunning {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
+        process.environment = cliEnvironment()
         let stdout = Pipe()
         let stderr = Pipe()
         process.standardOutput = stdout
@@ -157,6 +158,20 @@ public struct ProcessTailscaleCommandRunner: TailscaleCommandRunning {
         }
         return stdoutDrain.data
     }
+
+    /// GUI launches often omit `TERM`/`SHLVL`. The macOS Tailscale binary then
+    /// treats `status --json` as a GUI start, prints an error to stdout, and
+    /// still exits 0. Force CLI mode so discovery receives JSON.
+    static func cliEnvironment(
+        base: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
+        var environment = base
+        environment["TAILSCALE_BE_CLI"] = "1"
+        if environment["TERM"]?.isEmpty != false {
+            environment["TERM"] = "dumb"
+        }
+        return environment
+    }
 }
 
 /// Collects pipe bytes off the process-wait thread.
@@ -191,14 +206,23 @@ public struct TailscaleCLIStatusJSONProvider: TailscaleStatusJSONProviding {
         }
 
         do {
-            return try await commandRunner.run(
+            let data = try await commandRunner.run(
                 executable: executable,
                 arguments: ["status", "--json"]
             )
+            guard Self.looksLikeJSONObject(data) else {
+                throw DiscoveryError.jsonDecodeFailed
+            }
+            return data
         } catch let error as DiscoveryError {
             throw error
         } catch {
             throw DiscoveryError.tailscaleNotRunning
         }
+    }
+
+    static func looksLikeJSONObject(_ data: Data) -> Bool {
+        guard let text = String(data: data, encoding: .utf8) else { return false }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).first == "{"
     }
 }

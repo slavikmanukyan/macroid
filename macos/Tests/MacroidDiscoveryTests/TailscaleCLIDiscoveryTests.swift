@@ -71,6 +71,51 @@ final class TailscaleCLIDiscoveryTests: XCTestCase {
         }
     }
 
+    func testCLIEnvironmentForcesTailscaleCLIMode() {
+        let environment = ProcessTailscaleCommandRunner.cliEnvironment(base: [
+            "HOME": "/Users/macroid",
+            "PATH": "/usr/bin"
+        ])
+        XCTAssertEqual(environment["TAILSCALE_BE_CLI"], "1")
+        XCTAssertEqual(environment["TERM"], "dumb")
+        XCTAssertEqual(environment["HOME"], "/Users/macroid")
+    }
+
+    func testCLIEnvironmentKeepsExistingTERM() {
+        let environment = ProcessTailscaleCommandRunner.cliEnvironment(base: [
+            "TERM": "xterm-256color"
+        ])
+        XCTAssertEqual(environment["TERM"], "xterm-256color")
+        XCTAssertEqual(environment["TAILSCALE_BE_CLI"], "1")
+    }
+
+    func testProcessRunnerSetsCLIEnvironmentForChild() async throws {
+        let runner = ProcessTailscaleCommandRunner(timeout: 5)
+        let data = try await runner.run(
+            executable: URL(fileURLWithPath: "/usr/bin/printenv"),
+            arguments: ["TAILSCALE_BE_CLI"]
+        )
+        XCTAssertEqual(String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), "1")
+    }
+
+    func testGUIErrorStdoutIsRejectedAsUnreadableStatus() async {
+        let runner = StubTailscaleCommandRunner(
+            json: "The Tailscale GUI failed to start: The operation couldn’t be completed. (Tailscale.CLIError error 3.)\n"
+        )
+        let discovery = TailscaleCLIDiscovery(
+            executableURL: URL(fileURLWithPath: "/Applications/Tailscale.app/Contents/MacOS/Tailscale"),
+            commandRunner: runner,
+            cliLocator: StaticTailscaleCLILocator(executableURL: nil)
+        )
+
+        do {
+            _ = try await discovery.selfStatus()
+            XCTFail("expected jsonDecodeFailed")
+        } catch {
+            XCTAssertEqual(error as? DiscoveryError, .jsonDecodeFailed)
+        }
+    }
+
     func testCLIFailureMapsToNotRunning() async {
         let runner = StubTailscaleCommandRunner(error: DiscoveryError.tailscaleNotRunning)
         let discovery = TailscaleCLIDiscovery(
