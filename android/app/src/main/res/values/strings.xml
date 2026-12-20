@@ -12,6 +12,7 @@
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
     <string name="sync_toggle">Sync</string>
+    <string name="sync_toggle_body">Pause or resume clipboard, files, and quick actions.</string>
     <string name="pair_with_mac">Pair with Mac</string>
     <string name="pair_another">Pair another Mac</string>
     <string name="pair_title">Pair</string>
@@ -28,6 +29,7 @@
     <string name="not_paired_body">Connect this phone to a Mac on the same Tailscale tailnet.</string>
     <string name="recent_items">Recent clipboard</string>
     <string name="clear_recent">Clear</string>
+    <string name="recent_empty_title">No clipboard items yet</string>
     <string name="recent_empty">Pushed and received items appear here. Tap an item to copy it.</string>
     <string name="empty_clipboard">Empty clipboard</string>
     <string name="direction_in">From Mac</string>
@@ -46,6 +48,8 @@
     <string name="pairing_port">Port</string>
     <string name="pairing_tls">Use TLS (wss)</string>
     <string name="pairing_code">6-digit pairing code</string>
+    <string name="pairing_scan_title">Scan the Mac QR code</string>
+    <string name="pairing_paste_title">Paste a pairing link</string>
     <string name="pairing_scan_qr">Scan QR</string>
     <string name="pairing_scan_hint">Point the camera at the pairing QR on the Mac.</string>
     <string name="pairing_scan_permission_denied">Camera permission was denied. You can still paste the pairing link or enter the host and 6-digit code.</string>
@@ -131,10 +135,14 @@
     <string name="unpair_confirm_title">Unpair this Mac?</string>
     <string name="unpair_confirm_body">This revokes the pairing token. You will need to pair again to sync clipboard, files, and notifications.</string>
     <string name="unpair_confirm_action">Unpair</string>
+    <string name="no_paired_devices_title">No paired Mac</string>
     <string name="no_paired_devices">No Mac is paired yet.</string>
     <string name="about">About</string>
-    <string name="app_version_label">App version %1$s</string>
-    <string name="protocol_version_label">Protocol version %1$d</string>
+    <string name="about_app_version">App version</string>
+    <string name="about_protocol_version">Protocol version</string>
+    <string name="copy_recent_item">Copy</string>
+    <string name="section_expanded">Expanded</string>
+    <string name="section_collapsed">Collapsed</string>
     <string name="push_clipboard_sent">Clipboard pushed to Mac</string>
     <string name="push_clipboard_empty">Clipboard is empty</string>
     <string name="share_sent">Sending to Macroid…</string>

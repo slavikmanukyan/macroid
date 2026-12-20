@@ -3,33 +3,35 @@ package dev.macroid.ui.screens
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
 import dev.macroid.service.ConnectionStatus
@@ -75,17 +78,11 @@ fun SettingsScreen(
     val context = LocalContext.current
     var confirmUnpair by remember { mutableStateOf(false) }
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                }
+            MacroidTopBar(
+                title = stringResource(R.string.settings),
+                onBack = onBack
             )
         }
     ) { padding ->
@@ -93,9 +90,10 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(MacroidSpacing.screen)
+                .padding(horizontal = MacroidSpacing.screen)
+                .padding(top = MacroidSpacing.grid, bottom = MacroidSpacing.hero)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
+            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.hero)
         ) {
             SettingsSection(title = stringResource(R.string.settings_section_clipboard)) {
                 SettingsSwitchRow(
@@ -230,10 +228,17 @@ fun SettingsScreen(
             }
 
             SettingsSection(title = stringResource(R.string.settings_section_devices)) {
-                Text(stringResource(R.string.connection_status), style = MaterialTheme.typography.titleSmall)
-                Text(connectionLabel(state), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.connection_status),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(connectionLabel(state), style = MaterialTheme.typography.titleLarge)
                 if (state.isPaired) {
-                    Text(state.peerName ?: stringResource(R.string.paired_mac))
+                    Text(
+                        state.peerName ?: stringResource(R.string.paired_mac),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                     Text(
                         state.pairedHost.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
@@ -253,16 +258,28 @@ fun SettingsScreen(
                         Text(stringResource(R.string.unpair_device))
                     }
                 } else {
-                    Text(stringResource(R.string.no_paired_devices))
-                    Button(onClick = onPairAnother, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.pair_with_mac))
-                    }
+                    EmptyState(
+                        icon = Icons.Outlined.Devices,
+                        title = stringResource(R.string.no_paired_devices_title),
+                        body = stringResource(R.string.no_paired_devices),
+                        action = {
+                            Button(onClick = onPairAnother, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.pair_with_mac))
+                            }
+                        }
+                    )
                 }
             }
 
             SettingsSection(title = stringResource(R.string.about)) {
-                Text(stringResource(R.string.app_version_label, state.appVersion))
-                Text(stringResource(R.string.protocol_version_label, state.protocolVersion))
+                AboutRow(
+                    label = stringResource(R.string.about_app_version),
+                    value = state.appVersion
+                )
+                AboutRow(
+                    label = stringResource(R.string.about_protocol_version),
+                    value = state.protocolVersion.toString()
+                )
             }
         }
     }
@@ -300,19 +317,13 @@ private fun SettingsSection(
     content: @Composable () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            )
-        ) {
-            Column(
-                Modifier.padding(MacroidSpacing.card),
-                verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
-            ) {
-                content()
-            }
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary
+        )
+        MacroidCard {
+            content()
         }
     }
 }
@@ -336,7 +347,7 @@ private fun SettingsSwitchRow(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(Modifier.weight(1f).padding(end = MacroidSpacing.section)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleSmall)
             Text(
                 body,
                 style = MaterialTheme.typography.bodySmall,
@@ -365,16 +376,7 @@ private fun ImageCapStepper(
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     }
     Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
-        Text(label, color = labelColor)
-        Text(
-            rangeHint,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-            }
-        )
+        Text(label, color = labelColor, style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
             OutlinedButton(onClick = onDecrease, enabled = canDecrease) {
                 Icon(
@@ -389,6 +391,15 @@ private fun ImageCapStepper(
                 )
             }
         }
+        Text(
+            rangeHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            }
+        )
     }
 }
 
@@ -397,13 +408,8 @@ private fun SetupChecklist(
     steps: List<SetupChecklistStep>,
     labelFor: @Composable (String) -> String
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
         steps.forEachIndexed { index, step ->
-            val mark = when (step.mark) {
-                ChecklistMark.COMPLETE -> "✓"
-                ChecklistMark.CURRENT -> "${index + 1}"
-                ChecklistMark.PENDING -> "${index + 1}"
-            }
             val color = when (step.mark) {
                 ChecklistMark.COMPLETE -> MaterialTheme.colorScheme.primary
                 ChecklistMark.CURRENT -> MaterialTheme.colorScheme.onSurface
@@ -415,10 +421,45 @@ private fun SetupChecklist(
                 ChecklistMark.PENDING -> stringResource(R.string.checklist_step_pending)
             }
             Row(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
             ) {
-                Text(mark, color = color, style = MaterialTheme.typography.titleSmall)
+                if (step.mark == ChecklistMark.COMPLETE) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(20.dp)
+                    )
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (step.mark == ChecklistMark.CURRENT) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        modifier = Modifier.size(20.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (step.mark == ChecklistMark.PENDING) {
+                                Icon(
+                                    imageVector = Icons.Outlined.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = color,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Text(
+                                    "${index + 1}",
+                                    color = color,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+                }
                 Text(
                     "${labelFor(step.key)} · $stateLabel",
                     color = color,
@@ -426,6 +467,22 @@ private fun SetupChecklist(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AboutRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(value, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
