@@ -29,8 +29,9 @@ struct MenuBarView: View {
             }
             .padding(MacroidTheme.inset)
         }
-        .frame(width: MacroidTheme.popoverWidth)
-        .frame(maxHeight: MacroidTheme.popoverMaxHeight)
+        // A ScrollView has no intrinsic height, so a max height alone lets the
+        // menu bar popup collapse to a sliver.
+        .frame(width: MacroidTheme.popoverWidth, height: MacroidTheme.popoverMaxHeight)
         .task {
             await model.start()
         }
