@@ -253,6 +253,37 @@ extension ButtonStyle where Self == MacroidButtonStyle {
     static var macroidLink: MacroidButtonStyle { MacroidButtonStyle(kind: .link) }
 }
 
+struct MacroidSegmented<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [Value]
+    let label: (Value) -> String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { option in
+                Button {
+                    selection = option
+                } label: {
+                    Text(label(option))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(selection == option ? Color.primary : MacroidTheme.secondaryText)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            selection == option ? MacroidTheme.selectedFill : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == option ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(MacroidTheme.controlFill, in: RoundedRectangle(cornerRadius: MacroidTheme.controlRadius, style: .continuous))
+    }
+}
+
 struct MacroidSectionHeader: View {
     let title: String
     var accessory: AnyView? = nil

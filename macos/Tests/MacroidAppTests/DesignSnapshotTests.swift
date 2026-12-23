@@ -50,6 +50,10 @@ final class DesignSnapshotTests: XCTestCase {
             shots.append(("settings-\(pane.rawValue)", await render(view, width: 720, height: 540, fullContent: false)))
         }
 
+        // Not part of the sheet: the popup's second activity tab.
+        let filesTab = await render(MenuBarView(initialActivity: .files).environment(connected), width: 368, height: 560, fullContent: true)
+        try write(filesTab, to: directory.appendingPathComponent("extra-files.png"))
+
         for (name, image) in shots {
             try write(image, to: directory.appendingPathComponent("\(name).png"))
         }

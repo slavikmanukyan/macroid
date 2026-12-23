@@ -5,13 +5,23 @@ import MacroidScreen
 import MacroidTerminal
 import SwiftUI
 
+enum ActivityTab: String, CaseIterable {
+    case clips = "Clipboard"
+    case files = "Files"
+}
+
 struct MenuBarView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @State private var activity: ActivityTab
+
+    init(initialActivity: ActivityTab = .clips) {
+        _activity = State(initialValue: initialActivity)
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: MacroidTheme.stack) {
+            VStack(alignment: .leading, spacing: 10) {
                 headerBar
                 statusNotice
                 screenPermissionBanner
@@ -23,12 +33,12 @@ struct MenuBarView: View {
                 deviceGroup
                 clipboardGroup
                 inlineStatusBanner
-                fileHistorySection
-                historySection
+                activitySection
                 footer
             }
             .padding(MacroidTheme.inset)
         }
+        .scrollIndicators(.never)
         // A ScrollView has no intrinsic height, so a max height alone lets the
         // menu bar popup collapse to a sliver.
         .frame(width: MacroidTheme.popoverWidth, height: MacroidTheme.popoverMaxHeight)
@@ -78,15 +88,28 @@ struct MenuBarView: View {
     }
 
     private var deviceGroup: some View {
-        MacroidGroup("Devices") {
+        MacroidGroup {
             if let peer = model.activePeer {
                 MacroidRow(symbol: "iphone", title: peer.deviceName, subtitle: peer.displayHost)
             } else {
                 MacroidRow(symbol: "iphone.slash", title: "No phone paired", subtitle: "Pair a phone to start clipboard sync.")
             }
             MacroidDivider()
-            MacroidRow(symbol: "laptopcomputer", title: "This Mac", subtitle: model.tailscaleStatusLine)
-                .textSelection(.enabled)
+            HStack(spacing: 10) {
+                Image(systemName: "laptopcomputer")
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+                Text("This Mac")
+                Spacer(minLength: 8)
+                Text(model.tailscaleStatusLine)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(MacroidTheme.secondaryText)
+            .padding(.horizontal, MacroidTheme.cardPadding)
+            .padding(.vertical, 8)
         }
     }
 
@@ -211,8 +234,8 @@ struct MenuBarView: View {
     }
 
     private var clipboardGroup: some View {
-        MacroidGroup("Clipboard and files") {
-            MacroidRow(title: "Auto-sync clipboard", subtitle: "Keep the Mac and phone clipboards in step.") {
+        MacroidGroup {
+            MacroidRow(title: "Auto-sync clipboard", subtitle: "Keep both clipboards in step.") {
                 Toggle(isOn: Binding(
                     get: { model.autoSync },
                     set: { model.setAutoSync($0) }
@@ -226,43 +249,52 @@ struct MenuBarView: View {
             if !model.pairedPeers.isEmpty {
                 MacroidDivider()
                 primaryActions
-                    .padding(MacroidTheme.cardPadding)
+                    .padding(8)
             }
             quickActionsSummary
         }
     }
 
     private var primaryActions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button {
                 Task { await model.pushClipboardNow() }
             } label: {
-                Label("Push", systemImage: "doc.on.clipboard")
-                    .frame(maxWidth: .infinity)
+                actionTile("Push Clipboard", symbol: "doc.on.clipboard")
             }
             .keyboardShortcut("p", modifiers: [.command])
             .disabled(model.status == .tailscaleOffline)
-            .help("Push clipboard to the phone")
-            .accessibilityLabel("Push Clipboard")
 
             Button {
                 model.chooseAndSendFile()
             } label: {
-                Label("Send File…", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
+                actionTile("Send File…", symbol: "square.and.arrow.up")
             }
             .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
 
             Button {
                 beginFileExplorer()
             } label: {
-                Label("Phone Files…", systemImage: "folder")
-                    .frame(maxWidth: .infinity)
+                actionTile("Phone Files…", symbol: "folder")
             }
             .disabled(model.activePeer == nil)
             .accessibilityHint("Opens the phone file explorer")
         }
         .buttonStyle(.macroid)
+    }
+
+    private func actionTile(_ title: String, symbol: String) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 15))
+                .foregroundStyle(MacroidTheme.accent)
+                .frame(height: 18)
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .minimumScaleFactor(0.85)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder
@@ -296,29 +328,91 @@ struct MenuBarView: View {
         }
     }
 
-    private var fileHistorySection: some View {
-        MacroidGroup("File activity") {
-            Button("Clear") {
-                model.clearFileHistory()
-            }
-            .buttonStyle(.macroidLink)
-            .disabled(model.fileHistory.isEmpty)
-            .accessibilityLabel("Clear file activity")
-        } content: {
-            if model.fileHistory.isEmpty {
-                MacroidRow(title: "Nothing yet", subtitle: "Sent and received files appear here.")
-            } else {
-                ForEach(model.fileHistory.prefix(8)) { entry in
-                    if entry.id != model.fileHistory.first?.id {
-                        MacroidDivider()
+    private var activitySection: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                MacroidSegmented(selection: $activity, options: ActivityTab.allCases) { $0.rawValue }
+                Spacer()
+                Button("Clear") {
+                    switch activity {
+                    case .clips: model.clearHistory()
+                    case .files: model.clearFileHistory()
                     }
-                    MacroidRow(
-                        symbol: fileHistorySymbol(entry.kind),
-                        title: entry.summary,
-                        subtitle: TransferFormatting.stableTimestamp(entry.recordedAt)
-                    )
+                }
+                .buttonStyle(.macroidLink)
+                .disabled(activity == .clips ? model.history.isEmpty : model.fileHistory.isEmpty)
+                .accessibilityLabel(activity == .clips ? "Clear clipboard history" : "Clear file activity")
+            }
+            .padding(.horizontal, 2)
+
+            MacroidGroup {
+                switch activity {
+                case .clips: clipRows
+                case .files: fileRows
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var fileRows: some View {
+        if model.fileHistory.isEmpty {
+            emptyActivity("Sent and received files appear here.")
+        } else {
+            ForEach(model.fileHistory.prefix(8)) { entry in
+                if entry.id != model.fileHistory.first?.id {
+                    MacroidDivider()
+                }
+                activityRow(
+                    symbol: fileHistorySymbol(entry.kind),
+                    title: entry.filename,
+                    time: "\(fileHistoryLabel(entry.kind)) · \(TransferFormatting.stableTimestamp(entry.recordedAt))"
+                )
+                .help(entry.summary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(entry.summary)
+            }
+        }
+    }
+
+    private func emptyActivity(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 11.5))
+            .foregroundStyle(MacroidTheme.secondaryText)
+            .frame(maxWidth: .infinity)
+            .padding(MacroidTheme.cardPadding)
+    }
+
+    private func activityRow(symbol: String, title: String, time: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(MacroidTheme.secondaryText)
+                .frame(width: 18)
+            Text(title)
+                .font(.system(size: 12.5))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            Text(time)
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(MacroidTheme.secondaryText)
+                .fixedSize()
+        }
+        .padding(.horizontal, MacroidTheme.cardPadding)
+        .frame(height: 30)
+        .contentShape(Rectangle())
+    }
+
+    private func fileHistoryLabel(_ kind: FileTransferHistoryEntry.Kind) -> String {
+        switch kind {
+        case .received: return "Received"
+        case .sent: return "Sent"
+        case .delivered: return "Delivered"
+        case .declined: return "Declined"
+        case .cancelled: return "Cancelled"
+        case .failed: return "Failed"
         }
     }
 
@@ -330,51 +424,27 @@ struct MenuBarView: View {
         }
     }
 
-    private var historySection: some View {
-        MacroidGroup("Recent") {
-            Button("Clear") {
-                model.clearHistory()
-            }
-            .buttonStyle(.macroidLink)
-            .disabled(model.history.isEmpty)
-            .accessibilityLabel("Clear clipboard history")
-        } content: {
-            if model.history.isEmpty {
-                MacroidEmptyState(
-                    symbol: "doc.on.clipboard",
-                    title: "No recent clips",
-                    message: "Synced items appear here. Sensitive clips are omitted."
-                )
-            } else {
-                ForEach(model.history.prefix(8)) { entry in
-                    if entry.id != model.history.first?.id {
-                        MacroidDivider()
-                    }
-                    Button {
-                        model.copyHistoryItem(entry)
-                    } label: {
-                        HStack(alignment: .center, spacing: 10) {
-                            Image(systemName: historySymbol(for: entry))
-                                .foregroundStyle(MacroidTheme.secondaryText)
-                                .frame(width: 18)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.preview)
-                                    .font(.system(size: 13))
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                                Text(entry.recordedAt, style: .relative)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(MacroidTheme.secondaryText)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, MacroidTheme.cardPadding)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Copy \(entry.preview)")
+    @ViewBuilder
+    private var clipRows: some View {
+        if model.history.isEmpty {
+            emptyActivity("Synced items appear here. Sensitive clips are omitted.")
+        } else {
+            ForEach(model.history.prefix(8)) { entry in
+                if entry.id != model.history.first?.id {
+                    MacroidDivider()
                 }
+                Button {
+                    model.copyHistoryItem(entry)
+                } label: {
+                    activityRow(
+                        symbol: historySymbol(for: entry),
+                        title: entry.preview,
+                        time: TransferFormatting.stableTimestamp(entry.recordedAt)
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("Copy")
+                .accessibilityLabel("Copy \(entry.preview)")
             }
         }
     }
