@@ -133,7 +133,7 @@ final class DesignSnapshotTests: XCTestCase {
         let image = NSImage(size: size)
         image.lockFocus()
         appearance.performAsCurrentDrawingAppearance {
-            NSColor.windowBackgroundColor.setFill()
+            NSColor(MacroidTheme.background).setFill()
             NSRect(origin: .zero, size: size).fill()
         }
         rep.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
