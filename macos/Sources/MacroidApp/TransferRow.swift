@@ -23,7 +23,7 @@ struct TransferSection: View {
     private var transferStack: some View {
         MacroidCard(emphasis: model.pendingFileDrop != nil ? .accent : .standard) {
             VStack(alignment: .leading, spacing: 12) {
-                MacroidSectionHeader("File activity")
+                MacroidSectionHeader("Transfer")
 
                 if let pending = model.pendingFileDrop {
                     IncomingFileDropCard(
@@ -86,11 +86,10 @@ struct IncomingFileDropCard: View {
                 .foregroundStyle(.secondary)
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: TransferFormatting.symbolName(forFilename: pending.sanitizedFilename))
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                    .symbolRenderingMode(.hierarchical)
-                    .frame(width: 28, height: 28)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .font(.system(size: 14))
+                    .foregroundStyle(MacroidTheme.accent)
+                    .frame(width: 30, height: 30)
+                    .background(MacroidTheme.accentFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pending.sanitizedFilename)
                         .font(.body.weight(.medium))
@@ -146,6 +145,7 @@ struct TransferRow: View {
             }
             ProgressView(value: fraction)
                 .progressViewStyle(.linear)
+                .tint(MacroidTheme.accent)
             Text(caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -180,8 +180,7 @@ struct TransferCompletionChip: View {
             Spacer(minLength: 0)
             if let onShowInFinder {
                 Button("Show in Finder", action: onShowInFinder)
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                    .buttonStyle(.macroidLink)
             }
         }
         .padding(10)

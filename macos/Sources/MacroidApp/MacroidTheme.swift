@@ -390,7 +390,21 @@ struct MacroidNotice<Actions: View>: View {
     }
 }
 
+private struct MacroidHoverHighlight: ViewModifier {
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(hovering ? MacroidTheme.controlFill : Color.clear)
+            .onHover { hovering = $0 }
+    }
+}
+
 extension View {
+    func macroidHoverHighlight() -> some View {
+        modifier(MacroidHoverHighlight())
+    }
+
     func macroidCard(_ emphasis: MacroidCardEmphasis = .standard) -> some View {
         let shape = RoundedRectangle(cornerRadius: MacroidTheme.cardRadius, style: .continuous)
         return padding(MacroidTheme.cardPadding)

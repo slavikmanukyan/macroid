@@ -18,6 +18,7 @@ struct PairingView: View {
         }
         .frame(width: MacroidTheme.pairingWidth)
         .frame(maxHeight: 680)
+        .background(MacroidTheme.background)
         .task {
             await model.start()
             if model.pairingSession == nil, model.justPairedDeviceName == nil {
@@ -37,9 +38,10 @@ struct PairingView: View {
         VStack(spacing: 18) {
             VStack(spacing: 8) {
                 Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(.tint)
-                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(MacroidTheme.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .accessibilityHidden(true)
                 Text("Pair a Phone")
                     .font(.title2.weight(.semibold))
@@ -113,7 +115,11 @@ struct PairingView: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 8)
-                    .background(MacroidTheme.cardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(MacroidTheme.cardFill, in: RoundedRectangle(cornerRadius: MacroidTheme.cardRadius, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: MacroidTheme.cardRadius, style: .continuous)
+                            .strokeBorder(MacroidTheme.cardStroke)
+                    }
                     .accessibilityLabel("Pairing code \(session.code)")
 
                 HStack(spacing: 6) {
@@ -158,13 +164,14 @@ struct PairingView: View {
                     Button("Regenerate Code") {
                         Task { await model.regeneratePairingCode() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.macroidPrimary)
                     .disabled(model.isBusy)
                     .keyboardShortcut("r", modifiers: [.command])
                 } else {
                     Button("Regenerate Code") {
                         Task { await model.regeneratePairingCode() }
                     }
+                    .buttonStyle(.macroid)
                     .disabled(model.isBusy)
                     .keyboardShortcut("r", modifiers: [.command])
                 }
@@ -175,9 +182,9 @@ struct PairingView: View {
                     model.cancelPairing()
                     closePairingWindow()
                 }
+                .buttonStyle(.macroid)
                 .keyboardShortcut(.cancelAction)
             }
-            .controlSize(.large)
         }
     }
 

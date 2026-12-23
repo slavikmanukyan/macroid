@@ -14,7 +14,7 @@ struct FileExplorerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if !model.peerSupportsFileBrowse {
+            if !model.peerSupportsFileBrowse && model.phoneBrowseError == nil {
                 Text("Update the phone app to browse files. You can still upload with Send File or drag a file here.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -25,7 +25,8 @@ struct FileExplorerView: View {
         }
         .padding(16)
         .frame(minWidth: 560, minHeight: 460)
-        .background(dropTargeted ? Color.accentColor.opacity(0.08) : Color.clear)
+        .background(dropTargeted ? MacroidTheme.accentFill : Color.clear)
+        .background(MacroidTheme.background)
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
         .task {
             await model.refreshPhoneFiles()
@@ -61,19 +62,27 @@ struct FileExplorerView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Phone")
-                .font(.headline)
+            Image(systemName: "folder.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(MacroidTheme.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .accessibilityHidden(true)
+            Text("Phone Files")
+                .font(.system(size: 14, weight: .semibold))
 
             Spacer()
 
             Button("Refresh") {
                 Task { await model.refreshPhoneFiles() }
             }
+            .buttonStyle(.macroid)
             .disabled(model.phoneBrowseLoading)
 
             Button("Upload…") {
                 model.chooseAndSendFile()
             }
+            .buttonStyle(.macroid)
             .disabled(model.activePeer == nil)
 
             Button("Download") {
@@ -82,6 +91,7 @@ struct FileExplorerView: View {
                       !node.directory else { return }
                 Task { await model.downloadPhoneFile(at: node.path) }
             }
+            .buttonStyle(.macroidPrimary)
             .disabled(!canDownload)
             .keyboardShortcut(.defaultAction)
         }
@@ -98,6 +108,13 @@ struct FileExplorerView: View {
                     renameDraft: $renameDraft
                 )
             }
+        }
+        .scrollContentBackground(.hidden)
+        .background(MacroidTheme.cardFill)
+        .clipShape(RoundedRectangle(cornerRadius: MacroidTheme.cardRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: MacroidTheme.cardRadius, style: .continuous)
+                .strokeBorder(MacroidTheme.cardStroke)
         }
         .overlay {
             if model.phoneBrowseLoading && model.phoneFileTree.allSatisfy({ !$0.childrenLoaded }) {

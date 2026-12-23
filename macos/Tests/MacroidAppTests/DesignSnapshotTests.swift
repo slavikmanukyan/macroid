@@ -54,10 +54,38 @@ final class DesignSnapshotTests: XCTestCase {
         let filesTab = await render(MenuBarView(initialActivity: .files).environment(connected), width: 368, height: 560, fullContent: true)
         try write(filesTab, to: directory.appendingPathComponent("extra-files.png"))
 
+        // Also outside the sheet: a live incoming file and the other windows.
+        let incoming = try await makeModel(connected: true)
+        try await offerFile(named: "quarterly-report.pdf", to: incoming)
+        let extras: [(String, NSImage)] = [
+            ("extra-incoming", await render(MenuBarView().environment(incoming), width: 368, height: 560, fullContent: true)),
+            ("extra-pairing", await render(PairingView().environment(fresh), width: 440, height: 640, fullContent: false)),
+            ("extra-phone-files", await render(FileExplorerView().environment(connected), width: 560, height: 460, fullContent: false))
+        ]
+        for (name, image) in extras {
+            try write(image, to: directory.appendingPathComponent("\(name).png"))
+        }
+
         for (name, image) in shots {
             try write(image, to: directory.appendingPathComponent("\(name).png"))
         }
         try write(sheet(shots), to: directory.appendingPathComponent("sheet.png"))
+    }
+
+    private func offerFile(named name: String, to model: AppModel) async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macroid-design-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent(name)
+        try Data(repeating: 0x20, count: 248_000).write(to: source)
+        let sender = FileDropEngine(storage: DirectoryFileDropStorage(downloadsDirectory: root, temporaryDirectory: root))
+        let offer = try sender.beginSend(fileURL: source, mimeType: "application/pdf")
+        await model.dispatchFileDrop(AnyEnvelope(
+            type: .fileDropOffer,
+            sourceDeviceId: phoneId,
+            payload: try EnvelopePayload.encode(offer)
+        ))
     }
 
     private func makeModel(
@@ -73,7 +101,7 @@ final class DesignSnapshotTests: XCTestCase {
             peers.save([PairedPeer(
                 id: phoneId.description,
                 deviceName: "Pixel 9 Pro",
-                magicDNS: "pixel.tailnet.ts.net",
+                magicDNS: "my-phone.tailnet.ts.net",
                 pairedAt: Date()
             )])
         }

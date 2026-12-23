@@ -82,9 +82,17 @@ struct MenuBarView: View {
                 emphasis: model.status == .tailscaleOffline ? .error : .standard,
                 symbol: model.status.badgeSymbol,
                 title: model.status.title,
-                message: model.status.detail
+                message: statusMessage
             ) { EmptyView() }
         }
+    }
+
+    /// Offline, the discovery error belongs in the notice, not in a second banner.
+    private var statusMessage: String {
+        guard model.status == .tailscaleOffline, let error = model.lastError, !error.isEmpty else {
+            return model.status.detail
+        }
+        return "\(model.status.detail) \(error)"
     }
 
     private var deviceGroup: some View {
@@ -320,10 +328,10 @@ struct MenuBarView: View {
     @ViewBuilder
     private var inlineStatusBanner: some View {
         if let status = MenuBarPresentation.inlineStatus(
-            lastError: model.lastError,
+            lastError: model.status == .tailscaleOffline ? nil : model.lastError,
             lastActionMessage: model.lastActionMessage,
             lastQuickActionMessage: model.lastQuickActionMessage
-        ) {
+        ), status.isError || model.pendingFileDrop == nil {
             MacroidStatusBanner(text: status.text, isError: status.isError)
         }
     }
@@ -441,6 +449,7 @@ struct MenuBarView: View {
                         title: entry.preview,
                         time: TransferFormatting.stableTimestamp(entry.recordedAt)
                     )
+                    .macroidHoverHighlight()
                 }
                 .buttonStyle(.plain)
                 .help("Copy")
