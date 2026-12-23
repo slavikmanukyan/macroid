@@ -5,7 +5,7 @@ import MacroidScreen
 import MacroidTerminal
 import SwiftUI
 
-private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
+enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case general
     case clipboard
     case notifications
@@ -64,6 +64,10 @@ struct SettingsView: View {
     @State private var peerPendingUnpair: PairedPeer?
     @State private var confirmEnablePhoneTerminal = false
     @State private var confirmEnableScreenControl = false
+
+    init(initialPane: SettingsPane = .general) {
+        _pane = State(initialValue: initialPane)
+    }
 
     private var paneSelection: Binding<SettingsPane?> {
         Binding(

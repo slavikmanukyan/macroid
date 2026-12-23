@@ -418,7 +418,7 @@ struct MenuBarView: View {
                         message: "Synced items appear here. Sensitive clips are omitted."
                     )
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 2) {
                         ForEach(model.history.prefix(8)) { entry in
                             Button {
                                 model.copyHistoryItem(entry)
