@@ -107,9 +107,9 @@ struct IncomingFileDropCard: View {
             HStack {
                 Spacer()
                 Button("Decline", action: onDecline)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.macroid)
                 Button("Accept", action: onAccept)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.macroidPrimary)
                     .keyboardShortcut(.defaultAction)
             }
         }

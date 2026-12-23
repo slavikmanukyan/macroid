@@ -13,15 +13,15 @@ struct MenuBarView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MacroidTheme.stack) {
                 headerBar
-                statusHeaderCard
+                statusNotice
                 screenPermissionBanner
                 terminalStatusBanner
                 if model.pairedPeers.isEmpty {
                     onboardingCard
                 }
                 TransferSection()
-                controlsCard
-                quickActionsSummary
+                deviceGroup
+                clipboardGroup
                 inlineStatusBanner
                 fileHistorySection
                 historySection
@@ -32,44 +32,62 @@ struct MenuBarView: View {
         // A ScrollView has no intrinsic height, so a max height alone lets the
         // menu bar popup collapse to a sliver.
         .frame(width: MacroidTheme.popoverWidth, height: MacroidTheme.popoverMaxHeight)
+        .background(MacroidTheme.background)
         .task {
             await model.start()
         }
     }
 
     private var headerBar: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 9) {
             Image(systemName: model.menuBarSymbol)
-                .font(.title3)
-                .foregroundStyle(.tint)
-                .symbolRenderingMode(.hierarchical)
-                .frame(width: 28, height: 28)
-                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(MacroidTheme.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Macroid")
-                    .font(.headline)
-                Text(headerSubtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text("Macroid")
+                .font(.system(size: 14, weight: .semibold))
             Spacer(minLength: 8)
+            StatusPill(status: model.status)
             SettingsLink {
                 Image(systemName: "gearshape")
-                    .font(.body.weight(.medium))
-                    .frame(width: 28, height: 28)
+                    .font(.system(size: 13))
+                    .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.macroidLink)
             .help("Settings")
             .accessibilityLabel("Settings")
             .keyboardShortcut(",", modifiers: .command)
         }
+        .padding(.horizontal, 2)
     }
 
-    private var headerSubtitle: String {
-        model.status.title
+    /// The header pill names the state. Anything but connected also explains it.
+    @ViewBuilder
+    private var statusNotice: some View {
+        if model.status != .connected {
+            MacroidNotice(
+                emphasis: model.status == .tailscaleOffline ? .error : .standard,
+                symbol: model.status.badgeSymbol,
+                title: model.status.title,
+                message: model.status.detail
+            ) { EmptyView() }
+        }
+    }
+
+    private var deviceGroup: some View {
+        MacroidGroup("Devices") {
+            if let peer = model.activePeer {
+                MacroidRow(symbol: "iphone", title: peer.deviceName, subtitle: peer.displayHost)
+            } else {
+                MacroidRow(symbol: "iphone.slash", title: "No phone paired", subtitle: "Pair a phone to start clipboard sync.")
+            }
+            MacroidDivider()
+            MacroidRow(symbol: "laptopcomputer", title: "This Mac", subtitle: model.tailscaleStatusLine)
+                .textSelection(.enabled)
+        }
     }
 
     private var onboardingCard: some View {
@@ -88,8 +106,7 @@ struct MenuBarView: View {
                     Label("Pair a Phone…", systemImage: "qrcode")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(.macroidPrimary)
                 .accessibilityHint("Opens the pairing window with a QR code")
             }
         }
@@ -102,208 +119,139 @@ struct MenuBarView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: 18, height: 18)
-                .background(Color.accentColor, in: Circle())
+                .background(MacroidTheme.accent, in: Circle())
             Text(text)
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var statusHeaderCard: some View {
-        MacroidCard {
-            VStack(alignment: .leading, spacing: 10) {
-                StatusBadge(status: model.status)
-                Divider()
-                peerSummary
-                Label(model.tailscaleStatusLine, systemImage: "network")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .textSelection(.enabled)
-                    .labelStyle(.titleAndIcon)
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private var peerSummary: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: model.activePeer == nil ? "iphone.slash" : "iphone")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                if let peer = model.activePeer {
-                    Text(peer.deviceName)
-                        .font(.subheadline.weight(.medium))
-                    Text(peer.displayHost)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                } else {
-                    Text("No phone paired")
-                        .font(.subheadline.weight(.medium))
-                    Text("Pair a phone to start clipboard sync.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
     @ViewBuilder
     private var screenPermissionBanner: some View {
         if model.allowScreenControl && !model.accessibilityGranted {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Accessibility required")
-                    .font(.subheadline.weight(.semibold))
-                Text(ScreenControlPermissionCopy.missing)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            MacroidNotice(
+                emphasis: .warning,
+                symbol: "hand.raised",
+                title: "Accessibility required",
+                message: ScreenControlPermissionCopy.missing
+            ) {
                 Button("Grant Accessibility…") {
                     model.requestAccessibilityPermission()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.macroidPrimary)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .accessibilityElement(children: .contain)
         } else if model.screenControlActive {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Phone is controlling this Mac")
-                    .font(.subheadline.weight(.semibold))
-                Text(ScreenControlPermissionCopy.active)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Stop control") {
-                    model.stopScreenControlFromHost()
-                }
-                .buttonStyle(.borderedProminent)
-                Button("Stop viewing") {
-                    model.stopScreenViewFromHost()
+            MacroidNotice(
+                emphasis: .accent,
+                symbol: "cursorarrow.click",
+                title: "Phone is controlling this Mac",
+                message: ScreenControlPermissionCopy.active
+            ) {
+                HStack(spacing: 8) {
+                    Button("Stop control") {
+                        model.stopScreenControlFromHost()
+                    }
+                    .buttonStyle(.macroidPrimary)
+                    Button("Stop viewing") {
+                        model.stopScreenViewFromHost()
+                    }
+                    .buttonStyle(.macroid)
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .accessibilityElement(children: .contain)
         } else if model.allowScreenView && !model.screenRecordingGranted {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Screen Recording required")
-                    .font(.subheadline.weight(.semibold))
-                Text(ScreenCapturePermissionCopy.missing)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            MacroidNotice(
+                emphasis: .warning,
+                symbol: "rectangle.dashed.badge.record",
+                title: "Screen Recording required",
+                message: ScreenCapturePermissionCopy.missing
+            ) {
                 Button("Grant Screen Recording…") {
                     model.requestScreenRecordingPermission()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.macroidPrimary)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .accessibilityElement(children: .contain)
         } else if model.screenStreamActive {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Phone is viewing this Mac")
-                    .font(.subheadline.weight(.semibold))
-                Text(ScreenCapturePermissionCopy.streaming)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            MacroidNotice(
+                emphasis: .accent,
+                symbol: "eye",
+                title: "Phone is viewing this Mac",
+                message: ScreenCapturePermissionCopy.streaming
+            ) {
                 Button("Stop viewing") {
                     model.stopScreenViewFromHost()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.macroidPrimary)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .accessibilityElement(children: .contain)
         }
     }
 
     @ViewBuilder
     private var terminalStatusBanner: some View {
         if model.terminalCommandRunning {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Phone is running a command")
-                    .font(.subheadline.weight(.semibold))
-                Text(TerminalPermissionCopy.running)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let command = model.terminalCommandText, !command.isEmpty {
-                    Text(command)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+            MacroidNotice(
+                emphasis: .accent,
+                symbol: "terminal",
+                title: "Phone is running a command",
+                message: TerminalPermissionCopy.running
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let command = model.terminalCommandText, !command.isEmpty {
+                        Text(command)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button("Stop") {
+                        model.stopTerminalFromHost()
+                    }
+                    .buttonStyle(.macroidPrimary)
                 }
-                Button("Stop") {
-                    model.stopTerminalFromHost()
-                }
-                .buttonStyle(.borderedProminent)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .accessibilityElement(children: .contain)
         }
     }
 
-    private var controlsCard: some View {
-        MacroidCard {
-            VStack(alignment: .leading, spacing: 12) {
+    private var clipboardGroup: some View {
+        MacroidGroup("Clipboard and files") {
+            MacroidRow(title: "Auto-sync clipboard", subtitle: "Keep the Mac and phone clipboards in step.") {
                 Toggle(isOn: Binding(
                     get: { model.autoSync },
                     set: { model.setAutoSync($0) }
                 )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Auto-sync clipboard")
-                            .font(.subheadline.weight(.medium))
-                        Text("Keep the Mac and phone clipboards in step.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    EmptyView()
                 }
-                .toggleStyle(.switch)
+                .toggleStyle(MacroidSwitchStyle())
+                .accessibilityLabel("Auto-sync clipboard")
                 .accessibilityHint("Turns automatic clipboard sync on or off")
-
-                if !model.pairedPeers.isEmpty {
-                    primaryActions
-                }
             }
+            if !model.pairedPeers.isEmpty {
+                MacroidDivider()
+                primaryActions
+                    .padding(MacroidTheme.cardPadding)
+            }
+            quickActionsSummary
         }
     }
 
     private var primaryActions: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Button {
-                    Task { await model.pushClipboardNow() }
-                } label: {
-                    Label("Push Clipboard", systemImage: "doc.on.clipboard")
-                        .frame(maxWidth: .infinity)
-                }
-                .keyboardShortcut("p", modifiers: [.command])
-                .disabled(model.status == .tailscaleOffline)
-
-                Button {
-                    model.chooseAndSendFile()
-                } label: {
-                    Label("Send File…", systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity)
-                }
-                .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
+        HStack(spacing: 8) {
+            Button {
+                Task { await model.pushClipboardNow() }
+            } label: {
+                Label("Push", systemImage: "doc.on.clipboard")
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .keyboardShortcut("p", modifiers: [.command])
+            .disabled(model.status == .tailscaleOffline)
+            .help("Push clipboard to the phone")
+            .accessibilityLabel("Push Clipboard")
+
+            Button {
+                model.chooseAndSendFile()
+            } label: {
+                Label("Send File…", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
 
             Button {
                 beginFileExplorer()
@@ -311,29 +259,28 @@ struct MenuBarView: View {
                 Label("Phone Files…", systemImage: "folder")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
             .disabled(model.activePeer == nil)
             .accessibilityHint("Opens the phone file explorer")
         }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
+        .buttonStyle(.macroid)
     }
 
     @ViewBuilder
     private var quickActionsSummary: some View {
         let granted = QuickAction.allCases.filter { model.isActionAllowed($0) }
         if let summary = MenuBarPresentation.quickActionsSummary(grantedDisplayNames: granted.map(\.displayName)) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "bolt.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            MacroidDivider()
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "bolt")
                     .accessibilityHidden(true)
                 Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 4)
+            .font(.system(size: 11.5))
+            .foregroundStyle(MacroidTheme.secondaryText)
+            .padding(.horizontal, MacroidTheme.cardPadding)
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Quick actions. \(summary)")
         }
     }
@@ -350,44 +297,29 @@ struct MenuBarView: View {
     }
 
     private var fileHistorySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("File activity")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Clear") {
-                    model.clearFileHistory()
-                }
-                .buttonStyle(.borderless)
-                .disabled(model.fileHistory.isEmpty)
-                .accessibilityLabel("Clear file activity")
+        MacroidGroup("File activity") {
+            Button("Clear") {
+                model.clearFileHistory()
             }
+            .buttonStyle(.macroidLink)
+            .disabled(model.fileHistory.isEmpty)
+            .accessibilityLabel("Clear file activity")
+        } content: {
             if model.fileHistory.isEmpty {
-                Text("Sent and received files appear here.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                MacroidRow(title: "Nothing yet", subtitle: "Sent and received files appear here.")
             } else {
                 ForEach(model.fileHistory.prefix(8)) { entry in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: fileHistorySymbol(entry.kind))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 14)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.summary)
-                                .lineLimit(2)
-                            Text(TransferFormatting.stableTimestamp(entry.recordedAt))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
+                    if entry.id != model.fileHistory.first?.id {
+                        MacroidDivider()
                     }
+                    MacroidRow(
+                        symbol: fileHistorySymbol(entry.kind),
+                        title: entry.summary,
+                        subtitle: TransferFormatting.stableTimestamp(entry.recordedAt)
+                    )
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func fileHistorySymbol(_ kind: FileTransferHistoryEntry.Kind) -> String {
@@ -399,54 +331,49 @@ struct MenuBarView: View {
     }
 
     private var historySection: some View {
-        MacroidCard {
-            VStack(alignment: .leading, spacing: 10) {
-                MacroidSectionHeader("Recent") {
-                    Button("Clear") {
-                        model.clearHistory()
+        MacroidGroup("Recent") {
+            Button("Clear") {
+                model.clearHistory()
+            }
+            .buttonStyle(.macroidLink)
+            .disabled(model.history.isEmpty)
+            .accessibilityLabel("Clear clipboard history")
+        } content: {
+            if model.history.isEmpty {
+                MacroidEmptyState(
+                    symbol: "doc.on.clipboard",
+                    title: "No recent clips",
+                    message: "Synced items appear here. Sensitive clips are omitted."
+                )
+            } else {
+                ForEach(model.history.prefix(8)) { entry in
+                    if entry.id != model.history.first?.id {
+                        MacroidDivider()
                     }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .disabled(model.history.isEmpty)
-                    .accessibilityLabel("Clear clipboard history")
-                }
-
-                if model.history.isEmpty {
-                    MacroidEmptyState(
-                        symbol: "doc.on.clipboard",
-                        title: "No recent clips",
-                        message: "Synced items appear here. Sensitive clips are omitted."
-                    )
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(model.history.prefix(8)) { entry in
-                            Button {
-                                model.copyHistoryItem(entry)
-                            } label: {
-                                HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: historySymbol(for: entry))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 16)
-                                        .padding(.top, 2)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.preview)
-                                            .font(.callout)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                        Text(entry.recordedAt, style: .relative)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.vertical, 6)
-                                .padding(.horizontal, 4)
-                                .contentShape(Rectangle())
+                    Button {
+                        model.copyHistoryItem(entry)
+                    } label: {
+                        HStack(alignment: .center, spacing: 10) {
+                            Image(systemName: historySymbol(for: entry))
+                                .foregroundStyle(MacroidTheme.secondaryText)
+                                .frame(width: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.preview)
+                                    .font(.system(size: 13))
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                Text(entry.recordedAt, style: .relative)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(MacroidTheme.secondaryText)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Copy \(entry.preview)")
+                            Spacer(minLength: 0)
                         }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, MacroidTheme.cardPadding)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy \(entry.preview)")
                 }
             }
         }
@@ -462,15 +389,13 @@ struct MenuBarView: View {
                 Button("Pair New Device…") {
                     beginPairing()
                 }
-                .buttonStyle(.borderless)
-                .font(.caption)
+                .buttonStyle(.macroidLink)
             }
             Spacer()
             Button("Quit") {
                 NSApplication.shared.terminate(nil)
             }
-            .buttonStyle(.borderless)
-            .font(.caption)
+            .buttonStyle(.macroidLink)
             .keyboardShortcut("q", modifiers: [.command])
         }
         .padding(.top, 2)
@@ -489,36 +414,31 @@ struct MenuBarView: View {
     }
 }
 
-struct StatusBadge: View {
+struct StatusPill: View {
     let status: SyncStatus
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: status.badgeSymbol)
-                .font(.title3)
-                .foregroundStyle(color)
-                .symbolRenderingMode(.hierarchical)
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(status.title)
-                    .font(.headline)
-                Text(status.detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+        HStack(spacing: 5) {
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+            Text(status.title)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
         }
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.12), in: Capsule())
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Status \(status.title). \(status.detail)")
     }
 
     private var color: Color {
         switch status {
-        case .connected: return .green
-        case .waiting: return .orange
-        case .paused: return .secondary
-        case .tailscaleOffline: return .red
+        case .connected: return MacroidTheme.success
+        case .waiting: return MacroidTheme.warning
+        case .paused: return MacroidTheme.secondaryText
+        case .tailscaleOffline: return MacroidTheme.danger
         }
     }
 }
