@@ -22,7 +22,7 @@ struct MenuBarView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                headerBar
+                heroCard
                 statusNotice
                 screenPermissionBanner
                 terminalStatusBanner
@@ -30,7 +30,6 @@ struct MenuBarView: View {
                     onboardingCard
                 }
                 TransferSection()
-                deviceGroup
                 clipboardGroup
                 inlineStatusBanner
                 activitySection
@@ -48,30 +47,44 @@ struct MenuBarView: View {
         }
     }
 
-    private var headerBar: some View {
-        HStack(alignment: .center, spacing: 9) {
-            Image(systemName: model.menuBarSymbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 24, height: 24)
-                .background(MacroidTheme.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .accessibilityHidden(true)
-            Text("Macroid")
-                .font(.system(size: 14, weight: .semibold))
-            Spacer(minLength: 8)
-            StatusPill(status: model.status)
-            SettingsLink {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 13))
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+    /// Iteration 4: header, status and phone in one card.
+    private var heroCard: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 6) {
+                StatusPill(status: model.status)
+                Spacer()
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 13))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.macroidLink)
+                .help("Settings")
+                .accessibilityLabel("Settings")
+                .keyboardShortcut(",", modifiers: .command)
             }
-            .buttonStyle(.macroidLink)
-            .help("Settings")
-            .accessibilityLabel("Settings")
-            .keyboardShortcut(",", modifiers: .command)
+            Image(systemName: model.activePeer == nil ? "iphone.slash" : "iphone")
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(model.status == .connected ? MacroidTheme.accent : MacroidTheme.secondaryText)
+                .frame(width: 60, height: 60)
+                .background(MacroidTheme.accent.opacity(model.status == .connected ? 0.14 : 0.05), in: Circle())
+                .accessibilityHidden(true)
+            VStack(spacing: 2) {
+                Text(model.activePeer?.deviceName ?? "No phone paired")
+                    .font(.system(size: 16, weight: .semibold))
+                Text(model.activePeer?.displayHost ?? "Pair a phone to start clipboard sync.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(MacroidTheme.secondaryText)
+                Text("This Mac: \(model.tailscaleStatusLine)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(MacroidTheme.secondaryText.opacity(0.8))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
         }
-        .padding(.horizontal, 2)
+        .macroidCard()
     }
 
     /// The header pill names the state. Anything but connected also explains it.
@@ -84,32 +97,6 @@ struct MenuBarView: View {
                 title: model.status.title,
                 message: model.status.detail
             ) { EmptyView() }
-        }
-    }
-
-    private var deviceGroup: some View {
-        MacroidGroup {
-            if let peer = model.activePeer {
-                MacroidRow(symbol: "iphone", title: peer.deviceName, subtitle: peer.displayHost)
-            } else {
-                MacroidRow(symbol: "iphone.slash", title: "No phone paired", subtitle: "Pair a phone to start clipboard sync.")
-            }
-            MacroidDivider()
-            HStack(spacing: 10) {
-                Image(systemName: "laptopcomputer")
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                Text("This Mac")
-                Spacer(minLength: 8)
-                Text(model.tailscaleStatusLine)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-            }
-            .font(.system(size: 11.5))
-            .foregroundStyle(MacroidTheme.secondaryText)
-            .padding(.horizontal, MacroidTheme.cardPadding)
-            .padding(.vertical, 8)
         }
     }
 
