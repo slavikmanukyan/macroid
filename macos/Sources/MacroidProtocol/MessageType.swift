@@ -32,6 +32,13 @@ public enum MessageType: Hashable, Sendable, Codable {
     case screenControlStatus
     case screenPointer
     case screenKey
+    case fileDropAck
+    case fileList
+    case fileListResult
+    case filePull
+    case fileRename
+    case fileDelete
+    case fileMutateResult
     case custom(String)
 
     public var rawValue: String {
@@ -66,6 +73,13 @@ public enum MessageType: Hashable, Sendable, Codable {
         case .screenControlStatus: return "screen.control.status"
         case .screenPointer: return "screen.pointer"
         case .screenKey: return "screen.key"
+        case .fileDropAck: return "file.drop.ack"
+        case .fileList: return "file.list"
+        case .fileListResult: return "file.list.result"
+        case .filePull: return "file.pull"
+        case .fileRename: return "file.rename"
+        case .fileDelete: return "file.delete"
+        case .fileMutateResult: return "file.mutate.result"
         case .custom(let value): return value
         }
     }
@@ -102,6 +116,13 @@ public enum MessageType: Hashable, Sendable, Codable {
         case "screen.control.status": self = .screenControlStatus
         case "screen.pointer": self = .screenPointer
         case "screen.key": self = .screenKey
+        case "file.drop.ack": self = .fileDropAck
+        case "file.list": self = .fileList
+        case "file.list.result": self = .fileListResult
+        case "file.pull": self = .filePull
+        case "file.rename": self = .fileRename
+        case "file.delete": self = .fileDelete
+        case "file.mutate.result": self = .fileMutateResult
         default: self = .custom(rawValue)
         }
     }

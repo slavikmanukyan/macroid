@@ -38,6 +38,8 @@ final class AppModel {
     private(set) var fileDropProgress: FileDropProgress?
     private(set) var lastReceivedFileName: String?
     private(set) var lastReceivedFileURL: URL?
+    private(set) var lastDeliveredFileName: String?
+    private(set) var fileHistory: [FileTransferHistoryEntry] = []
     private(set) var peerSupportsFileDrop = false
     private(set) var peerSupportsScreenView = false
     private(set) var screenRecordingGranted = false
@@ -54,6 +56,18 @@ final class AppModel {
     private(set) var screenControlActive = false
     private(set) var screenControlStatusMessage: String?
     private(set) var allowScreenControl = false
+    private(set) var peerSupportsFileBrowse = false
+    private(set) var peerSupportsFileManage = false
+    private(set) var phoneBrowsePath = ""
+    private(set) var phoneFileEntries: [FileListEntry] = []
+    private(set) var phoneFileTree: [PhoneFileNode] = PhoneFileTree.roots(listings: [:], supportsBrowse: false)
+    private(set) var phoneBrowseError: String?
+    private(set) var phoneBrowseLoading = false
+    private var pendingPhonePullFilename: String?
+    private var phoneListings: [String: [FileListEntry]] = [:]
+    private var phoneListQueue: [String] = []
+    private var phoneListInFlight: String?
+    private var phonePullWaiters: [CheckedContinuation<URL?, Never>] = []
 
     var autoSync: Bool
     var serverPort: Int
@@ -95,6 +109,8 @@ final class AppModel {
 
     private var historyStore = ClipboardHistory()
     private var started = false
+    private var startInFlight = false
+    private var hostStartInFlight = false
     private var refreshTask: Task<Void, Never>?
     private var pairingExpiryTask: Task<Void, Never>?
     private var sessionEventTask: Task<Void, Never>?
@@ -116,6 +132,10 @@ final class AppModel {
     private var accessibilityControlPrompted = false
     private var lastPointerMoveAt: Date?
     private let pointerMoveMinInterval: TimeInterval = 0.030
+    private var lastDeliveredDismissTask: Task<Void, Never>?
+    private var pendingOutboundAck: (transferId: LowercaseUUID, filename: String)?
+    private var outboundAckTimeoutTask: Task<Void, Never>?
+    private var fileHistoryStore = FileTransferHistory.load()
 
     init(
         discovery: any TailscaleDiscovering,
@@ -204,6 +224,7 @@ final class AppModel {
         refreshScreenRecordingPermission()
         refreshAccessibilityPermission()
         recomputeStatus()
+        fileHistory = fileHistoryStore.entries
     }
 
     var menuBarSymbol: String {
@@ -257,11 +278,17 @@ final class AppModel {
     }
 
     func start() async {
+        if startInFlight {
+            while startInFlight {
+                await Task.yield()
+            }
+        }
         guard !started else {
             await refreshTailscale()
             await ensureHostRunning()
             return
         }
+        startInFlight = true
         started = true
         attachClipboardWatcher()
         await refreshTailscale()
@@ -274,6 +301,7 @@ final class AppModel {
         await requestNotificationAuthorizationIfNeeded()
         refreshScreenRecordingPermission()
         refreshAccessibilityPermission()
+        startInFlight = false
     }
 
     func refreshTailscale() async {
@@ -395,6 +423,8 @@ final class AppModel {
         if peerSupportsTerminal {
             Task { await self.publishTerminalIdleIfReady() }
         }
+        peerSupportsFileBrowse = peerCapabilities.contains(DeviceHello.fileBrowse)
+        peerSupportsFileManage = peerCapabilities.contains(DeviceHello.fileManage)
     }
 
     func handleInboundNotificationPost(_ post: NotificationPost, from peerId: LowercaseUUID? = nil) async {
@@ -1140,6 +1170,14 @@ final class AppModel {
     }
 
     private func ensureHostRunning() async {
+        if hostStartInFlight {
+            while hostStartInFlight {
+                await Task.yield()
+            }
+            return
+        }
+        hostStartInFlight = true
+        defer { hostStartInFlight = false }
         if hostBuilder == nil {
             await startServerIfPossible()
             return
@@ -1194,6 +1232,9 @@ final class AppModel {
         guard let server else { return }
         do {
             try await server.start()
+            if lastError == "The Tailscale host server could not start." {
+                lastError = nil
+            }
         } catch {
             lastError = "The Tailscale host server could not start."
         }
@@ -1440,6 +1481,193 @@ final class AppModel {
         return "Tailscale is unreachable."
     }
 
+    func refreshPhoneFiles() async {
+        guard sender != nil else {
+            phoneBrowseError = "Pair a phone before browsing files."
+            phoneFileEntries = []
+            phoneListings = [:]
+            rebuildPhoneFileTree()
+            return
+        }
+        if peerSessionActive && !peerSupportsFileBrowse {
+            phoneBrowseError = "Update the phone app to browse files. You can still upload with Send File."
+            phoneFileEntries = FileBrowsePath.roots.map { FileListEntry(name: $0, directory: true) }
+            phoneListings = [:]
+            rebuildPhoneFileTree()
+            return
+        }
+        phoneBrowseLoading = true
+        phoneBrowseError = nil
+        phoneListings = [:]
+        phoneListQueue = []
+        phoneListInFlight = nil
+        rebuildPhoneFileTree()
+        enqueuePhoneList("")
+        for root in FileBrowsePath.roots {
+            enqueuePhoneList(root)
+        }
+        await pumpPhoneListQueue()
+    }
+
+    func expandPhoneFolder(_ path: String) async {
+        guard peerSupportsFileBrowse else { return }
+        guard phoneListings[path] == nil else { return }
+        enqueuePhoneList(path)
+        await pumpPhoneListQueue()
+    }
+
+    func openPhoneFolder(_ name: String) async {
+        guard let next = FileBrowsePath.joining(phoneBrowsePath, name) else { return }
+        phoneBrowsePath = next
+        await expandPhoneFolder(next)
+    }
+
+    func openPhoneParentFolder() async {
+        phoneBrowsePath = FileBrowsePath.parent(of: phoneBrowsePath)
+        await expandPhoneFolder(phoneBrowsePath)
+    }
+
+    func downloadPhoneFile(_ entry: FileListEntry) async {
+        guard !entry.directory else { return }
+        guard let path = FileBrowsePath.joining(phoneBrowsePath, entry.name) else {
+            phoneBrowseError = "That filename is not allowed."
+            return
+        }
+        await downloadPhoneFile(at: path)
+    }
+
+    func downloadPhoneFile(at path: String) async {
+        guard let sanitized = FileBrowsePath.sanitize(path), sanitized.contains("/") else {
+            phoneBrowseError = "That filename is not allowed."
+            finishPhonePullWaiters(nil)
+            return
+        }
+        let filename = String(sanitized.split(separator: "/").last ?? "")
+        guard sender != nil else {
+            lastActionMessage = "Pair a phone before downloading a file."
+            finishPhonePullWaiters(nil)
+            return
+        }
+        if peerSessionActive && !peerSupportsFileBrowse {
+            lastActionMessage = "Update the phone app to download files from the explorer."
+            finishPhonePullWaiters(nil)
+            return
+        }
+        pendingPhonePullFilename = filename
+        do {
+            try await sendFileDropEnvelope(type: .filePull, payload: FilePullRequest(path: sanitized))
+            lastActionMessage = "Downloading \(filename) from the phone."
+            lastError = nil
+        } catch {
+            pendingPhonePullFilename = nil
+            lastError = "Could not start the download."
+            finishPhonePullWaiters(nil)
+        }
+    }
+
+    func pullPhoneFileForDrag(path: String) async -> URL? {
+        if let existing = lastReceivedFileURL,
+           existing.lastPathComponent == URL(fileURLWithPath: path).lastPathComponent,
+           FileManager.default.fileExists(atPath: existing.path) {
+            return existing
+        }
+        await downloadPhoneFile(at: path)
+        if lastError != nil || phoneBrowseError != nil {
+            return nil
+        }
+        return await withCheckedContinuation { continuation in
+            phonePullWaiters.append(continuation)
+        }
+    }
+
+    func openPhoneItem(_ node: PhoneFileNode) async {
+        if node.directory {
+            phoneBrowsePath = node.path
+            await expandPhoneFolder(node.path)
+            return
+        }
+        let url = await pullPhoneFileForOpen(path: node.path)
+        if let url {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func renamePhoneItem(path: String, newName: String) async {
+        guard canManage(path) else { return }
+        guard let sanitizedName = FileNameSanitizer.sanitize(newName) else {
+            phoneBrowseError = "That filename is not allowed."
+            return
+        }
+        do {
+            try await sendFileDropEnvelope(
+                type: .fileRename,
+                payload: FileRenameRequest(path: path, newName: sanitizedName)
+            )
+            lastActionMessage = "Renaming \(URL(fileURLWithPath: path).lastPathComponent)…"
+            lastError = nil
+        } catch {
+            lastError = "Could not rename that item."
+        }
+    }
+
+    func deletePhoneItem(path: String) async {
+        guard canManage(path) else { return }
+        do {
+            try await sendFileDropEnvelope(type: .fileDelete, payload: FileDeleteRequest(path: path))
+            lastActionMessage = "Deleting \(URL(fileURLWithPath: path).lastPathComponent)…"
+            lastError = nil
+        } catch {
+            lastError = "Could not delete that item."
+        }
+    }
+
+    private func canManage(_ path: String) -> Bool {
+        guard let sanitized = FileBrowsePath.sanitize(path), sanitized.contains("/") else {
+            phoneBrowseError = "The phone folders themselves cannot be renamed or deleted."
+            return false
+        }
+        guard sender != nil else {
+            lastActionMessage = "Pair a phone before changing files."
+            return false
+        }
+        if peerSessionActive && !peerSupportsFileManage {
+            lastActionMessage = "Update the phone app to rename or delete files."
+            return false
+        }
+        return true
+    }
+
+    private func waitForPulledFile(named filename: String) async -> URL? {
+        if lastError != nil { return nil }
+        if let url = lastReceivedFileURL,
+           url.lastPathComponent == filename,
+           FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+        return await waitForNextPulledFile()
+    }
+
+    /// Always download a fresh copy, then return the saved file so it can be opened.
+    private func pullPhoneFileForOpen(path: String) async -> URL? {
+        async let pulled = waitForNextPulledFile()
+        await downloadPhoneFile(at: path)
+        if pendingPhonePullFilename == nil {
+            finishPhonePullWaiters(nil)
+        }
+        return await pulled
+    }
+
+    private func waitForNextPulledFile() async -> URL? {
+        await withCheckedContinuation { continuation in
+            phonePullWaiters.append(continuation)
+        }
+    }
+
+    private func selectedClearPhoneBrowse() {
+        phoneFileEntries = []
+        phoneBrowseError = nil
+    }
+
     func chooseAndSendFile() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -1450,7 +1678,27 @@ final class AppModel {
         Task { await sendFile(at: url) }
     }
 
+    func sendSelectedFiles(_ urls: [URL]) async {
+        let files = SendToPhoneSelection.uniqueExistingFiles(urls)
+        guard let url = files.first else {
+            lastError = "Select a file to send to the phone."
+            lastActionMessage = nil
+            return
+        }
+        await sendFile(at: url)
+        if files.count > 1, lastError == nil {
+            lastActionMessage = "Offered \(url.lastPathComponent) to the paired phone. Macroid sends one file at a time."
+        }
+    }
+
     func sendFile(at url: URL) async {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              !isDirectory.boolValue
+        else {
+            lastError = "Choose a file, not a folder."
+            return
+        }
         guard sender != nil else {
             lastActionMessage = "Pair a phone before sending a file."
             return
@@ -1492,12 +1740,16 @@ final class AppModel {
 
     func declineIncomingFileDrop() async {
         let transferId = pendingFileDrop?.offer.transferId.description
+        let filename = pendingFileDrop?.sanitizedFilename
         do {
             let decline = try fileDrop.decline()
             pendingFileDrop = nil
             await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try await sendFileDropEnvelope(type: .fileDropAccept, payload: decline)
             lastActionMessage = "Declined the incoming file."
+            if let filename {
+                recordFileHistory(filename: filename, kind: .declined)
+            }
         } catch {
             lastError = "Could not decline the incoming file."
         }
@@ -1505,12 +1757,18 @@ final class AppModel {
 
     func cancelFileDrop() async {
         let transferId = pendingFileDrop?.offer.transferId.description
+        let filename = pendingFileDrop?.sanitizedFilename
+            ?? fileDrop.outboundProgress?.filename
+            ?? fileDrop.inboundProgress?.filename
         if let cancel = fileDrop.cancelOutbound() ?? fileDrop.cancelInbound() {
             pendingFileDrop = nil
             fileDropProgress = nil
             await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: transferId)
             try? await sendFileDropEnvelope(type: .fileDropCancel, payload: cancel)
             lastActionMessage = "File transfer cancelled."
+            if let filename {
+                recordFileHistory(filename: filename, kind: .cancelled)
+            }
         }
     }
 
@@ -1543,12 +1801,187 @@ final class AppModel {
                 pendingFileDrop = fileDrop.pendingIncoming
                 fileDropProgress = fileDrop.inboundProgress ?? fileDrop.outboundProgress
                 lastActionMessage = "The peer cancelled the file transfer."
+                finishPhonePullWaiters(nil)
                 if pendingFileDrop == nil {
                     await fileDropNotificationPresenter.dismissIncomingFileDrop(matching: cancel.transferId.description)
                 }
             }
+        case .fileListResult:
+            handleFileListResult(envelope)
+        case .fileMutateResult:
+            await handleFileMutateResult(envelope)
+        case .fileDropAck:
+            await handleFileDropAck(envelope)
         default:
             return
+        }
+    }
+
+    private func handleFileDropAck(_ envelope: AnyEnvelope) async {
+        guard let ack = try? EnvelopePayload.decode(FileDropAck.self, from: envelope) else { return }
+        guard let pending = pendingOutboundAck, pending.transferId == ack.transferId else { return }
+        outboundAckTimeoutTask?.cancel()
+        outboundAckTimeoutTask = nil
+        pendingOutboundAck = nil
+        let filename = FileNameSanitizer.sanitize(ack.filename) ?? pending.filename
+        noteDeliveredFile(filename)
+        lastActionMessage = "The phone received \(filename)."
+        lastError = nil
+        recordFileHistory(filename: filename, kind: .delivered)
+        await fileDropNotificationPresenter.presentTransferStatus(
+            title: "File received",
+            body: "The phone received \(filename)."
+        )
+    }
+
+    private func handleFileListResult(_ envelope: AnyEnvelope) {
+        guard let result = try? EnvelopePayload.decode(FileListResult.self, from: envelope) else {
+            phoneBrowseError = "The phone sent an invalid file listing."
+            finishPhonePullWaiters(nil)
+            finishPhoneListRequest()
+            return
+        }
+        guard let path = FileBrowsePath.sanitize(result.path) else {
+            phoneBrowseError = "The phone sent an invalid file listing."
+            finishPhonePullWaiters(nil)
+            finishPhoneListRequest()
+            return
+        }
+        if let error = result.error, !error.isEmpty {
+            phoneBrowseError = browseErrorMessage(error)
+            if pendingPhonePullFilename != nil || !phonePullWaiters.isEmpty {
+                pendingPhonePullFilename = nil
+                finishPhonePullWaiters(nil)
+            }
+            finishPhoneListRequest()
+            return
+        } else if path == phoneBrowsePath || path.isEmpty {
+            phoneBrowseError = nil
+        }
+        let entries = result.entries.compactMap { entry -> FileListEntry? in
+            guard let name = FileNameSanitizer.sanitize(entry.name) else { return nil }
+            return FileListEntry(
+                name: name,
+                directory: entry.directory,
+                byteLength: entry.byteLength,
+                modifiedAt: entry.modifiedAt
+            )
+        }
+        phoneListings[path] = entries
+        if path == phoneBrowsePath || path.isEmpty {
+            phoneFileEntries = entries
+        }
+        if path.isEmpty {
+            for entry in entries where entry.directory {
+                enqueuePhoneList(entry.name)
+            }
+        } else {
+            for entry in entries where entry.directory {
+                if let child = FileBrowsePath.joining(path, entry.name) {
+                    enqueuePhoneList(child)
+                }
+            }
+        }
+        rebuildPhoneFileTree()
+        finishPhoneListRequest()
+    }
+
+    private func enqueuePhoneList(_ path: String) {
+        guard let sanitized = FileBrowsePath.sanitize(path) else { return }
+        if phoneListInFlight == sanitized { return }
+        if phoneListQueue.contains(sanitized) { return }
+        if phoneListings[sanitized] != nil { return }
+        phoneListQueue.append(sanitized)
+    }
+
+    private func pumpPhoneListQueue() async {
+        guard phoneListInFlight == nil else { return }
+        guard !phoneListQueue.isEmpty else {
+            phoneBrowseLoading = false
+            return
+        }
+        let path = phoneListQueue.removeFirst()
+        phoneListInFlight = path
+        phoneBrowseLoading = true
+        do {
+            try await sendFileDropEnvelope(type: .fileList, payload: FileListRequest(path: path))
+        } catch {
+            phoneBrowseLoading = false
+            phoneListInFlight = nil
+            phoneBrowseError = "Could not list files on the phone."
+        }
+    }
+
+    private func finishPhoneListRequest() {
+        phoneListInFlight = nil
+        Task { await pumpPhoneListQueue() }
+    }
+
+    private func rebuildPhoneFileTree() {
+        phoneFileTree = PhoneFileTree.roots(
+            listings: phoneListings,
+            supportsBrowse: peerSupportsFileBrowse
+        )
+    }
+
+    private func finishPhonePullWaiters(_ url: URL?) {
+        let waiters = phonePullWaiters
+        phonePullWaiters.removeAll()
+        waiters.forEach { $0.resume(returning: url) }
+    }
+
+    private func handleFileMutateResult(_ envelope: AnyEnvelope) async {
+        guard let result = try? EnvelopePayload.decode(FileMutateResult.self, from: envelope) else {
+            phoneBrowseError = "The phone sent an invalid file change result."
+            return
+        }
+        if result.ok {
+            phoneBrowseError = nil
+            lastError = nil
+            let name = URL(fileURLWithPath: result.newPath ?? result.path).lastPathComponent
+            lastActionMessage = result.newPath == nil
+                ? "Deleted \(URL(fileURLWithPath: result.path).lastPathComponent)."
+                : "Renamed to \(name)."
+            await refreshPhoneFiles()
+        } else {
+            phoneBrowseError = mutateErrorMessage(result.error)
+        }
+    }
+
+    private func mutateErrorMessage(_ error: String?) -> String {
+        switch error {
+        case "invalid_path":
+            return "That path is not available."
+        case "invalid_name":
+            return "That filename is not allowed."
+        case "not_found":
+            return "The phone could not find that item."
+        case "exists":
+            return "An item with that name already exists."
+        case "permission":
+            return "The phone did not allow that file change."
+        case "unsupported":
+            return "Update the phone app to rename or delete files."
+        default:
+            return "The phone could not change that item."
+        }
+    }
+
+    private func browseErrorMessage(_ error: String) -> String {
+        switch error {
+        case "invalid_path":
+            return "That folder is not available."
+        case "not_found":
+            pendingPhonePullFilename = nil
+            return "The phone could not find that file."
+        case "too_large":
+            pendingPhonePullFilename = nil
+            return "Files larger than 256 MiB cannot be downloaded."
+        case "busy":
+            pendingPhonePullFilename = nil
+            return "A file transfer is already in progress."
+        default:
+            return "The phone could not complete that file request."
         }
     }
 
@@ -1560,10 +1993,20 @@ final class AppModel {
             ?? "Paired device"
         do {
             pendingFileDrop = try fileDrop.handleOffer(offer, senderName: senderName)
+            if let pending = pendingFileDrop,
+               let pulled = pendingPhonePullFilename,
+               pending.sanitizedFilename == pulled {
+                pendingPhonePullFilename = nil
+                lastActionMessage = "Downloading \(pending.sanitizedFilename) from the phone."
+                await acceptIncomingFileDrop()
+                return
+            }
             lastActionMessage = "Incoming file \(pendingFileDrop?.sanitizedFilename ?? offer.filename) needs confirmation."
             if let pending = pendingFileDrop {
                 await fileDropNotificationPresenter.requestAuthorization()
                 guard pendingFileDrop?.offer.transferId == offer.transferId else { return }
+                // Present even when authorization failed so the Mac still asks
+                // before any bytes are written.
                 await fileDropNotificationPresenter.presentIncomingFileDrop(
                     IncomingFileDropNotification(
                         transferId: pending.offer.transferId.description,
@@ -1611,6 +2054,7 @@ final class AppModel {
         guard let accept = try? EnvelopePayload.decode(FileDropAccept.self, from: envelope) else {
             return
         }
+        let outboundName = fileDrop.outboundOffer?.filename
         do {
             try fileDrop.handleAccept(accept)
             fileDropProgress = fileDrop.outboundProgress
@@ -1618,9 +2062,15 @@ final class AppModel {
         } catch FileDropError.cancelled {
             fileDropProgress = nil
             lastActionMessage = "The phone declined the file."
+            if let outboundName {
+                recordFileHistory(filename: outboundName, kind: .declined)
+            }
         } catch {
             fileDropProgress = nil
             lastError = "File transfer failed after the peer responded."
+            if let outboundName {
+                recordFileHistory(filename: outboundName, kind: .failed)
+            }
         }
     }
 
@@ -1658,13 +2108,25 @@ final class AppModel {
             let saved = try await fileDrop.completeInbound(complete)
             fileDropProgress = nil
             noteReceivedFile(saved)
-            lastActionMessage = "Saved \(saved.lastPathComponent) to Downloads."
+            finishPhonePullWaiters(saved)
+            lastActionMessage = "Received \(saved.lastPathComponent) and saved it to Downloads."
             lastError = nil
+            recordFileHistory(filename: saved.lastPathComponent, kind: .received)
+            try? await sendFileDropEnvelope(
+                type: .fileDropAck,
+                payload: FileDropAck(transferId: complete.transferId, filename: saved.lastPathComponent)
+            )
+            await fileDropNotificationPresenter.presentTransferStatus(
+                title: "File received",
+                body: "Saved \(saved.lastPathComponent) to Downloads."
+            )
         } catch FileDropError.cancelled {
             fileDropProgress = fileDrop.inboundProgress ?? fileDrop.outboundProgress
+            finishPhonePullWaiters(nil)
         } catch {
             fileDropProgress = nil
             lastError = "The received file failed SHA-256 verification and was discarded."
+            finishPhonePullWaiters(nil)
         }
     }
 
@@ -1706,10 +2168,49 @@ final class AppModel {
             try await sendFileDropEnvelope(type: .fileDropChunk, payload: chunk)
             fileDropProgress = fileDrop.outboundProgress
         }
+        let filename = fileDrop.outboundOffer?.filename ?? "file"
         let complete = try fileDrop.completeMessage()
         try await sendFileDropEnvelope(type: .fileDropComplete, payload: complete)
         fileDropProgress = nil
-        lastActionMessage = "File sent."
+        pendingOutboundAck = (complete.transferId, filename)
+        lastActionMessage = "Sent \(filename). Waiting for the phone to confirm."
+        recordFileHistory(filename: filename, kind: .sent)
+        outboundAckTimeoutTask?.cancel()
+        outboundAckTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.noteOutboundAckTimedOut(transferId: complete.transferId, filename: filename)
+        }
+    }
+
+    private func noteOutboundAckTimedOut(transferId: LowercaseUUID, filename: String) {
+        guard pendingOutboundAck?.transferId == transferId else { return }
+        pendingOutboundAck = nil
+        lastActionMessage = "Sent \(filename)."
+    }
+
+    func clearFileHistory() {
+        fileHistoryStore.clear()
+        fileHistoryStore.save()
+        fileHistory = []
+    }
+
+    private func recordFileHistory(filename: String, kind: FileTransferHistoryEntry.Kind) {
+        fileHistoryStore.record(filename: filename, kind: kind)
+        fileHistoryStore.save()
+        fileHistory = fileHistoryStore.entries
+    }
+
+    private func noteDeliveredFile(_ filename: String) {
+        lastDeliveredDismissTask?.cancel()
+        lastDeliveredFileName = filename
+        let delay = fileDropCompletionDismissDelay
+        lastDeliveredDismissTask = Task { [weak self] in
+            let nanoseconds = UInt64(max(0, delay) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanoseconds)
+            guard !Task.isCancelled else { return }
+            self?.lastDeliveredFileName = nil
+        }
     }
 
     private func resumeOutboundFileDropIfNeeded() async {

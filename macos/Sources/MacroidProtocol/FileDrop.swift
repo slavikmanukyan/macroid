@@ -121,6 +121,17 @@ public struct FileDropCancel: Codable, Sendable, Equatable {
     }
 }
 
+/// Receiver confirmation that a completed drop was verified and saved.
+public struct FileDropAck: Codable, Sendable, Equatable {
+    public var transferId: LowercaseUUID
+    public var filename: String
+
+    public init(transferId: LowercaseUUID, filename: String) {
+        self.transferId = transferId
+        self.filename = filename
+    }
+}
+
 public enum FileDropDigest: Sendable {
     public static func sha256(of data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

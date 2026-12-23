@@ -19,6 +19,26 @@ enum TransferFormatting {
         "\(fileSize(byteLength)) from \(senderName)"
     }
 
+    /// Clock time that stays still. File activity must not tick every second.
+    static func stableTimestamp(
+        _ date: Date,
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        if calendar.isDate(date, inSameDayAs: now) {
+            formatter.dateStyle = .none
+            formatter.timeStyle = .short
+        } else {
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .short
+        }
+        return formatter.string(from: date)
+    }
+
     /// SF Symbol for a filename extension. Unknown types fall back to `doc`.
     static func symbolName(forFilename filename: String) -> String {
         let ext = (filename as NSString).pathExtension.lowercased()

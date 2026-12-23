@@ -78,7 +78,9 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         websocket.maximumMessageSize = configuration.maxFrameBytes
         _ = websocket
 
-        let listener = try NWListener(using: parameters, on: port)
+        // The listen port already lives on requiredLocalEndpoint. Passing that
+        // same fixed port to NWListener fails with POSIX EINVAL on macOS.
+        let listener = try NWListener(using: parameters, on: .any)
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else {
                 connection.cancel()

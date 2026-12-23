@@ -36,7 +36,7 @@ final class FileDropReceiveTests: XCTestCase {
         await model.dispatchFileDrop(try envelope(type: .fileDropComplete, payload: prepared.complete))
 
         XCTAssertEqual(model.lastReceivedFileName, "hello.txt")
-        XCTAssertEqual(model.lastActionMessage, "Saved hello.txt to Downloads.")
+        XCTAssertEqual(model.lastActionMessage, "Received hello.txt and saved it to Downloads.")
         XCTAssertNil(model.fileDropProgress)
         XCTAssertNil(model.lastError)
         let saved = downloads.appendingPathComponent("hello.txt")

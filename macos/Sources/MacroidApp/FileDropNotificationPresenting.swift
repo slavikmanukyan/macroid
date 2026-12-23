@@ -22,12 +22,15 @@ protocol FileDropNotificationPresenting: AnyObject, Sendable {
     func requestAuthorization() async
     func presentIncomingFileDrop(_ offer: IncomingFileDropNotification) async
     func dismissIncomingFileDrop(matching transferId: String?) async
+    func presentTransferStatus(title: String, body: String) async
 }
 
 extension FileDropNotificationPresenting {
     func dismissIncomingFileDrop() async {
         await dismissIncomingFileDrop(matching: nil)
     }
+
+    func presentTransferStatus(title: String, body: String) async {}
 }
 
 enum FileDropNotificationAction {

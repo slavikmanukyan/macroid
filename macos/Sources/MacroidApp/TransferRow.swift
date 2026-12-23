@@ -17,6 +17,7 @@ struct TransferSection: View {
             || model.fileDropProgress != nil
             || model.mediaProgress != nil
             || model.lastReceivedFileName != nil
+            || model.lastDeliveredFileName != nil
     }
 
     private var transferStack: some View {
@@ -57,9 +58,17 @@ struct TransferSection: View {
                 if let name = model.lastReceivedFileName {
                     TransferCompletionChip(
                         filename: name,
+                        message: "Received \(name) and saved it to Downloads",
                         onShowInFinder: { model.revealLastReceivedFile() }
                     )
                 }
+            }
+            if let name = model.lastDeliveredFileName {
+                TransferCompletionChip(
+                    filename: name,
+                    message: "The phone received \(name)",
+                    onShowInFinder: nil
+                )
             }
         }
     }
@@ -158,23 +167,26 @@ struct TransferRow: View {
 
 struct TransferCompletionChip: View {
     let filename: String
-    let onShowInFinder: () -> Void
+    var message: String? = nil
+    var onShowInFinder: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-            Text("Saved \(filename) to Downloads")
+            Text(message ?? "Saved \(filename) to Downloads")
                 .font(.caption)
                 .lineLimit(2)
             Spacer(minLength: 0)
-            Button("Show in Finder", action: onShowInFinder)
-                .buttonStyle(.borderless)
-                .font(.caption)
+            if let onShowInFinder {
+                Button("Show in Finder", action: onShowInFinder)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+            }
         }
         .padding(10)
         .background(MacroidTheme.successFill, in: RoundedRectangle(cornerRadius: MacroidTheme.controlRadius, style: .continuous))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Saved \(filename) to Downloads")
+        .accessibilityLabel(message ?? "Saved \(filename) to Downloads")
     }
 }

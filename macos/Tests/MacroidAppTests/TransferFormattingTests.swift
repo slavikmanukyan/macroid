@@ -48,6 +48,29 @@ final class TransferFormattingTests: XCTestCase {
         XCTAssertFalse(entry.preview.contains("4096 bytes"))
     }
 
+    func testStableTimestampDoesNotUseLiveRelativeCopy() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = Date(timeIntervalSince1970: 1_766_234_400)
+        let earlier = now.addingTimeInterval(-30)
+        let formatted = TransferFormatting.stableTimestamp(
+            earlier,
+            now: now,
+            calendar: calendar,
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        XCTAssertFalse(formatted.localizedCaseInsensitiveContains("sec"))
+        XCTAssertFalse(formatted.localizedCaseInsensitiveContains("ago"))
+        XCTAssertEqual(
+            formatted,
+            TransferFormatting.stableTimestamp(
+                earlier,
+                now: now.addingTimeInterval(5),
+                calendar: calendar,
+                locale: Locale(identifier: "en_US_POSIX")
+            )
+        )
+    }
+
     func testIncomingNotificationCopyIsReadable() {
         let offer = IncomingFileDropNotification(
             transferId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

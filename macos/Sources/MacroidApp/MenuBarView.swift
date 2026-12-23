@@ -23,6 +23,7 @@ struct MenuBarView: View {
                 controlsCard
                 quickActionsSummary
                 inlineStatusBanner
+                fileHistorySection
                 historySection
                 footer
             }
@@ -282,23 +283,36 @@ struct MenuBarView: View {
     }
 
     private var primaryActions: some View {
-        HStack(spacing: 8) {
-            Button {
-                Task { await model.pushClipboardNow() }
-            } label: {
-                Label("Push Clipboard", systemImage: "doc.on.clipboard")
-                    .frame(maxWidth: .infinity)
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    Task { await model.pushClipboardNow() }
+                } label: {
+                    Label("Push Clipboard", systemImage: "doc.on.clipboard")
+                        .frame(maxWidth: .infinity)
+                }
+                .keyboardShortcut("p", modifiers: [.command])
+                .disabled(model.status == .tailscaleOffline)
+
+                Button {
+                    model.chooseAndSendFile()
+                } label: {
+                    Label("Send File…", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
             }
-            .keyboardShortcut("p", modifiers: [.command])
-            .disabled(model.status == .tailscaleOffline)
+            .buttonStyle(.bordered)
 
             Button {
-                model.chooseAndSendFile()
+                beginFileExplorer()
             } label: {
-                Label("Send File…", systemImage: "square.and.arrow.up")
+                Label("Phone Files…", systemImage: "folder")
                     .frame(maxWidth: .infinity)
             }
-            .disabled(model.status == .tailscaleOffline || model.activePeer == nil)
+            .buttonStyle(.bordered)
+            .disabled(model.activePeer == nil)
+            .accessibilityHint("Opens the phone file explorer")
         }
         .buttonStyle(.bordered)
         .controlSize(.regular)
@@ -331,6 +345,55 @@ struct MenuBarView: View {
             lastQuickActionMessage: model.lastQuickActionMessage
         ) {
             MacroidStatusBanner(text: status.text, isError: status.isError)
+        }
+    }
+
+    private var fileHistorySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("File activity")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Clear") {
+                    model.clearFileHistory()
+                }
+                .buttonStyle(.borderless)
+                .disabled(model.fileHistory.isEmpty)
+                .accessibilityLabel("Clear file activity")
+            }
+            if model.fileHistory.isEmpty {
+                Text("Sent and received files appear here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(model.fileHistory.prefix(8)) { entry in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: fileHistorySymbol(entry.kind))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 14)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.summary)
+                                .lineLimit(2)
+                            Text(TransferFormatting.stableTimestamp(entry.recordedAt))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func fileHistorySymbol(_ kind: FileTransferHistoryEntry.Kind) -> String {
+        switch kind {
+        case .received: return "arrow.down.circle"
+        case .sent, .delivered: return "arrow.up.circle"
+        case .declined, .cancelled, .failed: return "xmark.circle"
         }
     }
 
@@ -416,6 +479,12 @@ struct MenuBarView: View {
         NSApp.activate(ignoringOtherApps: true)
         openWindow(id: AppWindowID.pairing)
         Task { await model.beginPairing() }
+    }
+
+    private func beginFileExplorer() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: AppWindowID.files)
+        Task { await model.refreshPhoneFiles() }
     }
 }
 

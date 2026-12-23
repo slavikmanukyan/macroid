@@ -11,6 +11,8 @@ final class ConstantsSmokeTests: XCTestCase {
         XCTAssertEqual(MacroidConstants.maxFrameBytes, 2_621_440)
         XCTAssertEqual(MacroidConstants.maxFileDropBytes, 268_435_456)
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("file.drop"))
+        XCTAssertTrue(DeviceHello.v1Capabilities.contains("file.browse"))
+        XCTAssertTrue(DeviceHello.v1Capabilities.contains("file.manage"))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("notification.mirror"))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("action.invoke"))
         XCTAssertTrue(DeviceHello.v1Capabilities.contains("screen.view"))

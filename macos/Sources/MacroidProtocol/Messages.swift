@@ -60,6 +60,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.sensitive",
         "clipboard.text",
         "file.drop",
+        "file.browse",
+        "file.manage",
         "notification.mirror",
         "screen.control",
         "screen.view",
@@ -74,6 +76,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
         "clipboard.sensitive",
         "clipboard.text",
         "file.drop",
+        "file.browse",
+        "file.manage",
         "notification.mirror",
         "screen.control",
         "screen.view",
@@ -84,6 +88,8 @@ public struct DeviceHello: Codable, Sendable, Equatable {
     public static let screenView = "screen.view"
     public static let screenControl = "screen.control"
     public static let terminalShell = "terminal.shell"
+    public static let fileBrowse = "file.browse"
+    public static let fileManage = "file.manage"
 }
 
 public struct ClipboardUpdate: Codable, Sendable, Equatable {
