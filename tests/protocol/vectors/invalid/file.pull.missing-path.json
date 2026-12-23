@@ -1,0 +1,7 @@
+{
+  "id": "file-pull-missing-path",
+  "description": "file.pull requires a path.",
+  "schema": "file.pull",
+  "expect": "schema_invalid",
+  "document": {}
+}

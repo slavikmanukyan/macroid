@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/file.list.json",
+  "title": "file.list payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["path"],
+  "properties": {
+    "path": {
+      "type": "string",
+      "maxLength": 512
+    }
+  }
+}

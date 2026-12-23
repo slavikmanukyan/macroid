@@ -1,0 +1,10 @@
+{
+  "id": "file-rename-downloads",
+  "description": "Mac asks the phone to rename Downloads/hello.txt.",
+  "schema": "file.rename",
+  "expect": "valid",
+  "document": {
+    "path": "Downloads/hello.txt",
+    "newName": "notes.txt"
+  }
+}

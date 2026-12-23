@@ -1,0 +1,9 @@
+{
+  "id": "file-pull-downloads",
+  "description": "Mac asks the phone to send Downloads/hello.txt with file.drop.",
+  "schema": "file.pull",
+  "expect": "valid",
+  "document": {
+    "path": "Downloads/hello.txt"
+  }
+}

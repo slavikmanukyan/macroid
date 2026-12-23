@@ -1,0 +1,9 @@
+{
+  "id": "file-rename-missing-name",
+  "description": "file.rename requires newName.",
+  "schema": "file.rename",
+  "expect": "schema_invalid",
+  "document": {
+    "path": "Downloads/hello.txt"
+  }
+}

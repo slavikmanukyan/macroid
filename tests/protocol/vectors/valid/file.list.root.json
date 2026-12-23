@@ -1,0 +1,9 @@
+{
+  "id": "file-list-root",
+  "description": "Mac asks the phone to list the browse root.",
+  "schema": "file.list",
+  "expect": "valid",
+  "document": {
+    "path": ""
+  }
+}

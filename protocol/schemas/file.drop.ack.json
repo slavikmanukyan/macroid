@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/file.drop.ack.json",
+  "title": "file.drop.ack payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["transferId", "filename"],
+  "properties": {
+    "transferId": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/uuid"
+    },
+    "filename": {
+      "$ref": "https://macroid.dev/protocol/schemas/defs.json#/$defs/dropFilename"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macroid.dev/protocol/schemas/file.mutate.result.json",
+  "title": "file.mutate.result payload",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["path", "ok"],
+  "properties": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "error": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "newPath": {
+      "type": "string",
+      "maxLength": 512
+    }
+  }
+}

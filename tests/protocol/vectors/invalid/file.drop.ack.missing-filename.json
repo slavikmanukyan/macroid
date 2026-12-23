@@ -1,0 +1,9 @@
+{
+  "id": "file-drop-ack-missing-filename",
+  "description": "file.drop.ack requires the saved filename.",
+  "schema": "file.drop.ack",
+  "expect": "schema_invalid",
+  "document": {
+    "transferId": "11111111-1111-4111-8111-111111111101"
+  }
+}

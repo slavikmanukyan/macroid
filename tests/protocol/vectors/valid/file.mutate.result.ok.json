@@ -1,0 +1,11 @@
+{
+  "id": "file-mutate-result-ok",
+  "description": "Phone reports a successful rename.",
+  "schema": "file.mutate.result",
+  "expect": "valid",
+  "document": {
+    "path": "Downloads/hello.txt",
+    "ok": true,
+    "newPath": "Downloads/notes.txt"
+  }
+}

@@ -206,6 +206,13 @@ v1 registered types:
 | `screen.control.status` | macOS → Android | [`screen.control.status.json`](schemas/screen.control.status.json) |
 | `screen.pointer` | Android → macOS | [`screen.pointer.json`](schemas/screen.pointer.json) |
 | `screen.key` | Android → macOS | [`screen.key.json`](schemas/screen.key.json) |
+| `file.drop.ack` | both | [`file.drop.ack.json`](schemas/file.drop.ack.json) |
+| `file.list` | Mac → Android | [`file.list.json`](schemas/file.list.json) |
+| `file.list.result` | Android → Mac | [`file.list.result.json`](schemas/file.list.result.json) |
+| `file.pull` | Mac → Android | [`file.pull.json`](schemas/file.pull.json) |
+| `file.rename` | Mac → Android | [`file.rename.json`](schemas/file.rename.json) |
+| `file.delete` | Mac → Android | [`file.delete.json`](schemas/file.delete.json) |
+| `file.mutate.result` | Android → Mac | [`file.mutate.result.json`](schemas/file.mutate.result.json) |
 
 Unknown `type` values: the receiver MUST ignore the envelope (do not close). Dispatch is by **namespace** (`clipboard`, `device`, `file`, …) so feature modules can register independently. This is how v1 peers stay compatible when a v1.1 peer sends `clipboard.image` or `file.drop.offer`.
 
@@ -263,6 +270,8 @@ v1 capability tokens:
 | `clipboard.image` | Send/receive `clipboard.image` / `clipboard.image.cancel` (v1.1). |
 | `clipboard.html` | Send/receive optional `html` / `rtf` on `clipboard.update` (v1.1). |
 | `file.drop` | Send/receive `file.drop.*` on the same WebSocket. |
+| `file.browse` | List phone files with `file.list` / `file.list.result` and request a download with `file.pull`. |
+| `file.manage` | Rename or delete a listed phone file with `file.rename` / `file.delete`. The phone replies with `file.mutate.result`. |
 | `notification.mirror` | Send/receive `notification.post`, `notification.dismiss`, and `notification.action`. |
 | `action.invoke` | Send/receive `action.invoke` / `action.result` for the allowlisted catalog. |
 | `screen.view` | Send/receive `screen.start` / `screen.stop` / `screen.status` / `screen.frame` for a Mac screen stream. |
@@ -284,6 +293,8 @@ Intersection rules:
 11. Screen view is enabled only when **both** hellos include `screen.view`. Missing `screen.view` MUST NOT close the socket. Peers that omit the token MUST ignore `screen.*` types.
 12. The phone terminal is enabled only when **both** hellos include `terminal.shell`. Missing `terminal.shell` MUST NOT close the socket. Peers that omit the token MUST ignore `terminal.*` types. The Mac MUST still default-deny shell commands until the user enables the phone terminal in Settings.
 13. Screen control is enabled only when **both** hellos include `screen.control`. Missing `screen.control` MUST NOT close the socket. Peers that omit the token MUST ignore `screen.control`, `screen.control.status`, `screen.pointer`, and `screen.key`. The Mac MUST still default-deny pointer and keyboard injection until the user enables **Allow screen control**. View-only `screen.view` MUST keep working when `screen.control` is absent or denied.
+14. File browse is enabled only when **both** hellos include `file.browse`. Missing `file.browse` MUST NOT close the socket.
+15. File rename and delete are enabled only when **both** hellos include `file.manage`. Missing `file.manage` MUST NOT close the socket.
 
 ---
 
@@ -864,6 +875,29 @@ Unknown `transferId` is ignored. After cancel, neither peer sends further chunks
 
 On WebSocket reconnect, a sender with an unfinished outbound transfer SHOULD re-send `file.drop.offer` with the same `transferId`. The receiver, after user confirmation (or if the user already accepted this transfer), replies with `resumeOffset`. The sender continues from that offset.
 
+### 12.8 `file.drop.ack`
+
+After the receiver verifies `file.drop.complete` and saves the file, it SHOULD send:
+
+```json
+{
+  "transferId": "11111111-1111-4111-8111-111111111101",
+  "filename": "hello.txt"
+}
+```
+
+The sender uses this to show that the peer received the file. Peers that omit the ack still complete the transfer; the sender MAY fall back to “Sent” after a short wait. Unknown `transferId` is ignored.
+
+### 12.9 File browse
+
+Both peers MUST advertise `file.browse`. The Mac MAY send `file.list` with a relative `path` (`""` is the phone root). The phone replies with `file.list.result`. Paths MUST reject `..`, absolute paths, and backslashes. The phone exposes only `Downloads`, `Documents`, `Pictures`, and `Movies`.
+
+To download, the Mac sends `file.pull` with a file path. The phone then starts a normal `file.drop.offer` for that file. Because the Mac user already chose Download, the Mac MAY accept that matching offer without a second prompt. Phone-initiated offers still require the existing Mac accept/decline confirmation. Phone-side inbound drops still require the existing phone accept/decline confirmation.
+
+### 12.10 File manage
+
+Both peers MUST advertise `file.manage`. The Mac MAY send `file.rename` with `path` and `newName`, or `file.delete` with `path`. The phone MUST reject the four roots, traversal, and absolute paths. The phone replies with `file.mutate.result`. The Mac MUST confirm with the user before sending `file.delete`.
+
 ---
 
 ## 13. Screen view
@@ -1220,6 +1254,13 @@ Plain typing SHOULD use `text` so the host can inject Unicode. When `command` or
 | [`screen.control.status.json`](schemas/screen.control.status.json) | Control / permission state |
 | [`screen.pointer.json`](schemas/screen.pointer.json) | Normalized pointer event |
 | [`screen.key.json`](schemas/screen.key.json) | Keyboard event |
+| [`file.drop.ack.json`](schemas/file.drop.ack.json) | Receiver saved the file |
+| [`file.list.json`](schemas/file.list.json) | List a phone folder |
+| [`file.list.result.json`](schemas/file.list.result.json) | Phone folder listing |
+| [`file.pull.json`](schemas/file.pull.json) | Ask the phone to send a listed file |
+| [`file.rename.json`](schemas/file.rename.json) | Ask the phone to rename a listed file |
+| [`file.delete.json`](schemas/file.delete.json) | Ask the phone to delete a listed file |
+| [`file.mutate.result.json`](schemas/file.mutate.result.json) | Phone rename/delete result |
 
 Validate with:
 

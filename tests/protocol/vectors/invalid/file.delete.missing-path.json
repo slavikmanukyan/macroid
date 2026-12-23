@@ -1,0 +1,7 @@
+{
+  "id": "file-delete-missing-path",
+  "description": "file.delete requires a path.",
+  "schema": "file.delete",
+  "expect": "schema_invalid",
+  "document": {}
+}
