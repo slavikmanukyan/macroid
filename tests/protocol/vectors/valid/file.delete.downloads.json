@@ -1,0 +1,9 @@
+{
+  "id": "file-delete-downloads",
+  "description": "Mac asks the phone to delete Downloads/hello.txt.",
+  "schema": "file.delete",
+  "expect": "valid",
+  "document": {
+    "path": "Downloads/hello.txt"
+  }
+}

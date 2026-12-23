@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MacroidProtocol
 import UserNotifications
@@ -15,6 +16,7 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
     private var suppressedDismissals: Set<String> = []
     private var categories = ActiveNotificationCategorySet()
     private var presentedFileDropTransferId: String?
+    private var fileDropAlertVisible = false
 
     init(center: UNUserNotificationCenter = .current()) {
         self.center = center
@@ -109,6 +111,20 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
             trigger: nil
         )
         try? await center.add(request)
+        presentIncomingFileDropAlert(offer)
+    }
+
+    func presentTransferStatus(title: String, body: String) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: "macroid.filedrop.status.\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        try? await center.add(request)
     }
 
     func dismissIncomingFileDrop(matching transferId: String?) async {
@@ -124,6 +140,9 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         center.setNotificationCategories(Set(active))
         center.removeDeliveredNotifications(withIdentifiers: [FileDropNotificationAction.notificationId])
         center.removePendingNotificationRequests(withIdentifiers: [FileDropNotificationAction.notificationId])
+        await MainActor.run {
+            self.closeIncomingFileDropAlert()
+        }
     }
 
     func userNotificationCenter(
@@ -167,6 +186,40 @@ final class UserNotificationCenterPresenter: NSObject, MirroredNotificationPrese
         default:
             break
         }
+    }
+
+    /// Banner actions can be missed on a menu-bar app. Show the same Accept /
+    /// Decline choice in a floating alert so an incoming file is never silent.
+    private func presentIncomingFileDropAlert(_ offer: IncomingFileDropNotification) {
+        Task { @MainActor in
+            guard !self.fileDropAlertVisible else { return }
+            self.fileDropAlertVisible = true
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = offer.title
+            alert.informativeText = offer.body
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "Accept")
+            alert.addButton(withTitle: "Decline")
+            alert.window.level = .floating
+            let response = alert.runModal()
+            self.fileDropAlertVisible = false
+            switch response {
+            case .alertFirstButtonReturn:
+                self.onAccept?(offer.transferId)
+            case .alertSecondButtonReturn:
+                self.onDecline?(offer.transferId)
+            default:
+                break
+            }
+        }
+    }
+
+    @MainActor
+    private func closeIncomingFileDropAlert() {
+        guard fileDropAlertVisible else { return }
+        NSApp.stopModal()
+        fileDropAlertVisible = false
     }
 
     private func pruneCategory(for key: String) {

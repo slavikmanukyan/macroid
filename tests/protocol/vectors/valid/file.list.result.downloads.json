@@ -1,0 +1,17 @@
+{
+  "id": "file-list-result-downloads",
+  "description": "Phone lists one file in Downloads.",
+  "schema": "file.list.result",
+  "expect": "valid",
+  "document": {
+    "path": "Downloads",
+    "entries": [
+      {
+        "name": "hello.txt",
+        "directory": false,
+        "byteLength": 5,
+        "modifiedAt": "2026-12-19T13:00:00.000Z"
+      }
+    ]
+  }
+}

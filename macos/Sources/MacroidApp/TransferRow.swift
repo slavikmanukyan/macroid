@@ -17,12 +17,13 @@ struct TransferSection: View {
             || model.fileDropProgress != nil
             || model.mediaProgress != nil
             || model.lastReceivedFileName != nil
+            || model.lastDeliveredFileName != nil
     }
 
     private var transferStack: some View {
         MacroidCard(emphasis: model.pendingFileDrop != nil ? .accent : .standard) {
             VStack(alignment: .leading, spacing: 12) {
-                MacroidSectionHeader("File activity")
+                MacroidSectionHeader("Transfer")
 
                 if let pending = model.pendingFileDrop {
                     IncomingFileDropCard(
@@ -57,9 +58,17 @@ struct TransferSection: View {
                 if let name = model.lastReceivedFileName {
                     TransferCompletionChip(
                         filename: name,
+                        message: "Received \(name) and saved it to Downloads",
                         onShowInFinder: { model.revealLastReceivedFile() }
                     )
                 }
+            }
+            if let name = model.lastDeliveredFileName {
+                TransferCompletionChip(
+                    filename: name,
+                    message: "The phone received \(name)",
+                    onShowInFinder: nil
+                )
             }
         }
     }
@@ -77,11 +86,10 @@ struct IncomingFileDropCard: View {
                 .foregroundStyle(.secondary)
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: TransferFormatting.symbolName(forFilename: pending.sanitizedFilename))
-                    .font(.title2)
-                    .foregroundStyle(.tint)
-                    .symbolRenderingMode(.hierarchical)
-                    .frame(width: 28, height: 28)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .font(.system(size: 14))
+                    .foregroundStyle(MacroidTheme.accent)
+                    .frame(width: 30, height: 30)
+                    .background(MacroidTheme.accentFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pending.sanitizedFilename)
                         .font(.body.weight(.medium))
@@ -98,9 +106,9 @@ struct IncomingFileDropCard: View {
             HStack {
                 Spacer()
                 Button("Decline", action: onDecline)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.macroid)
                 Button("Accept", action: onAccept)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.macroidPrimary)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -137,6 +145,7 @@ struct TransferRow: View {
             }
             ProgressView(value: fraction)
                 .progressViewStyle(.linear)
+                .tint(MacroidTheme.accent)
             Text(caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -158,23 +167,25 @@ struct TransferRow: View {
 
 struct TransferCompletionChip: View {
     let filename: String
-    let onShowInFinder: () -> Void
+    var message: String? = nil
+    var onShowInFinder: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-            Text("Saved \(filename) to Downloads")
+            Text(message ?? "Saved \(filename) to Downloads")
                 .font(.caption)
                 .lineLimit(2)
             Spacer(minLength: 0)
-            Button("Show in Finder", action: onShowInFinder)
-                .buttonStyle(.borderless)
-                .font(.caption)
+            if let onShowInFinder {
+                Button("Show in Finder", action: onShowInFinder)
+                    .buttonStyle(.macroidLink)
+            }
         }
         .padding(10)
         .background(MacroidTheme.successFill, in: RoundedRectangle(cornerRadius: MacroidTheme.controlRadius, style: .continuous))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Saved \(filename) to Downloads")
+        .accessibilityLabel(message ?? "Saved \(filename) to Downloads")
     }
 }

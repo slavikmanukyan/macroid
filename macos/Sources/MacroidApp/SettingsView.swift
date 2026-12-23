@@ -5,7 +5,7 @@ import MacroidScreen
 import MacroidTerminal
 import SwiftUI
 
-private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
+enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case general
     case clipboard
     case notifications
@@ -32,14 +32,14 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .general: return "gearshape"
+        case .general: return "slider.horizontal.3"
         case .clipboard: return "doc.on.clipboard"
         case .notifications: return "bell"
         case .quickActions: return "bolt"
         case .screen: return "rectangle.on.rectangle"
         case .terminal: return "terminal"
         case .devices: return "laptopcomputer.and.iphone"
-        case .advanced: return "slider.horizontal.3"
+        case .advanced: return "gauge.with.dots.needle.33percent"
         }
     }
 
@@ -60,35 +60,23 @@ private enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var pane: SettingsPane = .general
-    @State private var columns: NavigationSplitViewVisibility = .all
     @State private var peerPendingUnpair: PairedPeer?
     @State private var confirmEnablePhoneTerminal = false
     @State private var confirmEnableScreenControl = false
 
-    private var paneSelection: Binding<SettingsPane?> {
-        Binding(
-            get: { pane },
-            set: { if let newValue = $0 { pane = newValue } }
-        )
+    init(initialPane: SettingsPane = .general) {
+        _pane = State(initialValue: initialPane)
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            List(SettingsPane.allCases, selection: paneSelection) { item in
-                Label(item.title, systemImage: item.symbol)
-                    .tag(item)
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 168, ideal: 188, max: 220)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle()
+                .fill(MacroidTheme.cardStroke)
+                .frame(width: 1)
             settingsDetail
         }
-        .onChange(of: columns) { _, newValue in
-            if newValue != .all {
-                columns = .all
-            }
-        }
+        .background(MacroidTheme.background)
         .frame(minWidth: MacroidTheme.settingsMinWidth, minHeight: MacroidTheme.settingsMinHeight)
         .task {
             await model.start()
@@ -113,28 +101,105 @@ struct SettingsView: View {
         }
     }
 
-    private var settingsDetail: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(pane.title)
-                    .font(.title2.weight(.semibold))
-                Text(pane.subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 8)
+    private static let sidebarSections: [(title: String, panes: [SettingsPane])] = [
+        ("App", [.general, .clipboard, .notifications]),
+        ("Phone access", [.quickActions, .screen, .terminal]),
+        ("System", [.devices, .advanced])
+    ]
 
-            Form {
-                paneContent
-                if let error = model.lastError {
-                    Section {
-                        MacroidStatusBanner(text: error, isError: true)
-                    }
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 9) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(MacroidTheme.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .accessibilityHidden(true)
+                Text("Settings")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 4)
+
+            ForEach(Self.sidebarSections, id: \.title) { section in
+                Text(section.title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(MacroidTheme.secondaryText)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 14)
+                    .padding(.bottom, 3)
+                ForEach(section.panes) { item in
+                    sidebarItem(item)
                 }
             }
-            .formStyle(.grouped)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(width: 200)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(MacroidTheme.sidebar)
+        .focusable()
+        .focusEffectDisabled()
+        .onMoveCommand(perform: moveSelection)
+    }
+
+    private func sidebarItem(_ item: SettingsPane) -> some View {
+        Button {
+            pane = item
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(pane == item ? MacroidTheme.accent : MacroidTheme.secondaryText)
+                    .frame(width: 18)
+                Text(item.title)
+                    .font(.system(size: 13, weight: pane == item ? .medium : .regular))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                pane == item ? MacroidTheme.selectedFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: MacroidTheme.controlRadius, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(pane == item ? .isSelected : [])
+    }
+
+    private func moveSelection(_ direction: MoveCommandDirection) {
+        let order = Self.sidebarSections.flatMap(\.panes)
+        guard let index = order.firstIndex(of: pane) else { return }
+        switch direction {
+        case .up where index > 0: pane = order[index - 1]
+        case .down where index < order.count - 1: pane = order[index + 1]
+        default: break
+        }
+    }
+
+    private var settingsDetail: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(pane.title)
+                        .font(.system(size: 20, weight: .semibold))
+                    Text(pane.subtitle)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(MacroidTheme.secondaryText)
+                }
+                .padding(.horizontal, 4)
+
+                paneContent
+
+                if let error = model.lastError {
+                    MacroidStatusBanner(text: error, isError: true)
+                }
+            }
+            .frame(maxWidth: 620, alignment: .leading)
+            .padding(22)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("Settings")
     }
@@ -161,33 +226,53 @@ struct SettingsView: View {
         }
     }
 
-    private var generalTab: some View {
-        Section("Startup") {
-            Toggle("Launch at login", isOn: Binding(
-                get: { model.launchAtLogin },
-                set: { model.setLaunchAtLogin($0) }
-            ))
-            Text("Macroid stays in the menu bar. Launch at login starts the host after you sign in.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private func switchRow(_ title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
+        MacroidRow(title: title, subtitle: subtitle) {
+            Toggle(isOn: isOn) { EmptyView() }
+                .toggleStyle(MacroidSwitchStyle())
+                .accessibilityLabel(title)
         }
     }
 
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.5))
+            .foregroundStyle(MacroidTheme.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
+    }
+
+    private var generalTab: some View {
+        MacroidGroup("Startup") {
+            switchRow(
+                "Launch at login",
+                subtitle: "Macroid stays in the menu bar. Launch at login starts the host after you sign in.",
+                isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) })
+            )
+        }
+    }
+
+    @ViewBuilder
     private var clipboardTab: some View {
-        Group {
-            Section("Sync") {
-                Toggle("Auto-sync clipboard", isOn: Binding(
-                    get: { model.autoSync },
-                    set: { model.setAutoSync($0) }
-                ))
-                Toggle("Sync images and rich text", isOn: Binding(
-                    get: { model.syncMedia },
-                    set: { model.setSyncMedia($0) }
-                ))
-            }
-            Section("Image limits") {
+        MacroidGroup("Sync") {
+            switchRow(
+                "Auto-sync clipboard",
+                subtitle: "Keep the Mac and phone clipboards in step.",
+                isOn: Binding(get: { model.autoSync }, set: { model.setAutoSync($0) })
+            )
+            MacroidDivider()
+            switchRow(
+                "Sync images and rich text",
+                subtitle: "Peers without clipboard.image stay text-only.",
+                isOn: Binding(get: { model.syncMedia }, set: { model.setSyncMedia($0) })
+            )
+        }
+        MacroidGroup("Image limits") {
+            MacroidRow(title: "Max image size", subtitle: "Larger images are downscaled before sending.") {
+                Text("\(model.maxImageBytes / 1_048_576) MiB")
+                    .monospacedDigit()
                 Stepper(
-                    "Max image size: \(model.maxImageBytes / 1_048_576) MiB",
+                    "Max image size",
                     value: Binding(
                         get: { model.maxImageBytes },
                         set: { model.setMaxImageBytes($0) }
@@ -195,9 +280,15 @@ struct SettingsView: View {
                     in: 65_536...MacroidConstants.maxClipboardImageBytes,
                     step: 1_048_576
                 )
-                .disabled(!model.syncMedia)
+                .labelsHidden()
+            }
+            .disabled(!model.syncMedia)
+            MacroidDivider()
+            MacroidRow(title: "Max image dimension", subtitle: "Longest side, in pixels.") {
+                Text("\(model.maxImageDimension) px")
+                    .monospacedDigit()
                 Stepper(
-                    "Max image dimension: \(model.maxImageDimension) px",
+                    "Max image dimension",
                     value: Binding(
                         get: { model.maxImageDimension },
                         set: { model.setMaxImageDimension($0) }
@@ -205,106 +296,113 @@ struct SettingsView: View {
                     in: 64...MacroidConstants.maxClipboardImageDimension,
                     step: 256
                 )
-                .disabled(!model.syncMedia)
-                Text("Images larger than the cap are downscaled before sending. Peers without clipboard.image stay text-only.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .labelsHidden()
             }
+            .disabled(!model.syncMedia)
         }
     }
 
+    @ViewBuilder
     private var notificationsTab: some View {
-        Section("Mirroring") {
-            Toggle("Show mirrored Android notifications", isOn: Binding(
-                get: { model.showMirroredNotifications },
-                set: { model.setShowMirroredNotifications($0) }
-            ))
-            Text("When enabled, notifications posted on the paired phone appear as Mac banners. Dismissing a banner or clicking an action is sent back to the phone.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text("Notification content redaction is controlled on the Android phone.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        MacroidGroup("Mirroring") {
+            switchRow(
+                "Show mirrored Android notifications",
+                subtitle: "Phone notifications appear as Mac banners. Dismissals and actions are sent back to the phone.",
+                isOn: Binding(
+                    get: { model.showMirroredNotifications },
+                    set: { model.setShowMirroredNotifications($0) }
+                )
+            )
         }
+        note("Notification content redaction is controlled on the Android phone.")
     }
 
+    @ViewBuilder
     private var quickActionsTab: some View {
-        Section("Allowlist") {
-            Text("Remote actions stay denied until you grant each one. Quick actions never run arbitrary shell commands.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        MacroidGroup("Allowlist") {
             ForEach(QuickAction.allCases, id: \.rawValue) { action in
-                Toggle(action.displayName, isOn: Binding(
-                    get: { model.isActionAllowed(action) },
-                    set: { model.setActionAllowed(action, $0) }
-                ))
+                if action != QuickAction.allCases.first {
+                    MacroidDivider()
+                }
+                switchRow(
+                    action.displayName,
+                    isOn: Binding(
+                        get: { model.isActionAllowed(action) },
+                        set: { model.setActionAllowed(action, $0) }
+                    )
+                )
             }
         }
+        note("Remote actions stay denied until you grant each one. Quick actions never run arbitrary shell commands.")
     }
 
+    @ViewBuilder
     private var screenTab: some View {
-        Section("Mac screen view") {
-            Toggle("Allow screen view", isOn: Binding(
-                get: { model.allowScreenView },
-                set: { model.setAllowScreenView($0) }
-            ))
-            Text("Off by default. The paired phone can view this Mac only after you turn this on.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.disabled)
-                .foregroundStyle(model.allowScreenView && !model.screenRecordingGranted ? Color.red : Color.primary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("The paired phone can open a stream of this Mac after you turn on Allow screen view. Pointer and keyboard control stay off until you also turn on Allow screen control.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if model.screenStreamActive {
-                Button("Stop viewing") {
-                    model.stopScreenViewFromHost()
+        MacroidGroup("Mac screen view") {
+            switchRow(
+                "Allow screen view",
+                subtitle: "Off by default. The paired phone can view this Mac only after you turn this on.",
+                isOn: Binding(get: { model.allowScreenView }, set: { model.setAllowScreenView($0) })
+            )
+            MacroidDivider()
+            MacroidRow(
+                symbol: model.allowScreenView && !model.screenRecordingGranted ? "exclamationmark.triangle" : "rectangle.dashed.badge.record",
+                title: "Screen Recording",
+                subtitle: model.screenViewStatusMessage ?? ScreenCapturePermissionCopy.disabled
+            ) {
+                if model.screenStreamActive {
+                    Button("Stop viewing") { model.stopScreenViewFromHost() }
+                        .buttonStyle(.macroidPrimary)
+                }
+                if model.allowScreenView && !model.screenRecordingGranted {
+                    Button("Grant…") { model.requestScreenRecordingPermission() }
+                        .buttonStyle(.macroidPrimary)
+                        .accessibilityLabel("Grant Screen Recording")
+                } else if model.allowScreenView {
+                    Button("Refresh") { model.refreshScreenRecordingPermission() }
+                        .buttonStyle(.macroid)
+                        .accessibilityLabel("Refresh Permission Status")
                 }
             }
-            if model.allowScreenView && !model.screenRecordingGranted {
-                Button("Grant Screen Recording…") {
-                    model.requestScreenRecordingPermission()
-                }
-                Text("macOS requires Screen Recording permission before Macroid can capture the display. After granting it, you may need to quit and reopen Macroid.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if model.allowScreenView {
-                Button("Refresh Permission Status") {
-                    model.refreshScreenRecordingPermission()
-                }
-            }
-            Toggle("Allow screen control", isOn: Binding(
-                get: { model.allowScreenControl },
-                set: { enabled in
-                    if enabled {
-                        confirmEnableScreenControl = true
-                    } else {
-                        model.setAllowScreenControl(false)
+        }
+        .onAppear {
+            model.refreshScreenRecordingPermission()
+            model.refreshAccessibilityPermission()
+        }
+
+        MacroidGroup("Remote control") {
+            switchRow(
+                "Allow screen control",
+                subtitle: "Off by default. Clicking and typing also needs screen view on and the phone viewing.",
+                isOn: Binding(
+                    get: { model.allowScreenControl },
+                    set: { enabled in
+                        if enabled {
+                            confirmEnableScreenControl = true
+                        } else {
+                            model.setAllowScreenControl(false)
+                        }
                     }
+                )
+            )
+            MacroidDivider()
+            MacroidRow(
+                symbol: model.allowScreenControl && !model.accessibilityGranted ? "exclamationmark.triangle" : "cursorarrow",
+                title: "Accessibility",
+                subtitle: model.screenControlStatusMessage ?? ScreenControlPermissionCopy.disabled
+            ) {
+                if model.screenControlActive {
+                    Button("Stop control") { model.stopScreenControlFromHost() }
+                        .buttonStyle(.macroidPrimary)
                 }
-            ))
-            Text("Off by default. The paired phone can click and type on this Mac only after you turn this on, Allow screen view is on, and the phone is viewing the screen.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(model.screenControlStatusMessage ?? ScreenControlPermissionCopy.disabled)
-                .foregroundStyle(model.allowScreenControl && !model.accessibilityGranted ? Color.red : Color.primary)
-                .fixedSize(horizontal: false, vertical: true)
-            if model.allowScreenControl && !model.accessibilityGranted {
-                Button("Grant Accessibility…") {
-                    model.requestAccessibilityPermission()
-                }
-                Text("macOS requires Accessibility permission before Macroid can move the pointer or type. After granting it, you may need to quit and reopen Macroid.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if model.allowScreenControl {
-                Button("Refresh Accessibility Status") {
-                    model.refreshAccessibilityPermission()
-                }
-            }
-            if model.screenControlActive {
-                Button("Stop control") {
-                    model.stopScreenControlFromHost()
+                if model.allowScreenControl && !model.accessibilityGranted {
+                    Button("Grant…") { model.requestAccessibilityPermission() }
+                        .buttonStyle(.macroidPrimary)
+                        .accessibilityLabel("Grant Accessibility")
+                } else if model.allowScreenControl {
+                    Button("Refresh") { model.refreshAccessibilityPermission() }
+                        .buttonStyle(.macroid)
+                        .accessibilityLabel("Refresh Accessibility Status")
                 }
             }
         }
@@ -320,43 +418,34 @@ struct SettingsView: View {
         } message: {
             Text("Whoever holds the pairing token can move the pointer and type while viewing this Mac. Leave this off unless you want remote control.")
         }
-        .onAppear {
-            model.refreshScreenRecordingPermission()
-            model.refreshAccessibilityPermission()
-        }
+
+        note("macOS asks for Screen Recording and Accessibility separately. After granting either, you may need to quit and reopen Macroid.")
     }
 
+    @ViewBuilder
     private var terminalTab: some View {
-        Section("Phone terminal") {
-            Toggle("Allow phone terminal", isOn: Binding(
-                get: { model.allowPhoneTerminal },
-                set: { enabled in
-                    if enabled {
-                        confirmEnablePhoneTerminal = true
-                    } else {
-                        model.setAllowPhoneTerminal(false)
+        MacroidGroup("Phone terminal") {
+            switchRow(
+                "Allow phone terminal",
+                subtitle: model.terminalStatusMessage ?? TerminalPermissionCopy.disabled,
+                isOn: Binding(
+                    get: { model.allowPhoneTerminal },
+                    set: { enabled in
+                        if enabled {
+                            confirmEnablePhoneTerminal = true
+                        } else {
+                            model.setAllowPhoneTerminal(false)
+                        }
                     }
-                }
-            ))
-            Text(model.terminalStatusMessage ?? TerminalPermissionCopy.disabled)
-                .foregroundStyle(model.allowPhoneTerminal ? Color.primary : Color.red)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Commands run in the Mac login shell as your user. The session starts in your home folder and keeps the working directory until the phone disconnects, unpairs, or this setting is turned off. Leave this off unless you want the paired phone to run commands. Pointer and keyboard control are a separate Screen setting.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(TerminalPermissionCopy.inheritedPermissions)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                )
+            )
             if model.terminalCommandRunning {
-                if let command = model.terminalCommandText, !command.isEmpty {
-                    Text(command)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
+                MacroidDivider()
+                MacroidRow(symbol: "terminal", title: "Running", subtitle: model.terminalCommandText) {
+                    Button("Stop") { model.stopTerminalFromHost() }
+                        .buttonStyle(.macroidPrimary)
                 }
-                Button("Stop") {
-                    model.stopTerminalFromHost()
-                }
+                .textSelection(.enabled)
             }
         }
         .confirmationDialog(
@@ -371,10 +460,14 @@ struct SettingsView: View {
         } message: {
             Text("Whoever holds the pairing token can run a shell as your Mac user. \(TerminalPermissionCopy.inheritedPermissions)")
         }
+
+        note("Commands run in the Mac login shell as your user. The session starts in your home folder and keeps the working directory until the phone disconnects, unpairs, or this setting is turned off. Leave this off unless you want the paired phone to run commands. Pointer and keyboard control are a separate Screen setting.")
+        note(TerminalPermissionCopy.inheritedPermissions)
     }
 
+    @ViewBuilder
     private var devicesTab: some View {
-        Section("Paired devices") {
+        MacroidGroup("Paired devices") {
             if model.pairedPeers.isEmpty {
                 MacroidEmptyState(
                     symbol: "iphone.slash",
@@ -383,88 +476,75 @@ struct SettingsView: View {
                 )
             } else {
                 ForEach(model.pairedPeers) { peer in
-                    HStack(spacing: 12) {
-                        Image(systemName: "iphone")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(peer.deviceName)
-                                .font(.body.weight(.medium))
-                            Text(peer.displayHost)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                        Spacer()
+                    if peer.id != model.pairedPeers.first?.id {
+                        MacroidDivider()
+                    }
+                    MacroidRow(symbol: "iphone", title: peer.deviceName, subtitle: peer.displayHost) {
                         Button("Unpair / Revoke", role: .destructive) {
                             peerPendingUnpair = peer
                         }
+                        .buttonStyle(.macroid)
                         .disabled(model.isBusy)
                     }
-                    .padding(.vertical, 4)
                 }
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("Pairing tokens are stored in the macOS Keychain.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Image(systemName: "questionmark.circle")
-                    .foregroundStyle(.secondary)
-                    .help("Device tokens stay in the Keychain under service dev.macroid.tokens.")
-                    .accessibilityLabel("Keychain storage details")
+        }
+        note("Pairing tokens are stored in the macOS Keychain under service dev.macroid.tokens.")
+    }
+
+    @ViewBuilder
+    private var advancedTab: some View {
+        MacroidGroup("Tailscale") {
+            MacroidRow(title: "Status") {
+                Text(model.status == .tailscaleOffline ? "Offline" : "Online")
+                    .foregroundStyle(model.status == .tailscaleOffline ? MacroidTheme.danger : MacroidTheme.success)
+                Button("Refresh") {
+                    Task { await model.refreshTailscale() }
+                }
+                .buttonStyle(.macroid)
+                .accessibilityLabel("Refresh Tailscale Status")
+            }
+            MacroidDivider()
+            valueRow("This Mac", model.tailscaleStatusLine)
+            if let selfStatus = model.tailscaleSelf {
+                MacroidDivider()
+                valueRow("MagicDNS", selfStatus.dnsName.isEmpty ? "Unavailable" : selfStatus.dnsName)
+                if let ip = selfStatus.tailscaleIPs.first {
+                    MacroidDivider()
+                    valueRow("Tailscale IP", ip)
+                }
+            }
+        }
+        note("Android clients need MagicDNS (*.ts.net), for example my-mac.tailnet.ts.net.")
+
+        MacroidGroup("Server") {
+            MacroidRow(title: "Port", subtitle: "Default is 17490. The host listens on the Tailscale interface only.") {
+                TextField("Port", text: Binding(
+                    get: { model.portDraft },
+                    set: { model.portDraft = $0 }
+                ))
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(width: 80)
+                .background(MacroidTheme.controlFill, in: RoundedRectangle(cornerRadius: MacroidTheme.controlRadius, style: .continuous))
+                .accessibilityLabel("Server port")
+                Button("Apply") {
+                    Task { await model.applyPortDraft() }
+                }
+                .buttonStyle(.macroid)
+                .accessibilityLabel("Apply Port")
             }
         }
     }
 
-    private var advancedTab: some View {
-        Group {
-            Section("Tailscale") {
-                LabeledContent("Status") {
-                    Text(model.status == .tailscaleOffline ? "Offline" : "Online")
-                        .foregroundStyle(model.status == .tailscaleOffline ? Color.red : Color.primary)
-                }
-                LabeledContent("This Mac") {
-                    Text(model.tailscaleStatusLine)
-                        .textSelection(.enabled)
-                }
-                if let selfStatus = model.tailscaleSelf {
-                    LabeledContent("MagicDNS") {
-                        Text(selfStatus.dnsName.isEmpty ? "Unavailable" : selfStatus.dnsName)
-                            .textSelection(.enabled)
-                    }
-                    if let ip = selfStatus.tailscaleIPs.first {
-                        LabeledContent("Tailscale IP") {
-                            Text(ip)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-                Text("Android clients need MagicDNS (*.ts.net), for example my-mac.tailnet.ts.net.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("Refresh Tailscale Status") {
-                    Task { await model.refreshTailscale() }
-                }
-            }
-
-            Section("Server") {
-                HStack {
-                    TextField("Port", text: Binding(
-                        get: { model.portDraft },
-                        set: { model.portDraft = $0 }
-                    ))
-                    .frame(width: 80)
-                    .accessibilityLabel("Server port")
-                    Button("Apply Port") {
-                        Task { await model.applyPortDraft() }
-                    }
-                }
-                Text("Default port is 17490. The host listens on the Tailscale interface only.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private func valueRow(_ title: String, _ value: String) -> some View {
+        MacroidRow(title: title) {
+            Text(value)
+                .font(.system(size: 12))
+                .foregroundStyle(MacroidTheme.secondaryText)
+                .textSelection(.enabled)
         }
     }
 }

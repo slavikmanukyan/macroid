@@ -136,10 +136,11 @@ public actor KeychainTokenStore: TokenStore {
     }
 
     public func allDevices() async throws -> [PairedDevice] {
+        // macOS returns errSecParam (-50) when kSecMatchLimitAll is combined
+        // with kSecReturnData. List accounts first, then load each secret.
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecReturnData as String: true,
             kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitAll
         ]
@@ -151,13 +152,26 @@ public actor KeychainTokenStore: TokenStore {
         guard status == errSecSuccess else {
             throw TokenStoreError.keychain(status)
         }
-        guard let rows = item as? [[String: Any]] else {
-            return []
+        var devices: [PairedDevice] = []
+        for row in Self.attributeRows(from: item) {
+            guard let account = row[kSecAttrAccount as String] as? String else { continue }
+            if let device = try loadAccount(account) {
+                devices.append(device)
+            }
         }
-        return try rows.compactMap { row in
-            guard let data = row[kSecValueData as String] as? Data else { return nil }
-            return try decoder.decode(PairedDevice.self, from: data)
+        return devices
+    }
+
+    /// `kSecMatchLimitAll` returns an array for many items and may return a
+    /// single dictionary when only one item matches.
+    private static func attributeRows(from item: CFTypeRef?) -> [[String: Any]] {
+        if let rows = item as? [[String: Any]] {
+            return rows
         }
+        if let row = item as? [String: Any] {
+            return [row]
+        }
+        return []
     }
 
     private func loadAccount(_ account: String) throws -> PairedDevice? {
