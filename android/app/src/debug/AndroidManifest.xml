@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Design review only. Opens any screen with fake data: macroid-preview://home -->
+        <activity
+            android:name=".preview.DesignPreviewActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=".preview"
+            android:theme="@style/Theme.Macroid">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="macroid-preview" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

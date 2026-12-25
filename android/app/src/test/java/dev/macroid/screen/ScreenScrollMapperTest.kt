@@ -1,30 +1,37 @@
 package dev.macroid.screen
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenScrollMapperTest {
     @Test
-    fun panConvertsToClampedLineDeltas() {
-        val (dx, dy) = ScreenScrollMapper.deltas(panX = 48f, panY = -24f)!!
-        assertEquals(-2.0, dx, 0.001)
-        assertEquals(1.0, dy, 0.001)
+    fun contentFollowsTheFingers() {
+        val mapper = ScreenScrollMapper(pixelsPerLine = 20f)
+        assertEquals(2.0 to -1.0, mapper.offer(panX = 40f, panY = -20f))
     }
 
     @Test
-    fun tinyPanIsIgnoredAndLargePanIsClamped() {
-        assertNull(ScreenScrollMapper.deltas(0.4f, -0.4f))
-        val (dx, dy) = ScreenScrollMapper.deltas(panX = -10_000f, panY = 10_000f)!!
-        assertEquals(100.0, dx, 0.0)
-        assertEquals(-100.0, dy, 0.0)
+    fun slowTravelAddsUpToALine() {
+        val mapper = ScreenScrollMapper(pixelsPerLine = 20f)
+        assertNull(mapper.offer(0f, 8f))
+        assertNull(mapper.offer(0f, 8f))
+        assertEquals(0.0 to 1.0, mapper.offer(0f, 8f))
+        assertNull("the 4px left over is not a line yet", mapper.offer(0f, 8f))
+        assertEquals(0.0 to 1.0, mapper.offer(0f, 8f))
     }
 
     @Test
-    fun pinchIsDetectedFromZoomChange() {
-        assertFalse(ScreenScrollMapper.isPinch(1f))
-        assertTrue(ScreenScrollMapper.isPinch(1.05f))
+    fun hugePanIsClampedToTheProtocolLimit() {
+        val mapper = ScreenScrollMapper(pixelsPerLine = 1f)
+        assertEquals(-100.0 to 100.0, mapper.offer(-10_000f, 10_000f))
+    }
+
+    @Test
+    fun resetDropsTheRemainder() {
+        val mapper = ScreenScrollMapper(pixelsPerLine = 20f)
+        mapper.offer(0f, 19f)
+        mapper.reset()
+        assertNull(mapper.offer(0f, 19f))
     }
 }

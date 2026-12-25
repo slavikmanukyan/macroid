@@ -1,82 +1,80 @@
 package dev.macroid.ui.theme
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-// Brand seed used by the launcher and as the Material 3 primary.
-val TealPrimary = Color(0xFF0F7B6C)
-val TealPrimaryDark = Color(0xFF5DDBCB)
+/**
+ * Everything the app is drawn with. Surfaces and controls are neutral; hue is
+ * kept for state (connected, needs attention, failed), so it always means something.
+ */
+@Immutable
+data class MacroidColors(
+    val isDark: Boolean,
+    val background: Color,
+    val card: Color,
+    val raised: Color,
+    val cardBorder: Color,
+    val text: Color,
+    val secondaryText: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val success: Color,
+    val warning: Color,
+    val danger: Color,
+    val divider: Color,
+    val controlFill: Color,
+    val selectedFill: Color,
+    val switchOff: Color,
+    val switchOffThumb: Color
+)
 
-internal val LightPrimary = Color(0xFF006B5E)
-internal val LightOnPrimary = Color(0xFFFFFFFF)
-internal val LightPrimaryContainer = Color(0xFF9EF2E1)
-internal val LightOnPrimaryContainer = Color(0xFF00201B)
-internal val LightSecondary = Color(0xFF4A635E)
-internal val LightOnSecondary = Color(0xFFFFFFFF)
-internal val LightSecondaryContainer = Color(0xFFCCE8E2)
-internal val LightOnSecondaryContainer = Color(0xFF06201C)
-internal val LightTertiary = Color(0xFF436278)
-internal val LightOnTertiary = Color(0xFFFFFFFF)
-internal val LightTertiaryContainer = Color(0xFFC8E6FF)
-internal val LightOnTertiaryContainer = Color(0xFF001E2E)
-internal val LightError = Color(0xFFBA1A1A)
-internal val LightOnError = Color(0xFFFFFFFF)
-internal val LightErrorContainer = Color(0xFFFFDAD6)
-internal val LightOnErrorContainer = Color(0xFF410002)
-internal val LightBackground = Color(0xFFF4FBF8)
-internal val LightOnBackground = Color(0xFF161D1B)
-internal val LightSurface = Color(0xFFF4FBF8)
-internal val LightOnSurface = Color(0xFF161D1B)
-internal val LightSurfaceVariant = Color(0xFFDAE5E1)
-internal val LightOnSurfaceVariant = Color(0xFF3F4946)
-internal val LightOutline = Color(0xFF6F7976)
-internal val LightOutlineVariant = Color(0xFFBEC9C5)
-internal val LightScrim = Color(0xFF000000)
-internal val LightInverseSurface = Color(0xFF2B3230)
-internal val LightInverseOnSurface = Color(0xFFECF2EF)
-internal val LightInversePrimary = Color(0xFF82D5C6)
-internal val LightSurfaceDim = Color(0xFFD5DBD8)
-internal val LightSurfaceBright = Color(0xFFF4FBF8)
-internal val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
-internal val LightSurfaceContainerLow = Color(0xFFEFF5F2)
-internal val LightSurfaceContainer = Color(0xFFE9EFEC)
-internal val LightSurfaceContainerHigh = Color(0xFFE3EAE7)
-internal val LightSurfaceContainerHighest = Color(0xFFDDE4E1)
+internal val LightPalette = MacroidColors(
+    isDark = false,
+    background = Color(0xFFEFEFEF),
+    card = Color(0xFFFFFFFF),
+    raised = Color(0xFFFFFFFF),
+    cardBorder = Color.Black.copy(alpha = 0.07f),
+    text = Color(0xFF171717),
+    secondaryText = Color(0xFF636363),
+    accent = Color(0xFF171717),
+    onAccent = Color(0xFFFAFAFA),
+    success = Color(0xFF17884F),
+    warning = Color(0xFFA86400),
+    danger = Color(0xFFC93434),
+    divider = Color.Black.copy(alpha = 0.06f),
+    controlFill = Color.Black.copy(alpha = 0.05f),
+    selectedFill = Color.White,
+    switchOff = Color.Black.copy(alpha = 0.18f),
+    switchOffThumb = Color.White
+)
 
-internal val DarkPrimary = Color(0xFF82D5C6)
-internal val DarkOnPrimary = Color(0xFF00382F)
-internal val DarkPrimaryContainer = Color(0xFF005046)
-internal val DarkOnPrimaryContainer = Color(0xFF9EF2E1)
-internal val DarkSecondary = Color(0xFFB1CCC6)
-internal val DarkOnSecondary = Color(0xFF1C3531)
-internal val DarkSecondaryContainer = Color(0xFF334B47)
-internal val DarkOnSecondaryContainer = Color(0xFFCCE8E2)
-internal val DarkTertiary = Color(0xFFAACBE4)
-internal val DarkOnTertiary = Color(0xFF113348)
-internal val DarkTertiaryContainer = Color(0xFF2B4A5F)
-internal val DarkOnTertiaryContainer = Color(0xFFC8E6FF)
-internal val DarkError = Color(0xFFFFB4AB)
-internal val DarkOnError = Color(0xFF690005)
-internal val DarkErrorContainer = Color(0xFF93000A)
-internal val DarkOnErrorContainer = Color(0xFFFFDAD6)
-internal val DarkBackground = Color(0xFF0E1513)
-internal val DarkOnBackground = Color(0xFFDDE4E1)
-internal val DarkSurface = Color(0xFF0E1513)
-internal val DarkOnSurface = Color(0xFFDDE4E1)
-internal val DarkSurfaceVariant = Color(0xFF3F4946)
-internal val DarkOnSurfaceVariant = Color(0xFFBEC9C5)
-internal val DarkOutline = Color(0xFF899390)
-internal val DarkOutlineVariant = Color(0xFF3F4946)
-internal val DarkScrim = Color(0xFF000000)
-internal val DarkInverseSurface = Color(0xFFDDE4E1)
-internal val DarkInverseOnSurface = Color(0xFF2B3230)
-internal val DarkInversePrimary = Color(0xFF006B5E)
-internal val DarkSurfaceDim = Color(0xFF0E1513)
-internal val DarkSurfaceBright = Color(0xFF343B39)
-internal val DarkSurfaceContainerLowest = Color(0xFF090F0E)
-internal val DarkSurfaceContainerLow = Color(0xFF161D1B)
-internal val DarkSurfaceContainer = Color(0xFF1A211F)
-internal val DarkSurfaceContainerHigh = Color(0xFF252B2A)
-internal val DarkSurfaceContainerHighest = Color(0xFF303634)
+internal val DarkPalette = MacroidColors(
+    isDark = true,
+    background = Color(0xFF0D0D0D),
+    card = Color(0xFF1A1A1A),
+    raised = Color(0xFF242424),
+    cardBorder = Color.Transparent,
+    text = Color(0xFFF2F2F2),
+    secondaryText = Color(0xFF999999),
+    accent = Color(0xFFF2F2F2),
+    onAccent = Color(0xFF171717),
+    success = Color(0xFF3DD68C),
+    warning = Color(0xFFF5A524),
+    danger = Color(0xFFF87171),
+    divider = Color.White.copy(alpha = 0.07f),
+    controlFill = Color.White.copy(alpha = 0.07f),
+    selectedFill = Color.White.copy(alpha = 0.13f),
+    switchOff = Color.White.copy(alpha = 0.13f),
+    switchOffThumb = Color(0xFF8E8E8E)
+)
 
-internal val StatusConnectingLight = Color(0xFF8A5A00)
-internal val StatusConnectingDark = Color(0xFFFFB951)
+internal val LocalMacroidColors = staticCompositionLocalOf { DarkPalette }
+
+val MaterialTheme.macroid: MacroidColors
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalMacroidColors.current

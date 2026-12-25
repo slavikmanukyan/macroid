@@ -9,17 +9,16 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,9 +29,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -41,6 +50,7 @@ import dev.macroid.R
 import dev.macroid.ui.PairingScreenPolicy
 import dev.macroid.ui.QrImageDecoder
 import dev.macroid.ui.theme.MacroidSpacing
+import dev.macroid.ui.theme.MacroidTheme
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -127,41 +137,74 @@ fun PairingQrScanner(
         )
 
         if (!cameraError) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(240.dp)
-                    .border(
-                        width = 2.dp,
-                        color = Color.White.copy(alpha = 0.92f),
-                        shape = RoundedCornerShape(24.dp)
-                    )
-            )
+            Viewfinder()
         }
 
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(MacroidSpacing.screen),
-            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = if (cameraError) {
-                    stringResource(R.string.pairing_scan_camera_unavailable)
-                } else {
-                    scanHint ?: stringResource(R.string.pairing_scan_hint)
-                },
-                color = Color.White,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Button(
-                onClick = onCancel,
-                modifier = Modifier.fillMaxWidth()
+        DarkSystemBars()
+        MacroidTheme(darkTheme = true) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = MacroidSpacing.maxContentWidth)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(MacroidSpacing.hero),
+                verticalArrangement = Arrangement.spacedBy(MacroidSpacing.hero),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(stringResource(R.string.cancel))
+                Text(
+                    text = if (cameraError) {
+                        stringResource(R.string.pairing_scan_camera_unavailable)
+                    } else {
+                        scanHint ?: stringResource(R.string.pairing_scan_hint)
+                    },
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center
+                )
+                MacroidButton(
+                    text = stringResource(R.string.cancel),
+                    onClick = onCancel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.5f), MaterialTheme.shapes.medium)
+                )
+            }
+        }
+    }
+}
+
+/** Dims everything but a rounded window, marked with four corner brackets. */
+@Composable
+private fun Viewfinder() {
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    ) {
+        val side = minOf(size.width, size.height) * 0.68f
+        val radius = 32.dp.toPx()
+        val left = (size.width - side) / 2
+        val top = (size.height - side) / 2 - size.height * 0.05f
+        drawRect(Color.Black.copy(alpha = 0.6f))
+        drawRoundRect(
+            color = Color.Transparent,
+            topLeft = Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(side, side),
+            cornerRadius = CornerRadius(radius),
+            blendMode = BlendMode.Clear
+        )
+        val arm = 28.dp.toPx()
+        val corner = Path().apply {
+            moveTo(left, top + radius + arm)
+            lineTo(left, top + radius)
+            quadraticTo(left, top, left + radius, top)
+            lineTo(left + radius + arm, top)
+        }
+        val center = Offset(left + side / 2, top + side / 2)
+        repeat(4) { quarter ->
+            rotate(quarter * 90f, center) {
+                drawPath(corner, Color.White, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
             }
         }
     }

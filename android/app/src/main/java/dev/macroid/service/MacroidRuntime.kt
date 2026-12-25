@@ -50,7 +50,6 @@ import dev.macroid.protocol.ScreenStart
 import dev.macroid.protocol.ScreenStatus
 import dev.macroid.protocol.TerminalOutput
 import dev.macroid.protocol.TerminalStatus
-import dev.macroid.screen.ScreenKeyboardDiff
 import dev.macroid.screen.ScreenMessageHandler
 import dev.macroid.terminal.TerminalCommandMatch
 import dev.macroid.terminal.TerminalMessageHandler
@@ -437,7 +436,6 @@ object MacroidRuntime : ClipboardPushTrigger {
                     val current = stateHolder.state.value
                     if (status.state == ScreenControlStatus.STOPPED &&
                         current.screenControlRequested &&
-                        !current.screenControlPaused &&
                         !screenControlLocalStop &&
                         current.screenStatus == ScreenStatus.STREAMING &&
                         !current.screenReconnecting
@@ -445,8 +443,7 @@ object MacroidRuntime : ClipboardPushTrigger {
                         stateHolder.setScreenControlRequested(false)
                     }
                     if (status.state == ScreenControlStatus.PERMISSION_REQUIRED &&
-                        current.screenControlRequested &&
-                        !current.screenControlPaused
+                        current.screenControlRequested
                     ) {
                         startScreenControlRetry()
                     } else if (status.state != ScreenControlStatus.PERMISSION_REQUIRED) {
@@ -799,7 +796,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (!initialized || !::screenHandler.isInitialized) return
         if (!stateHolder.state.value.screenViewOpen) return
         screenControlLocalStop = !enabled
-        stateHolder.setScreenControlRequested(enabled, paused = false)
+        stateHolder.setScreenControlRequested(enabled)
         if (!enabled) {
             stopScreenControlRetry()
         }
@@ -814,28 +811,10 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
     }
 
-    fun pauseScreenControl() {
-        if (!initialized || !::screenHandler.isInitialized) return
-        if (!stateHolder.state.value.screenControlRequested) return
-        screenControlLocalStop = true
-        stateHolder.setScreenControlRequested(true, paused = true)
-        stopScreenControlRetry()
-        publish()
-        scope.launch {
-            runCatching { screenHandler.sendControl(false) }
-        }
-    }
-
-    fun resumeScreenControl() {
-        if (!initialized) return
-        if (!stateHolder.state.value.screenControlRequested) return
-        setScreenControlEnabled(true)
-    }
-
     fun retryScreenControl() {
         if (!initialized || !::screenHandler.isInitialized) return
         val state = stateHolder.state.value
-        if (!state.screenViewOpen || !state.screenControlRequested || state.screenControlPaused) return
+        if (!state.screenViewOpen || !state.screenControlRequested) return
         if (state.screenStatus != ScreenStatus.STREAMING) return
         if (!peerCapabilities.contains(Capabilities.SCREEN_CONTROL)) return
         stopScreenControlRetry()
@@ -879,10 +858,6 @@ object MacroidRuntime : ClipboardPushTrigger {
         if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
         if (orchestrator.status.value != ConnectionStatus.CONNECTED) return
         if (key.isNullOrEmpty() && text.isNullOrEmpty()) return
-        if (key == "Enter") {
-            stateHolder.setScreenKeyboardDraft("")
-            publish()
-        }
         scope.launch {
             runCatching {
                 screenHandler.sendKey(
@@ -893,24 +868,6 @@ object MacroidRuntime : ClipboardPushTrigger {
                         modifiers = modifiers
                     )
                 )
-            }
-        }
-    }
-
-    fun setScreenKeyboardDraft(text: String, modifiers: List<String> = emptyList()) {
-        val previous = stateHolder.state.value.screenKeyboardDraft
-        stateHolder.setScreenKeyboardDraft(text)
-        publish()
-        if (stateHolder.state.value.screenControlStatus != ScreenControlStatus.READY) return
-        val edit = ScreenKeyboardDiff.diff(previous, stateHolder.state.value.screenKeyboardDraft)
-        repeat(edit.backspaces) { sendScreenKey(key = "Backspace") }
-        if (edit.inserted.isNotEmpty()) {
-            if (modifiers.isEmpty()) {
-                sendScreenKey(text = edit.inserted)
-            } else {
-                edit.inserted.forEach { ch ->
-                    sendScreenKey(key = ch.toString(), modifiers = modifiers)
-                }
             }
         }
     }
@@ -1087,7 +1044,7 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     private fun maybeEnableScreenControl() {
         val state = stateHolder.state.value
-        if (!state.screenControlRequested || state.screenControlPaused) return
+        if (!state.screenControlRequested) return
         if (!peerCapabilities.contains(Capabilities.SCREEN_CONTROL)) return
         scope.launch {
             runCatching { screenHandler.sendControl(true) }
@@ -1103,7 +1060,6 @@ object MacroidRuntime : ClipboardPushTrigger {
                 val state = stateHolder.state.value
                 if (!state.screenViewOpen ||
                     !state.screenControlRequested ||
-                    state.screenControlPaused ||
                     state.screenControlStatus != ScreenControlStatus.PERMISSION_REQUIRED
                 ) {
                     break
