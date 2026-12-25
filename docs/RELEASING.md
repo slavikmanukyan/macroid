@@ -27,3 +27,18 @@ Only tag a reviewed commit on main. A tag is public immediately, even when the G
 Keep the original Android keystore and release.properties in ~/.macroid with an encrypted backup. The properties file contains storeFile, storePassword, keyAlias and keyPassword as plain key=value lines. Never commit these files. MACROID_SIGNING_PROPERTIES can point to a different local file. A different key will prevent existing users from updating.
 
 The Mac app uses an ad hoc signature. Gatekeeper can block downloaded builds. For general distribution, sign with Developer ID and notarize the app and disk image before publishing. Keep source build instructions available.
+
+## Mac installer
+
+Run `scripts/package-mac.sh` with Xcode and Python 3.11 or newer. The script creates an isolated environment for the pinned DMG tools. It mounts the finished image read-only and checks the app signature, bundled icon, Finder layout files and Applications shortcut.
+
+To regenerate the checked-in Mac icons after changing the artwork, run these commands from the repository root.
+
+```sh
+stage=$(mktemp -d)
+mkdir "$stage/AppIcon.iconset"
+swift scripts/dmg/artwork.swift "$stage" --icons
+iconutil -c icns "$stage/AppIcon.iconset" -o macos/Resources/AppIcon.icns
+cp "$stage/AppIcon.iconset/icon_512x512"@2x.png macos/Resources/AppIcon-1024.png
+cp "$stage/AppIcon.iconset/icon_128x128.png" macos/Resources/AppIcon-128.png
+```
