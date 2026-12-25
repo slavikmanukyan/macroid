@@ -72,6 +72,26 @@ final class DesignSnapshotTests: XCTestCase {
         try write(sheet(shots), to: directory.appendingPathComponent("sheet.png"))
     }
 
+    func testPermissionGuide() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["MACROID_SNAPSHOT_DIR"] else {
+            throw XCTSkip("Set MACROID_SNAPSHOT_DIR to render permission guidance.")
+        }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        _ = NSApplication.shared
+        let bundle = URL(fileURLWithPath: env["MACROID_SAMPLE_APP"] ?? "/Applications/Macroid.app")
+        for style in [NSAppearance.Name.aqua, .darkAqua] {
+            appearance = NSAppearance(named: style)!
+            for permission in GuidedPermission.allCases {
+                let guide = PermissionGuideView(permission: permission, state: GuideState(), bundle: bundle) {}
+                let height = NSHostingView(rootView: guide).fittingSize.height
+                let image = await render(guide, width: 314, height: height, fullContent: false)
+                try write(image, to: directory.appendingPathComponent("\(style.rawValue)-\(permission).png"))
+            }
+        }
+    }
+
     private func offerFile(named name: String, to model: AppModel) async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("macroid-design-\(UUID().uuidString)", isDirectory: true)
