@@ -313,6 +313,13 @@ struct SettingsView: View {
                     set: { model.setShowMirroredNotifications($0) }
                 )
             )
+            if model.showMirroredNotifications && !model.pairedPeers.isEmpty && Bundle.main.bundleURL.pathExtension == "app" {
+                MacroidDivider()
+                MacroidRow(symbol: "bell.badge", title: "Mac notifications", subtitle: "Manage banner permissions in System Settings.") {
+                    Button("Open Settings…") { model.openNotificationGuide() }
+                        .buttonStyle(.macroid)
+                }
+            }
         }
         note("Notification content redaction is controlled on the Android phone.")
     }

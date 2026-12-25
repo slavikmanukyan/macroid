@@ -170,7 +170,7 @@ final class MacroidAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func bringExistingWindowsForward() {
-        for window in NSApp.windows where window.frame.height > 40 {
+        for window in NSApp.windows where window.frame.height > 40 && !window.styleMask.contains(.nonactivatingPanel) {
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
         }

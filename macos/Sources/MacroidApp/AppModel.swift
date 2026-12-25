@@ -9,6 +9,7 @@ import MacroidScreen
 import MacroidTerminal
 import MacroidTransport
 import Observation
+import UserNotifications
 
 /// Coordinates discovery, clipboard watching, pairing UI, and persisted peers.
 @MainActor
@@ -84,6 +85,7 @@ final class AppModel {
     let deviceId: LowercaseUUID
     let deviceName: String
 
+    @ObservationIgnored private let permissionGuide = PermissionGuide()
     private let discovery: any TailscaleDiscovering
     private let clipboard: (any ClipboardSyncing)?
     private var pairing: (any PairingService)?
@@ -371,6 +373,14 @@ final class AppModel {
         }
     }
 
+    func openNotificationGuide() {
+        guard Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil else { return }
+        permissionGuide.open(.notifications) {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            return settings.authorizationStatus == .authorized
+        }
+    }
+
     func setAllowScreenView(_ enabled: Bool) {
         allowScreenView = enabled
         persistSettings()
@@ -397,7 +407,10 @@ final class AppModel {
         _ = inputInjector.requestPermission()
         refreshAccessibilityPermission()
         if !accessibilityGranted {
-            ScreenControlSettings.openSystemSettings()
+            permissionGuide.open(.accessibility) { [weak self] in
+                self?.refreshAccessibilityPermission()
+                return self?.accessibilityGranted == true
+            }
         }
     }
 
@@ -2245,7 +2258,10 @@ final class AppModel {
         _ = screenCapturer.requestPermission()
         refreshScreenRecordingPermission()
         if !screenRecordingGranted {
-            ScreenCaptureSettings.openSystemSettings()
+            permissionGuide.open(.screenRecording) { [weak self] in
+                self?.refreshScreenRecordingPermission()
+                return self?.screenRecordingGranted == true
+            }
         }
     }
 

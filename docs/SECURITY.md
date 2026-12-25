@@ -16,6 +16,12 @@ Macroid moves sensitive data between a phone and a Mac, and can let the phone co
 | Screen control | Off | Mac settings, with confirmation | Accessibility, and Control on the phone |
 | Terminal | Off | Mac settings, with confirmation | |
 
+## macOS permission guide
+
+When you click **Grant** for Accessibility or Screen Recording, Macroid opens System Settings. Turn on Macroid in the list. If it is missing, drag the app icon from the guide or click **+** and select Macroid in Applications. You may need to quit and reopen Macroid. For notifications, use **Open Settings** in the Notifications tab after pairing and enabling mirroring.
+
+The guide uses the System Settings window’s position and size to place its panel. It does not capture screen pixels, click controls or change permissions. A drag supplies the local app’s file URL. Only macOS can confirm access. Closing the panel leaves your permissions unchanged.
+
 ## What we trust
 
 | Layer | Assumption |
