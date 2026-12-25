@@ -222,6 +222,12 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
         guard stdin >= 0 else { throw ShellRunnerError.shellUnavailable }
         defer { close(stdin) }
 
+        // Close these first. One of them can be descriptor 3, and closing it after the
+        // working directory pipe is put there would lose the reported directory.
+        posix_spawn_file_actions_addclose(&fileActions, stdout.fileHandleForReading.fileDescriptor)
+        posix_spawn_file_actions_addclose(&fileActions, stderr.fileHandleForReading.fileDescriptor)
+        posix_spawn_file_actions_addclose(&fileActions, cwdPipe.fileHandleForReading.fileDescriptor)
+
         posix_spawn_file_actions_adddup2(&fileActions, stdin, STDIN_FILENO)
         posix_spawn_file_actions_adddup2(
             &fileActions,
@@ -238,9 +244,6 @@ public final class LiveShellRunner: ShellRunning, @unchecked Sendable {
             cwdPipe.fileHandleForWriting.fileDescriptor,
             3
         )
-        posix_spawn_file_actions_addclose(&fileActions, stdout.fileHandleForReading.fileDescriptor)
-        posix_spawn_file_actions_addclose(&fileActions, stderr.fileHandleForReading.fileDescriptor)
-        posix_spawn_file_actions_addclose(&fileActions, cwdPipe.fileHandleForReading.fileDescriptor)
 
         let startDirectory = Self.existingDirectory(workingDirectory)
         _ = startDirectory.withCString { posix_spawn_file_actions_addchdir_np(&fileActions, $0) }
