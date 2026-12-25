@@ -1242,7 +1242,7 @@ final class AppModel {
             let identity = HostIdentity(
                 deviceId: deviceId,
                 deviceName: deviceName,
-                appVersion: "0.1.0",
+                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.1",
                 capabilities: localCapabilities
             )
             let host = try hostBuilder?.makeHost(
