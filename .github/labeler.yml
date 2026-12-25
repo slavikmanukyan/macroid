@@ -1,0 +1,30 @@
+android:
+  - changed-files:
+      - any-glob-to-any-file: ["android/**"]
+macos:
+  - changed-files:
+      - any-glob-to-any-file: ["macos/**"]
+clipboard:
+  - changed-files:
+      - any-glob-to-any-file: ["**/clipboard/**", "**/MacroidClipboard*/**"]
+screen-control:
+  - changed-files:
+      - any-glob-to-any-file: ["**/screen/**", "**/MacroidControl*/**", "**/MacroidScreen*/**"]
+files:
+  - changed-files:
+      - any-glob-to-any-file: ["**/filedrop/**", "**/*FileDrop*"]
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "*.md"]
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", "scripts/**"]
+protocol:
+  - changed-files:
+      - any-glob-to-any-file: ["protocol/**", "tests/protocol/**"]
+connection:
+  - changed-files:
+      - any-glob-to-any-file: ["**/transport/**", "**/MacroidTransport*/**"]
+design:
+  - changed-files:
+      - any-glob-to-any-file: ["**/ui/**"]

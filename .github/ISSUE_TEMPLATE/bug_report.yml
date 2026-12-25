@@ -1,0 +1,33 @@
+name: Bug report
+description: Report unexpected behavior.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove tokens, pairing codes, IP addresses, device names and clipboard content. [Report vulnerabilities privately](https://github.com/slavikmanukyan/macroid/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: "What happened?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "What did you expect?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Steps to reproduce"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Macroid, Android and macOS versions"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Redacted logs or screenshots"
+    validations:
+      required: false

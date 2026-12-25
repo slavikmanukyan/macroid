@@ -67,7 +67,7 @@ Open **Mac screen** on the phone and tap **Control the Mac**. The whole screen b
 
 You need a Mac on macOS 14 or later, a phone on Android 10 or later, and both signed in to the **same Tailscale network**. The [Tailscale guide](docs/TAILSCALE_SETUP.md) covers that part.
 
-There are no prebuilt downloads yet, so you build both apps from source.
+Check [GitHub Releases](https://github.com/slavikmanukyan/macroid/releases) for published builds and checksums. To build from source, follow the steps below.
 
 ### 1. Build the Mac app
 

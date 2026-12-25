@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    commit-message:
+      prefix: build
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: gradle
+    directory: /android
+    commit-message:
+      prefix: build
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      android:
+        update-types: [minor, patch]
+  - package-ecosystem: pip
+    directory: /tests/protocol
+    commit-message:
+      prefix: build
+    schedule:
+      interval: weekly

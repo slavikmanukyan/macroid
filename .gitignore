@@ -102,3 +102,6 @@ temp/
 
 # --- Netlify / deploy caches (if ever added) ---
 .netlify/
+
+/dist/
+release.properties

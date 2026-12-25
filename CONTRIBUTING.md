@@ -121,3 +121,11 @@ Unknown `type` values must remain ignorable. Bump `version` only for breaking en
 - [ ] `python3 tests/protocol/validate.py` if `protocol/` or vectors changed
 - [ ] No secrets / real tailnet identifiers
 - [ ] Docs updated when behavior changes (`docs/` or `PROTOCOL.md`)
+
+## Issues and pull requests
+
+Use the [issue chooser](https://github.com/slavikmanukyan/macroid/issues/new/choose) for bugs, pairing problems, feature requests, design feedback and documentation. Follow [SECURITY.md](SECURITY.md) for vulnerabilities.
+
+Open a pull request against `main`. CI checks the PR title as well as commit messages. We squash merge using the PR title. Resolve review conversations and update your branch before merging. For documentation-only changes, the platform jobs are skipped.
+
+To reproduce the platform checks, run `scripts/package-mac.sh` on a Mac and `cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease` with JDK 17. Maintainers can follow the [release guide](docs/RELEASING.md).

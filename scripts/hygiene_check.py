@@ -21,6 +21,7 @@ FORBIDDEN_NAMES = {
     "id_rsa",
     "id_ed25519",
     "local.properties",
+    "release.properties",
 }
 
 FORBIDDEN_SUFFIXES = (

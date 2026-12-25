@@ -1,0 +1,26 @@
+name: PR title
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  title:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check squash commit title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from scripts.commitlint import PATTERN, MAX_SUBJECT
+          match = PATTERN.fullmatch(os.environ["TITLE"])
+          if not match or len(match["subject"]) > MAX_SUBJECT:
+              raise SystemExit("Use a conventional title such as fix(android): restore clipboard sync")
+          PY
