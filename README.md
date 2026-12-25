@@ -67,9 +67,16 @@ Open **Mac screen** on the phone and tap **Control the Mac**. The whole screen b
 
 You need a Mac on macOS 14 or later, a phone on Android 10 or later, and both signed in to the **same Tailscale network**. The [Tailscale guide](docs/TAILSCALE_SETUP.md) covers that part.
 
-Check [GitHub Releases](https://github.com/slavikmanukyan/macroid/releases) for published builds and checksums. To build from source, follow the steps below.
+Check [GitHub Releases](https://github.com/slavikmanukyan/macroid/releases) for published builds and checksums.
 
-### 1. Build the Mac app
+### 1. Install the Mac app
+
+Open the downloaded DMG, drag **Macroid** onto **Applications**, then eject the disk image. Open Macroid from Applications and look for it in the menu bar.
+
+The Mac app is ad hoc signed and has not been notarized by Apple. If macOS cannot verify the developer, check the release source and checksum before deciding whether to proceed. See [Apple’s Gatekeeper guidance](https://support.apple.com/en-us/102445). You can also build locally.
+
+<details>
+<summary>Build the Mac app from source</summary>
 
 With Xcode 15 or later, or a Swift 5.9 toolchain:
 
@@ -88,9 +95,11 @@ open Macroid.app
 
 Macroid appears in the menu bar. For a quick look during development, `swift run Macroid` also works, but notification banners need the app bundle.
 
+</details>
+
 ### 2. Install the Android app
 
-With JDK 17 and the Android SDK, and the phone connected by USB:
+Install the release APK on your phone. To install a debug build from source instead, use JDK 17 and the Android SDK with the phone connected by USB.
 
 ```bash
 cd android
