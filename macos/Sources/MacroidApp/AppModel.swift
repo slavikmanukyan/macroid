@@ -24,6 +24,10 @@ final class AppModel {
     /// True after the current pairing code has been invalidated, even if the
     /// session is kept on screen so the QR can dim and Regenerate stays available.
     private(set) var pairingSessionExpired = false
+    /// User-facing explanation when a pairing code is invalidated or locked out.
+    private(set) var pairingNotice: String?
+    /// Non-nil while the host pairing rate limit is active.
+    private(set) var pairingLockoutUntil: Date?
     /// Device name shown in the pairing window after a successful pair.
     private(set) var justPairedDeviceName: String?
     private(set) var lastError: String?
@@ -113,9 +117,11 @@ final class AppModel {
     private var started = false
     private var startInFlight = false
     private var hostStartInFlight = false
+    private var beginPairingInFlight = false
     private var refreshTask: Task<Void, Never>?
     private var pairingExpiryTask: Task<Void, Never>?
     private var sessionEventTask: Task<Void, Never>?
+    private var pairingEventTask: Task<Void, Never>?
     private var liveHost: MacroidServer?
     private var boundHostAddress: String?
     private var advertisedHostName: String?
@@ -297,6 +303,7 @@ final class AppModel {
         await ensureHostRunning()
         await registerInboundHandlers()
         startSessionEvents()
+        startPairingEvents()
         startPeriodicRefresh()
         applyLaunchAtLoginPreference()
         await reloadPairedPeersFromHost()
@@ -537,13 +544,28 @@ final class AppModel {
     }
 
     func beginPairing() async {
+        guard !beginPairingInFlight else { return }
+        beginPairingInFlight = true
         isBusy = true
-        defer { isBusy = false }
+        defer {
+            beginPairingInFlight = false
+            isBusy = false
+        }
         justPairedDeviceName = nil
         await refreshTailscale()
         guard let host = pairingHost else {
             clearPairingSession()
             lastError = lastError ?? "Tailscale status unavailable"
+            return
+        }
+        if let liveHost, await liveHost.pairing.isRateLimited() {
+            let retryAfter = await liveHost.pairing.retryAfterSeconds()
+            pairingExpiryTask?.cancel()
+            pairingExpiryTask = nil
+            pairingLockoutUntil = Date().addingTimeInterval(TimeInterval(max(1, retryAfter)))
+            pairingNotice = "Pairing is temporarily locked after too many failed attempts. Wait before trying a new code."
+            pairingSessionExpired = pairingSession != nil
+            lastError = nil
             return
         }
         do {
@@ -564,6 +586,8 @@ final class AppModel {
                 )
             }
             pairingSessionExpired = false
+            pairingNotice = nil
+            pairingLockoutUntil = nil
             lastError = nil
             schedulePairingExpiry()
         } catch {
@@ -1218,7 +1242,7 @@ final class AppModel {
             let identity = HostIdentity(
                 deviceId: deviceId,
                 deviceName: deviceName,
-                appVersion: "0.1.0",
+                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.1",
                 capabilities: localCapabilities
             )
             let host = try hostBuilder?.makeHost(
@@ -1235,6 +1259,7 @@ final class AppModel {
             advertisedHostName = advertised
             await registerInboundHandlers()
             startSessionEvents()
+            startPairingEvents()
             await startServerIfPossible()
         } catch {
             lastError = "The Tailscale host server could not start."
@@ -1276,6 +1301,41 @@ final class AppModel {
             for await event in stream {
                 await self?.handleSessionEvent(event)
             }
+        }
+    }
+
+    private func startPairingEvents() {
+        pairingEventTask?.cancel()
+        guard let liveHost else { return }
+        pairingEventTask = Task { [weak self] in
+            let stream = await liveHost.pairingEvents()
+            for await event in stream {
+                self?.handlePairingEvent(event)
+            }
+        }
+    }
+
+    func handlePairingEvent(_ event: PairingEvent) {
+        pairingExpiryTask?.cancel()
+        pairingExpiryTask = nil
+        if pairingSession != nil {
+            pairingSessionExpired = true
+        }
+        switch event {
+        case .codeInvalidated(let reason):
+            switch reason {
+            case .alreadyPaired:
+                pairingNotice = "This phone is already paired. Unpair it in Settings first, then regenerate a code."
+            case .invalidCode:
+                pairingNotice = "Pairing code was invalidated after a failed attempt. Regenerate a new code."
+            case .invalidPayload:
+                pairingNotice = "Pairing code was invalidated after an invalid request. Regenerate a new code."
+            case .rateLimited:
+                pairingNotice = "Pairing is temporarily locked after too many failed attempts. Wait before trying a new code."
+            }
+        case .rateLimited(let retryAfterSeconds):
+            pairingLockoutUntil = Date().addingTimeInterval(TimeInterval(max(1, retryAfterSeconds)))
+            pairingNotice = "Pairing is temporarily locked after too many failed attempts. Wait before trying a new code."
         }
     }
 
@@ -1357,6 +1417,8 @@ final class AppModel {
     private func clearPairingSession() {
         pairingSession = nil
         pairingSessionExpired = false
+        pairingNotice = nil
+        pairingLockoutUntil = nil
     }
 
     private func recordPairingSuccess(deviceName: String) {

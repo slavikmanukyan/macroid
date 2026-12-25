@@ -160,4 +160,69 @@ final class PairingManagerTests: XCTestCase {
         XCTAssertFalse(String(describing: token).contains(token.raw))
         XCTAssertFalse("\(token)".contains("macroid_"))
     }
+
+    func testPairingEventsEmitInvalidationAlreadyPairedAndLockout() async throws {
+        let clock = ManualTransportClock(Date(timeIntervalSince1970: 1_700_000_000))
+        let store = InMemoryTokenStore()
+        let manager = PairingManager(
+            tokenStore: store,
+            identity: TestSupport.identity(),
+            advertisedHost: "my-mac.tailnet.ts.net",
+            clock: clock,
+            maxAttempts: 2
+        )
+        let stream = await manager.events()
+        var iterator = stream.makeAsyncIterator()
+
+        let deviceId = LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!
+        let first = await manager.beginPairing(port: 17490)
+        _ = try await manager.completePairing(
+            TestSupport.pairingRequest(code: first.pairingCode, deviceId: deviceId),
+            wsPort: 17490
+        )
+
+        let second = await manager.beginPairing(port: 17490)
+        do {
+            _ = try await manager.completePairing(
+                TestSupport.pairingRequest(code: second.pairingCode, deviceId: deviceId),
+                wsPort: 17490
+            )
+            XCTFail("expected alreadyPaired")
+        } catch PairingFailure.alreadyPaired {
+            // expected
+        }
+        let alreadyPairedEvent = await iterator.next()
+        XCTAssertEqual(alreadyPairedEvent, .codeInvalidated(reason: .alreadyPaired))
+
+        let third = await manager.beginPairing(port: 17490)
+        let wrong = third.pairingCode == "000000" ? "000001" : "000000"
+        do {
+            _ = try await manager.completePairing(
+                TestSupport.pairingRequest(code: wrong, deviceId: LowercaseUUID()),
+                wsPort: 17490
+            )
+            XCTFail("expected invalidCode")
+        } catch PairingFailure.invalidCode {
+            // expected
+        }
+        let invalidCodeEvent = await iterator.next()
+        XCTAssertEqual(invalidCodeEvent, .codeInvalidated(reason: .invalidCode))
+
+        let fourth = await manager.beginPairing(port: 17490)
+        let wrong2 = fourth.pairingCode == "000000" ? "000001" : "000000"
+        do {
+            _ = try await manager.completePairing(
+                TestSupport.pairingRequest(code: wrong2, deviceId: LowercaseUUID()),
+                wsPort: 17490
+            )
+            XCTFail("expected invalidCode on lockout-triggering failure")
+        } catch PairingFailure.invalidCode {
+            // expected
+        }
+        let rateLimitedEvent = await iterator.next()
+        guard case .rateLimited(let retryAfter) = rateLimitedEvent else {
+            return XCTFail("expected rateLimited event, got \(String(describing: rateLimitedEvent))")
+        }
+        XCTAssertGreaterThanOrEqual(retryAfter, 1)
+    }
 }

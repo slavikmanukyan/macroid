@@ -211,6 +211,70 @@ final class AppIntegrationTests: XCTestCase {
         )
         XCTAssertEqual(status, 401)
     }
+
+    func testAlreadyPairedOverHTTPInvalidatesPairingSessionInAppModel() async throws {
+        let hostId = LowercaseUUID(string: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")!
+        let phoneId = LowercaseUUID(string: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")!
+        let identity = HostIdentity(deviceId: hostId, deviceName: "My Mac")
+        let configuration = TransportConfiguration.loopbackForTesting(identity: identity)
+        let tokenStore = MacroidTransport.InMemoryTokenStore()
+        try await tokenStore.save(
+            PairedDevice(
+                deviceId: phoneId,
+                deviceName: "My Phone",
+                platform: .android,
+                appVersion: "0.1.0",
+                token: "macroid_dGVzdC10b2tlbi1ub3QtYS1yZWFsLXNlY3JldA",
+                pairedAt: Date()
+            )
+        )
+        let server = try MacroidServer(
+            configuration: configuration,
+            tokenStore: tokenStore
+        )
+        self.server = server
+
+        let model = AppModel(
+            discovery: OnlineDiscovery(),
+            clipboard: MockClipboard(),
+            pairing: server,
+            server: server,
+            tokenStore: HostOwnedTokenStore(),
+            metadataStore: InMemoryPeerMetadataStore(),
+            settingsStore: InMemorySettingsStore(deviceId: hostId),
+            launchAtLogin: NoOpLaunchAtLoginController(),
+            pasteboardReader: StaticPasteboardReader(text: nil),
+            sender: server,
+            hostTokenStore: tokenStore,
+            deviceName: "My Mac"
+        )
+        await model.start()
+        await model.beginPairing()
+        let code = try XCTUnwrap(model.pairingSession?.code)
+
+        let pairBody = try MacroidJSON.encode(
+            PairingRequest(
+                pairingCode: code,
+                deviceId: phoneId,
+                deviceName: "My Phone",
+                platform: .android,
+                appVersion: "0.1.0"
+            )
+        )
+        let (status, _) = try await loopbackHTTP(
+            port: server.boundPort,
+            method: "POST",
+            path: MacroidConstants.pairPath,
+            body: pairBody
+        )
+        XCTAssertEqual(status, 409)
+
+        for _ in 0..<40 where !model.pairingSessionExpired {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertTrue(model.pairingSessionExpired)
+        XCTAssertTrue(model.pairingNotice?.contains("already paired") == true)
+    }
 }
 
 private func encodeJSON<T: Encodable>(_ value: T) throws -> JSONValue {

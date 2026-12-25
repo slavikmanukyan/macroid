@@ -70,6 +70,9 @@
     <string name="pairing_error_code">Enter the 6-digit code from the Mac.</string>
     <string name="pairing_error_qr">That QR payload could not be read.</string>
     <string name="pairing_error_expired">The pairing code expired or is no longer valid. Generate a new code on the Mac.</string>
+    <string name="pairing_error_already_paired">This phone is already paired on the Mac. Unpair it in Macroid on the Mac, then try a new code.</string>
+    <string name="pairing_error_not_on_tailnet">The Mac refused the request because it did not arrive over Tailscale. Check Tailscale on both devices.</string>
+    <string name="pairing_error_invalid_payload">The Mac rejected the pairing request as invalid. Update Macroid on both devices and try a new code.</string>
     <string name="pairing_error_rate_limited">Pairing is rate-limited after too many failed attempts. Wait and try a new code.</string>
     <string name="pairing_error_unreachable">The Mac is unreachable. Check Tailscale, MagicDNS, and that Macroid is running on the Mac.</string>
     <string name="settings_section_clipboard">Clipboard</string>

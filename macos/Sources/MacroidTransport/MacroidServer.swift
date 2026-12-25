@@ -176,6 +176,10 @@ public final class MacroidServer: TailscaleBoundServer, PairingService, SessionS
         await sessions.events()
     }
 
+    public func pairingEvents() async -> AsyncStream<PairingEvent> {
+        await pairing.events()
+    }
+
     private func accept(_ connection: NWConnection) async {
         let io = NWConnectionIO(connection: connection, queue: queue)
         io.start()

@@ -127,6 +127,29 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.lastActionMessage, "Pairing code expired. Generate a new one.")
     }
 
+    func testPairingInvalidationAndLockoutEventsSurfaceNoticeAndClearOnRegenerate() async {
+        let model = makeModel(discovery: OnlineDiscovery())
+        await model.beginPairing()
+        XCTAssertNotNil(model.pairingSession)
+        XCTAssertFalse(model.pairingSessionExpired)
+        XCTAssertNil(model.pairingNotice)
+
+        model.handlePairingEvent(.codeInvalidated(reason: .alreadyPaired))
+        XCTAssertTrue(model.pairingSessionExpired)
+        XCTAssertTrue(model.pairingNotice?.contains("already paired") == true)
+        XCTAssertNil(model.pairingLockoutUntil)
+
+        model.handlePairingEvent(.rateLimited(retryAfterSeconds: 180))
+        XCTAssertTrue(model.pairingSessionExpired)
+        XCTAssertNotNil(model.pairingLockoutUntil)
+        XCTAssertTrue(model.pairingNotice?.contains("locked") == true)
+
+        await model.regeneratePairingCode()
+        XCTAssertFalse(model.pairingSessionExpired)
+        XCTAssertNil(model.pairingNotice)
+        XCTAssertNil(model.pairingLockoutUntil)
+    }
+
     func testSessionConnectDuringPairingSetsJustPairedDeviceName() async {
         let model = makeModel(discovery: OnlineDiscovery())
         await model.beginPairing()

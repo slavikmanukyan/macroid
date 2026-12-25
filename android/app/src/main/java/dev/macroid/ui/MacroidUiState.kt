@@ -27,6 +27,9 @@ enum class PairingError {
     INVALID_CODE,
     INVALID_QR,
     EXPIRED_CODE,
+    ALREADY_PAIRED,
+    NOT_ON_TAILNET,
+    INVALID_PAYLOAD,
     RATE_LIMITED,
     UNREACHABLE
 }
