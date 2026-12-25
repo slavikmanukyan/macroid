@@ -226,7 +226,7 @@ class PairingQrParser {
     }
 
     private fun urlDecode(value: String): String = try {
-        URLDecoder.decode(value, StandardCharsets.UTF_8)
+        URLDecoder.decode(value, StandardCharsets.UTF_8.name())
     } catch (_: Exception) {
         throw DiscoveryException("Pairing URI query is not valid encoding")
     }

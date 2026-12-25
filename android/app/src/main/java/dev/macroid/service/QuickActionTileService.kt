@@ -1,5 +1,6 @@
 package dev.macroid.service
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -18,6 +19,8 @@ class QuickActionTileService : TileService() {
         qsTile?.updateTile()
     }
 
+    // The PendingIntent overload is unavailable below API 34.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         val intent = Intent(this, QuickActionActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
