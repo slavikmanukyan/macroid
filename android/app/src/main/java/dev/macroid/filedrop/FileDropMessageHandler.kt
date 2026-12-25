@@ -1,6 +1,7 @@
 package dev.macroid.filedrop
 
 import dev.macroid.protocol.Envelope
+import dev.macroid.protocol.FileDropAck
 import dev.macroid.protocol.FileDropAccept
 import dev.macroid.protocol.FileDropCancel
 import dev.macroid.protocol.FileDropChunk
@@ -8,6 +9,12 @@ import dev.macroid.protocol.FileDropComplete
 import dev.macroid.protocol.FileDropError
 import dev.macroid.protocol.FileDropException
 import dev.macroid.protocol.FileDropOffer
+import dev.macroid.protocol.FileDeleteRequest
+import dev.macroid.protocol.FileListRequest
+import dev.macroid.protocol.FileListResult
+import dev.macroid.protocol.FileMutateResult
+import dev.macroid.protocol.FilePullRequest
+import dev.macroid.protocol.FileRenameRequest
 import dev.macroid.protocol.MacroidJson
 import dev.macroid.protocol.MessageHandling
 import dev.macroid.clipboard.ClipboardTimestamps
@@ -27,7 +34,18 @@ class FileDropMessageHandler(
     private val onProgress: () -> Unit,
     private val onSaved: (java.io.File, FileDropOffer?) -> Unit,
     private val onFailed: (String) -> Unit,
-    private val onOutboundFinished: () -> Unit = {},
+    private val onOutboundFinished: (FileDropOffer?) -> Unit = { _ -> },
+    private val onList: (FileListRequest) -> FileListResult = {
+        FileListResult(path = it.path, entries = emptyList(), error = "unsupported")
+    },
+    private val onPull: suspend (FilePullRequest) -> FileListResult? = { null },
+    private val onRename: (FileRenameRequest) -> FileMutateResult = {
+        FileMutateResult(path = it.path, ok = false, error = "unsupported")
+    },
+    private val onDelete: (FileDeleteRequest) -> FileMutateResult = {
+        FileMutateResult(path = it.path, ok = false, error = "unsupported")
+    },
+    private val onAck: (FileDropAck) -> Unit = {},
     private val clock: () -> Instant = Instant::now,
     private val idFactory: () -> String = { UUID.randomUUID().toString() }
 ) : MessageHandling {
@@ -41,6 +59,11 @@ class FileDropMessageHandler(
             MessageTypes.FILE_DROP_CHUNK -> handleChunk(envelope)
             MessageTypes.FILE_DROP_COMPLETE -> handleComplete(envelope)
             MessageTypes.FILE_DROP_CANCEL -> handleCancel(envelope)
+            MessageTypes.FILE_DROP_ACK -> handleAck(envelope)
+            MessageTypes.FILE_LIST -> handleList(envelope)
+            MessageTypes.FILE_PULL -> handlePull(envelope)
+            MessageTypes.FILE_RENAME -> handleRename(envelope)
+            MessageTypes.FILE_DELETE -> handleDelete(envelope)
         }
     }
 
@@ -50,7 +73,10 @@ class FileDropMessageHandler(
 
     suspend fun sendCancel(cancel: FileDropCancel) = sendTyped(MessageTypes.FILE_DROP_CANCEL, FileDropCancel.serializer(), cancel)
 
+    suspend fun sendAck(ack: FileDropAck) = sendTyped(MessageTypes.FILE_DROP_ACK, FileDropAck.serializer(), ack)
+
     suspend fun pumpOutbound() {
+        val offer = engine.outboundOffer
         while (true) {
             val chunk = engine.nextChunk() ?: break
             sendTyped(MessageTypes.FILE_DROP_CHUNK, FileDropChunk.serializer(), chunk)
@@ -59,6 +85,7 @@ class FileDropMessageHandler(
         val complete = engine.completeMessage()
         sendTyped(MessageTypes.FILE_DROP_COMPLETE, FileDropComplete.serializer(), complete)
         onProgress()
+        onOutboundFinished(offer)
     }
 
     private suspend fun handleOffer(envelope: Envelope) {
@@ -86,18 +113,17 @@ class FileDropMessageHandler(
             engine.handleAccept(accept)
             onProgress()
             pumpOutbound()
-            onOutboundFinished()
         } catch (error: CancellationException) {
             throw error
         } catch (error: FileDropException) {
-            onOutboundFinished()
+            onOutboundFinished(null)
             if (error.error == FileDropError.CANCELLED) {
                 onFailed("The Mac declined the file.")
             } else {
                 onFailed("File transfer failed after the peer responded.")
             }
         } catch (error: Exception) {
-            onOutboundFinished()
+            onOutboundFinished(null)
             onFailed("File transfer failed after the peer responded.")
         }
     }
@@ -127,6 +153,7 @@ class FileDropMessageHandler(
         }
         try {
             val saved = engine.handleComplete(complete)
+            sendAck(FileDropAck(complete.transferId, saved.name))
             onSaved(saved, lastOffer)
         } catch (error: CancellationException) {
             throw error
@@ -135,10 +162,41 @@ class FileDropMessageHandler(
         }
     }
 
+    private fun handleAck(envelope: Envelope) {
+        val ack = runCatching { MacroidJson.decodePayload<FileDropAck>(envelope.payload) }.getOrNull() ?: return
+        onAck(ack)
+    }
+
+    private suspend fun handleList(envelope: Envelope) {
+        val request = runCatching { MacroidJson.decodePayload<FileListRequest>(envelope.payload) }.getOrNull()
+            ?: FileListRequest(path = "")
+        sendTyped(MessageTypes.FILE_LIST_RESULT, FileListResult.serializer(), onList(request))
+    }
+
+    private suspend fun handlePull(envelope: Envelope) {
+        val request = runCatching { MacroidJson.decodePayload<FilePullRequest>(envelope.payload) }.getOrNull() ?: return
+        val failure = onPull(request)
+        if (failure != null) {
+            sendTyped(MessageTypes.FILE_LIST_RESULT, FileListResult.serializer(), failure)
+        }
+    }
+
+    private suspend fun handleRename(envelope: Envelope) {
+        val request = runCatching { MacroidJson.decodePayload<FileRenameRequest>(envelope.payload) }.getOrNull()
+            ?: return
+        sendTyped(MessageTypes.FILE_MUTATE_RESULT, FileMutateResult.serializer(), onRename(request))
+    }
+
+    private suspend fun handleDelete(envelope: Envelope) {
+        val request = runCatching { MacroidJson.decodePayload<FileDeleteRequest>(envelope.payload) }.getOrNull()
+            ?: return
+        sendTyped(MessageTypes.FILE_MUTATE_RESULT, FileMutateResult.serializer(), onDelete(request))
+    }
+
     private fun handleCancel(envelope: Envelope) {
         val cancel = runCatching { MacroidJson.decodePayload<FileDropCancel>(envelope.payload) }.getOrNull() ?: return
         engine.handleCancel(cancel)
-        onOutboundFinished()
+        onOutboundFinished(null)
         onProgress()
         onFailed("The peer cancelled the file transfer.")
     }

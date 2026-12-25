@@ -1,26 +1,34 @@
 package dev.macroid.screen
 
 import dev.macroid.protocol.MAX_SCREEN_POINTER_SCROLL_DELTA
-import kotlin.math.abs
 
 /**
- * Converts a two-finger pan in viewer pixels into protocol scroll deltas.
- * Finger motion is inverted so dragging up scrolls the Mac content down.
+ * Converts a two-finger pan into protocol scroll deltas. Content follows the fingers, and a
+ * positive delta moves it down and right.
+ *
+ * The Mac scrolls by whole lines, so travel short of a line is carried over to the next event.
+ * Sending it as a fraction would have it rounded away and slow scrolling would do nothing.
  */
-object ScreenScrollMapper {
-    const val PIXELS_PER_LINE = 24f
+class ScreenScrollMapper(private val pixelsPerLine: Float) {
+    private var restX = 0f
+    private var restY = 0f
 
-    fun deltas(panX: Float, panY: Float): Pair<Double, Double>? {
-        val deltaX = clamp(-panX / PIXELS_PER_LINE)
-        val deltaY = clamp(-panY / PIXELS_PER_LINE)
-        if (deltaX == 0.0 && deltaY == 0.0) return null
-        return deltaX to deltaY
+    fun offer(panX: Float, panY: Float): Pair<Double, Double>? {
+        restX += panX
+        restY += panY
+        val linesX = (restX / pixelsPerLine).toInt()
+        val linesY = (restY / pixelsPerLine).toInt()
+        if (linesX == 0 && linesY == 0) return null
+        restX -= linesX * pixelsPerLine
+        restY -= linesY * pixelsPerLine
+        return clamp(linesX) to clamp(linesY)
     }
 
-    fun clamp(value: Float): Double {
-        val clamped = value.toDouble().coerceIn(-MAX_SCREEN_POINTER_SCROLL_DELTA, MAX_SCREEN_POINTER_SCROLL_DELTA)
-        return if (abs(clamped) < 0.05) 0.0 else clamped
+    fun reset() {
+        restX = 0f
+        restY = 0f
     }
 
-    fun isPinch(zoom: Float): Boolean = abs(zoom - 1f) > 0.01f
+    private fun clamp(lines: Int): Double =
+        lines.toDouble().coerceIn(-MAX_SCREEN_POINTER_SCROLL_DELTA, MAX_SCREEN_POINTER_SCROLL_DELTA)
 }

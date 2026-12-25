@@ -2,50 +2,49 @@ package dev.macroid.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.LaptopMac
+import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.macroid.R
-import dev.macroid.service.ConnectionStatus
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import dev.macroid.ui.ChecklistMark
 import dev.macroid.ui.ImageCapLimits
@@ -55,8 +54,9 @@ import dev.macroid.ui.SetupChecklistStep
 import dev.macroid.ui.ShizukuSetupAction
 import dev.macroid.ui.ShizukuSetupChecklist
 import dev.macroid.ui.theme.MacroidSpacing
+import dev.macroid.ui.theme.macroid
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     state: MacroidUiState,
@@ -73,214 +73,218 @@ fun SettingsScreen(
     onNotificationFullTextChange: (Boolean) -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onPairAnother: () -> Unit,
-    onUnpair: () -> Unit
+    onUnpair: () -> Unit,
+    onCopyHost: (String) -> Boolean = { false }
 ) {
     val context = LocalContext.current
     var confirmUnpair by remember { mutableStateOf(false) }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            MacroidTopBar(
-                title = stringResource(R.string.settings),
-                onBack = onBack
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = MacroidSpacing.screen)
-                .padding(top = MacroidSpacing.grid, bottom = MacroidSpacing.hero)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(MacroidSpacing.hero)
-        ) {
-            SettingsSection(title = stringResource(R.string.settings_section_clipboard)) {
-                SettingsSwitchRow(
-                    title = stringResource(R.string.auto_sync_on_focus),
-                    body = stringResource(R.string.auto_sync_on_focus_body),
-                    checked = state.autoSyncOnFocus,
-                    onCheckedChange = onAutoSyncChange
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val hostCopied = stringResource(R.string.host_copied)
+    MacroidPage(
+        title = stringResource(R.string.settings),
+        onBack = onBack,
+        snackbarHostState = snackbarHostState
+    ) {
+        MacroidGroup(title = stringResource(R.string.settings_section_devices)) {
+            if (state.isPaired) {
+                val host = state.pairedHost.orEmpty()
+                MacroidRow(
+                    title = state.peerName ?: stringResource(R.string.paired_mac),
+                    subtitle = host,
+                    icon = Icons.Outlined.LaptopMac,
+                    onClick = {
+                        if (onCopyHost(host)) {
+                            scope.launch { snackbarHostState.showSnackbar(hostCopied) }
+                        }
+                    },
+                    onClickLabel = stringResource(R.string.copy_host),
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 )
-                SettingsSwitchRow(
-                    title = stringResource(R.string.sync_sensitive),
-                    body = stringResource(R.string.sync_sensitive_body),
-                    checked = state.syncSensitive,
-                    onCheckedChange = onSyncSensitiveChange
+                RowDivider()
+                MacroidRow(
+                    title = stringResource(R.string.pair_another),
+                    icon = Icons.Outlined.Add,
+                    onClick = onPairAnother
                 )
-                SettingsSwitchRow(
-                    title = stringResource(R.string.sync_media),
-                    body = stringResource(R.string.sync_media_body),
-                    checked = state.syncMedia,
-                    onCheckedChange = onSyncMediaChange
+                RowDivider()
+                MacroidRow(
+                    title = stringResource(R.string.unpair_device),
+                    titleColor = MaterialTheme.colorScheme.error,
+                    icon = Icons.Outlined.LinkOff,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    onClick = { confirmUnpair = true }
                 )
-                ImageCapStepper(
-                    label = stringResource(R.string.max_image_size, state.maxImageBytes / ImageCapLimits.BYTE_STEP),
-                    rangeHint = stringResource(R.string.max_image_size_range),
-                    decreaseDescription = stringResource(R.string.decrease_max_image_size),
-                    increaseDescription = stringResource(R.string.increase_max_image_size),
-                    enabled = state.syncMedia,
-                    canDecrease = state.syncMedia && ImageCapLimits.canDecreaseBytes(state.maxImageBytes),
-                    canIncrease = state.syncMedia && ImageCapLimits.canIncreaseBytes(state.maxImageBytes),
-                    onDecrease = { onMaxImageBytesChange(state.maxImageBytes - ImageCapLimits.BYTE_STEP) },
-                    onIncrease = { onMaxImageBytesChange(state.maxImageBytes + ImageCapLimits.BYTE_STEP) }
-                )
-                ImageCapStepper(
-                    label = stringResource(R.string.max_image_dimension, state.maxImageDimension),
-                    rangeHint = stringResource(R.string.max_image_dimension_range),
-                    decreaseDescription = stringResource(R.string.decrease_max_image_dimension),
-                    increaseDescription = stringResource(R.string.increase_max_image_dimension),
-                    enabled = state.syncMedia,
-                    canDecrease = state.syncMedia && ImageCapLimits.canDecreaseDimension(state.maxImageDimension),
-                    canIncrease = state.syncMedia && ImageCapLimits.canIncreaseDimension(state.maxImageDimension),
-                    onDecrease = { onMaxImageDimensionChange(state.maxImageDimension - ImageCapLimits.DIMENSION_STEP) },
-                    onIncrease = { onMaxImageDimensionChange(state.maxImageDimension + ImageCapLimits.DIMENSION_STEP) }
+            } else {
+                MacroidRow(
+                    title = stringResource(R.string.pair_with_mac),
+                    subtitle = stringResource(R.string.no_paired_devices),
+                    icon = Icons.Outlined.QrCodeScanner,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    onClick = onPairAnother,
+                    trailing = { Chevron() }
                 )
             }
+        }
 
-            SettingsSection(title = stringResource(R.string.settings_section_background_sync)) {
-                SettingsSwitchRow(
-                    title = stringResource(R.string.shizuku_auto_sync),
-                    body = stringResource(R.string.shizuku_auto_sync_body),
-                    checked = state.shizukuAutoSync,
-                    onCheckedChange = onShizukuAutoSyncChange
-                )
-                if (state.shizukuAutoSync) {
-                    Text(
-                        stringResource(
-                            R.string.shizuku_status_label,
-                            shizukuStatusLabel(state.shizukuStatus)
+        MacroidGroup(title = stringResource(R.string.settings_section_clipboard)) {
+            MacroidSwitchRow(
+                title = stringResource(R.string.auto_sync_on_focus),
+                subtitle = stringResource(R.string.auto_sync_on_focus_body),
+                checked = state.autoSyncOnFocus,
+                onCheckedChange = onAutoSyncChange
+            )
+            RowDivider()
+            MacroidSwitchRow(
+                title = stringResource(R.string.sync_sensitive),
+                subtitle = stringResource(R.string.sync_sensitive_body),
+                checked = state.syncSensitive,
+                onCheckedChange = onSyncSensitiveChange
+            )
+            RowDivider()
+            MacroidSwitchRow(
+                title = stringResource(R.string.sync_media),
+                subtitle = stringResource(R.string.sync_media_body),
+                checked = state.syncMedia,
+                onCheckedChange = onSyncMediaChange
+            )
+            AnimatedVisibility(state.syncMedia) {
+                Column {
+                    RowDivider()
+                    StepperRow(
+                        title = stringResource(R.string.max_image_size),
+                        value = stringResource(
+                            R.string.max_image_size_value,
+                            state.maxImageBytes / ImageCapLimits.BYTE_STEP
                         ),
-                        style = MaterialTheme.typography.bodyMedium
+                        range = stringResource(R.string.max_image_size_range),
+                        decreaseDescription = stringResource(R.string.decrease_max_image_size),
+                        increaseDescription = stringResource(R.string.increase_max_image_size),
+                        canDecrease = ImageCapLimits.canDecreaseBytes(state.maxImageBytes),
+                        canIncrease = ImageCapLimits.canIncreaseBytes(state.maxImageBytes),
+                        onDecrease = { onMaxImageBytesChange(state.maxImageBytes - ImageCapLimits.BYTE_STEP) },
+                        onIncrease = { onMaxImageBytesChange(state.maxImageBytes + ImageCapLimits.BYTE_STEP) }
                     )
-                    Text(
-                        stringResource(R.string.shizuku_setup_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SetupChecklist(
-                        steps = ShizukuSetupChecklist.steps(state.shizukuStatus),
-                        labelFor = { key -> shizukuStepLabel(key) }
-                    )
-                    when (ShizukuSetupChecklist.action(state.shizukuStatus)) {
-                        ShizukuSetupAction.GRANT_PERMISSION -> {
-                            Button(onClick = onRequestShizukuPermission, modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(R.string.shizuku_grant_permission))
-                            }
+                    RowDivider()
+                    StepperRow(
+                        title = stringResource(R.string.max_image_dimension),
+                        value = stringResource(R.string.max_image_dimension_value, state.maxImageDimension),
+                        range = stringResource(R.string.max_image_dimension_range),
+                        decreaseDescription = stringResource(R.string.decrease_max_image_dimension),
+                        increaseDescription = stringResource(R.string.increase_max_image_dimension),
+                        canDecrease = ImageCapLimits.canDecreaseDimension(state.maxImageDimension),
+                        canIncrease = ImageCapLimits.canIncreaseDimension(state.maxImageDimension),
+                        onDecrease = {
+                            onMaxImageDimensionChange(state.maxImageDimension - ImageCapLimits.DIMENSION_STEP)
+                        },
+                        onIncrease = {
+                            onMaxImageDimensionChange(state.maxImageDimension + ImageCapLimits.DIMENSION_STEP)
                         }
-                        ShizukuSetupAction.OPEN_SHIZUKU -> {
-                            OutlinedButton(onClick = onOpenShizuku, modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(R.string.shizuku_open_manager))
-                            }
-                        }
-                        ShizukuSetupAction.NONE -> Unit
-                    }
+                    )
                 }
             }
+        }
 
-            SettingsSection(title = stringResource(R.string.settings_section_notifications)) {
-                SettingsSwitchRow(
-                    title = stringResource(R.string.notification_mirroring),
-                    body = stringResource(R.string.notification_mirroring_body),
-                    checked = state.notificationMirroring,
-                    onCheckedChange = onNotificationMirroringChange
-                )
-                if (state.notificationMirroring) {
-                    SettingsSwitchRow(
+        MacroidGroup(title = stringResource(R.string.settings_section_notifications)) {
+            MacroidSwitchRow(
+                title = stringResource(R.string.notification_mirroring),
+                subtitle = stringResource(R.string.notification_mirroring_body),
+                checked = state.notificationMirroring,
+                onCheckedChange = onNotificationMirroringChange
+            )
+            AnimatedVisibility(state.notificationMirroring) {
+                Column {
+                    RowDivider()
+                    MacroidSwitchRow(
                         title = stringResource(R.string.notification_full_text),
-                        body = stringResource(R.string.notification_full_text_body),
+                        subtitle = stringResource(R.string.notification_full_text_body),
                         checked = state.notificationFullText,
                         onCheckedChange = onNotificationFullTextChange
                     )
-                }
-                SetupChecklist(
-                    steps = NotificationSetupChecklist.steps(
-                        mirroringEnabled = state.notificationMirroring,
-                        accessGranted = state.notificationAccessGranted
-                    ),
-                    labelFor = { key -> notificationStepLabel(key) }
-                )
-                if (state.notificationMirroring && !state.notificationAccessGranted) {
-                    Text(
-                        stringResource(R.string.notification_access_required),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(onClick = onOpenNotificationAccess, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.notification_access_grant))
-                    }
-                }
-                Text(
-                    stringResource(R.string.macroid_own_notifications),
-                    style = MaterialTheme.typography.titleSmall
-                )
-                OutlinedButton(
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                        runCatching { context.startActivity(intent) }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.notification_settings))
-                }
-            }
-
-            SettingsSection(title = stringResource(R.string.settings_section_devices)) {
-                Text(
-                    stringResource(R.string.connection_status),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(connectionLabel(state), style = MaterialTheme.typography.titleLarge)
-                if (state.isPaired) {
-                    Text(
-                        state.peerName ?: stringResource(R.string.paired_mac),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Text(
-                        state.pairedHost.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(onClick = onPairAnother, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.pair_another))
-                    }
-                    Button(
-                        onClick = { confirmUnpair = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
+                    if (!state.notificationAccessGranted) {
+                        RowDivider()
+                        SetupBlock(
+                            hint = stringResource(R.string.notification_access_required),
+                            steps = NotificationSetupChecklist.steps(
+                                mirroringEnabled = true,
+                                accessGranted = false
+                            ),
+                            labelFor = { key -> notificationStepLabel(key) },
+                            actionLabel = stringResource(R.string.notification_access_grant),
+                            onAction = onOpenNotificationAccess
                         )
-                    ) {
-                        Text(stringResource(R.string.unpair_device))
                     }
-                } else {
-                    EmptyState(
-                        icon = Icons.Outlined.Devices,
-                        title = stringResource(R.string.no_paired_devices_title),
-                        body = stringResource(R.string.no_paired_devices),
-                        action = {
-                            Button(onClick = onPairAnother, modifier = Modifier.fillMaxWidth()) {
-                                Text(stringResource(R.string.pair_with_mac))
-                            }
-                        }
-                    )
                 }
             }
+            RowDivider()
+            MacroidRow(
+                title = stringResource(R.string.macroid_own_notifications),
+                subtitle = stringResource(R.string.notification_settings),
+                onClick = {
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                trailing = { Chevron() }
+            )
+        }
 
-            SettingsSection(title = stringResource(R.string.about)) {
-                AboutRow(
-                    label = stringResource(R.string.about_app_version),
-                    value = state.appVersion
-                )
-                AboutRow(
-                    label = stringResource(R.string.about_protocol_version),
-                    value = state.protocolVersion.toString()
-                )
+        MacroidGroup(title = stringResource(R.string.settings_section_background_sync)) {
+            MacroidSwitchRow(
+                title = stringResource(R.string.shizuku_auto_sync),
+                subtitle = stringResource(R.string.shizuku_auto_sync_body),
+                checked = state.shizukuAutoSync,
+                onCheckedChange = onShizukuAutoSyncChange
+            )
+            AnimatedVisibility(state.shizukuAutoSync) {
+                Column {
+                    RowDivider()
+                    ValueRow(
+                        label = stringResource(R.string.shizuku_status_label),
+                        value = shizukuStatusLabel(state.shizukuStatus)
+                    )
+                    if (state.shizukuStatus != ShizukuAutoSyncStatus.ACTIVE) {
+                        RowDivider()
+                        val action = ShizukuSetupChecklist.action(state.shizukuStatus)
+                        SetupBlock(
+                            hint = stringResource(R.string.shizuku_setup_hint),
+                            steps = ShizukuSetupChecklist.steps(state.shizukuStatus),
+                            labelFor = { key -> shizukuStepLabel(key) },
+                            actionLabel = when (action) {
+                                ShizukuSetupAction.GRANT_PERMISSION ->
+                                    stringResource(R.string.shizuku_grant_permission)
+                                ShizukuSetupAction.OPEN_SHIZUKU ->
+                                    stringResource(R.string.shizuku_open_manager)
+                                ShizukuSetupAction.NONE -> null
+                            },
+                            onAction = when (action) {
+                                ShizukuSetupAction.GRANT_PERMISSION -> onRequestShizukuPermission
+                                else -> onOpenShizuku
+                            }
+                        )
+                    }
+                }
             }
+        }
+
+        MacroidGroup(title = stringResource(R.string.about)) {
+            ValueRow(
+                label = stringResource(R.string.about_app_version),
+                value = state.appVersion
+            )
+            RowDivider()
+            ValueRow(
+                label = stringResource(R.string.about_protocol_version),
+                value = state.protocolVersion.toString()
+            )
         }
     }
 
@@ -312,177 +316,162 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSection(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-        MacroidCard {
-            content()
-        }
-    }
+private fun Chevron() {
+    Icon(
+        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(20.dp)
+    )
 }
 
 @Composable
-private fun SettingsSwitchRow(
-    title: String,
-    body: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(Modifier.weight(1f).padding(end = MacroidSpacing.section)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+private fun ValueRow(label: String, value: String) {
+    MacroidRow(
+        title = label,
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+        trailing = {
             Text(
-                body,
-                style = MaterialTheme.typography.bodySmall,
+                value,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, onCheckedChange = null)
-    }
+    )
 }
 
 @Composable
-private fun ImageCapStepper(
-    label: String,
-    rangeHint: String,
+private fun StepperRow(
+    title: String,
+    value: String,
+    range: String,
     decreaseDescription: String,
     increaseDescription: String,
-    enabled: Boolean,
     canDecrease: Boolean,
     canIncrease: Boolean,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit
 ) {
-    val labelColor = if (enabled) {
-        MaterialTheme.colorScheme.onSurface
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
-        Text(label, color = labelColor, style = MaterialTheme.typography.bodyLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
-            OutlinedButton(onClick = onDecrease, enabled = canDecrease) {
-                Icon(
-                    imageVector = Icons.Filled.Remove,
-                    contentDescription = decreaseDescription
-                )
-            }
-            OutlinedButton(onClick = onIncrease, enabled = canIncrease) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = increaseDescription
-                )
-            }
-        }
-        Text(
-            rangeHint,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-            }
-        )
-    }
-}
-
-@Composable
-private fun SetupChecklist(
-    steps: List<SetupChecklistStep>,
-    labelFor: @Composable (String) -> String
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)) {
-        steps.forEachIndexed { index, step ->
-            val color = when (step.mark) {
-                ChecklistMark.COMPLETE -> MaterialTheme.colorScheme.primary
-                ChecklistMark.CURRENT -> MaterialTheme.colorScheme.onSurface
-                ChecklistMark.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
-            val stateLabel = when (step.mark) {
-                ChecklistMark.COMPLETE -> stringResource(R.string.checklist_step_complete)
-                ChecklistMark.CURRENT -> stringResource(R.string.checklist_step_current)
-                ChecklistMark.PENDING -> stringResource(R.string.checklist_step_pending)
-            }
+    MacroidRow(
+        title = title,
+        subtitle = range,
+        trailing = {
             Row(
-                modifier = Modifier.semantics(mergeDescendants = true) {},
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+                modifier = Modifier.background(MaterialTheme.macroid.controlFill, MaterialTheme.shapes.medium),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (step.mark == ChecklistMark.COMPLETE) {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(20.dp)
-                    )
-                } else {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (step.mark == ChecklistMark.CURRENT) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        modifier = Modifier.size(20.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (step.mark == ChecklistMark.PENDING) {
-                                Icon(
-                                    imageVector = Icons.Outlined.RadioButtonUnchecked,
-                                    contentDescription = null,
-                                    tint = color,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else {
-                                Text(
-                                    "${index + 1}",
-                                    color = color,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        }
-                    }
-                }
+                StepButton(Icons.Outlined.Remove, decreaseDescription, canDecrease, onDecrease)
                 Text(
-                    "${labelFor(step.key)} · $stateLabel",
-                    color = color,
-                    style = MaterialTheme.typography.bodyMedium
+                    value,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(min = 56.dp)
                 )
+                StepButton(Icons.Outlined.Add, increaseDescription, canIncrease, onIncrease)
             }
         }
-    }
+    )
 }
 
 @Composable
-private fun AboutRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+private fun StepButton(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .pressable(enabled, MaterialTheme.shapes.medium, Role.Button, onClick)
+            .size(width = 40.dp, height = 44.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = description, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** What is left to do before an optional feature works, plus the button that does it. */
+@Composable
+private fun SetupBlock(
+    hint: String,
+    steps: List<SetupChecklistStep>,
+    labelFor: @Composable (String) -> String,
+    actionLabel: String?,
+    onAction: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(MacroidSpacing.card),
+        verticalArrangement = Arrangement.spacedBy(MacroidSpacing.section)
     ) {
         Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
+            hint,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(value, style = MaterialTheme.typography.bodyLarge)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            steps.forEachIndexed { index, step -> ChecklistRow(index, step, labelFor(step.key)) }
+        }
+        if (actionLabel != null) {
+            MacroidButton(
+                text = actionLabel,
+                onClick = onAction,
+                kind = ButtonKind.PRIMARY,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChecklistRow(index: Int, step: SetupChecklistStep, label: String) {
+    val state = stringResource(
+        when (step.mark) {
+            ChecklistMark.COMPLETE -> R.string.checklist_step_complete
+            ChecklistMark.CURRENT -> R.string.checklist_step_current
+            ChecklistMark.PENDING -> R.string.checklist_step_pending
+        }
+    )
+    val current = step.mark == ChecklistMark.CURRENT
+    Row(
+        modifier = Modifier.semantics(mergeDescendants = true) { stateDescription = state },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.stack)
+    ) {
+        if (step.mark == ChecklistMark.COMPLETE) {
+            Icon(
+                imageVector = Icons.Outlined.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.macroid.success,
+                modifier = Modifier.size(22.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .background(
+                        if (current) MaterialTheme.colorScheme.primary else MaterialTheme.macroid.controlFill,
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "${index + 1}",
+                    color = if (current) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+        Text(
+            label,
+            color = if (current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = if (current) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium
+        )
     }
 }
 
@@ -519,17 +508,3 @@ private fun notificationStepLabel(key: String): String = stringResource(
         else -> R.string.notification_step_granted
     }
 )
-
-@Composable
-private fun connectionLabel(state: MacroidUiState): String {
-    if (!state.syncEnabled) return stringResource(R.string.status_sync_off)
-    if (state.paused) return stringResource(R.string.status_paused)
-    return when (state.connection) {
-        ConnectionStatus.CONNECTED -> stringResource(R.string.status_connected)
-        ConnectionStatus.CONNECTING -> stringResource(R.string.status_connecting)
-        ConnectionStatus.UNREACHABLE -> stringResource(R.string.status_unreachable)
-        ConnectionStatus.PAUSED -> stringResource(R.string.status_paused)
-        ConnectionStatus.DISCONNECTED -> stringResource(R.string.status_disconnected)
-        ConnectionStatus.UNPAIRED -> stringResource(R.string.status_unpaired)
-    }
-}

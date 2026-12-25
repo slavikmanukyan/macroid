@@ -87,6 +87,13 @@ class GoldenVectorRoundTripTest {
             "screen.control.status" -> roundTrip(document, ScreenControlStatus.serializer())
             "screen.pointer" -> roundTrip(document, ScreenPointer.serializer())
             "screen.key" -> roundTrip(document, ScreenKey.serializer())
+            "file.drop.ack" -> roundTrip(document, FileDropAck.serializer())
+            "file.list" -> roundTrip(document, FileListRequest.serializer())
+            "file.list.result" -> roundTrip(document, FileListResult.serializer())
+            "file.pull" -> roundTrip(document, FilePullRequest.serializer())
+            "file.rename" -> roundTrip(document, FileRenameRequest.serializer())
+            "file.delete" -> roundTrip(document, FileDeleteRequest.serializer())
+            "file.mutate.result" -> roundTrip(document, FileMutateResult.serializer())
             else -> error("unhandled schema $schema")
         }
     }

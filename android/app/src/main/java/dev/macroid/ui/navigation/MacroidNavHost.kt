@@ -1,5 +1,10 @@
 package dev.macroid.ui.navigation
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +32,8 @@ object Routes {
     const val TERMINAL = "terminal"
 }
 
+private const val NAV_MS = 260
+
 @Composable
 fun MacroidNavHost(
     showNotificationRationale: Boolean = false,
@@ -38,7 +45,14 @@ fun MacroidNavHost(
     val state by MacroidRuntime.uiState.collectAsState()
     val scope = rememberCoroutineScope()
 
-    NavHost(navController = navController, startDestination = Routes.STATUS) {
+    NavHost(
+        navController = navController,
+        startDestination = Routes.STATUS,
+        enterTransition = { slideInHorizontally(tween(NAV_MS)) { it / 6 } + fadeIn(tween(NAV_MS)) },
+        exitTransition = { fadeOut(tween(NAV_MS / 2)) },
+        popEnterTransition = { fadeIn(tween(NAV_MS)) },
+        popExitTransition = { slideOutHorizontally(tween(NAV_MS)) { it / 6 } + fadeOut(tween(NAV_MS / 2)) }
+    ) {
         composable(Routes.STATUS) {
             StatusScreen(
                 state = state,
@@ -55,10 +69,11 @@ fun MacroidNavHost(
                     scope.launch { MacroidRuntime.setSyncEnabled(enabled) }
                 },
                 onCopyRecent = { item -> MacroidRuntime.copyRecent(item) },
-                onCopyHost = { host -> MacroidRuntime.copyHost(host) },
                 onClearRecent = { MacroidRuntime.clearRecent() },
+                onClearFileHistory = { MacroidRuntime.clearFileHistory() },
                 onCancelMedia = { MacroidRuntime.cancelMediaTransfer() },
                 onSendFile = { MacroidRuntime.requestFilePick() },
+                onOpenDownloads = { MacroidRuntime.openDownloadsFolder() },
                 onAcceptFileDrop = { scope.launch { MacroidRuntime.acceptIncomingFileDrop() } },
                 onDeclineFileDrop = { scope.launch { MacroidRuntime.declineIncomingFileDrop() } },
                 onCancelFileDrop = { scope.launch { MacroidRuntime.cancelFileDrop() } },
@@ -102,12 +117,7 @@ fun MacroidNavHost(
                         modifiers = modifiers.ifEmpty { null }
                     )
                 },
-                onKeyboardDraftChange = { text, modifiers ->
-                    MacroidRuntime.setScreenKeyboardDraft(text, modifiers)
-                },
                 onControlEnabledChange = { MacroidRuntime.setScreenControlEnabled(it) },
-                onPauseControl = { MacroidRuntime.pauseScreenControl() },
-                onResumeControl = { MacroidRuntime.resumeScreenControl() },
                 onRetryControl = { MacroidRuntime.retryScreenControl() }
             )
         }
@@ -179,7 +189,8 @@ fun MacroidNavHost(
                 onPairAnother = { navController.navigate(Routes.PAIRING) },
                 onUnpair = {
                     scope.launch { MacroidRuntime.unpair() }
-                }
+                },
+                onCopyHost = { host -> MacroidRuntime.copyHost(host) }
             )
         }
     }

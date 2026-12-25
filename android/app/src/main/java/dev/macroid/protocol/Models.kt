@@ -63,6 +63,13 @@ object MessageTypes {
     const val SCREEN_CONTROL_STATUS = "screen.control.status"
     const val SCREEN_POINTER = "screen.pointer"
     const val SCREEN_KEY = "screen.key"
+    const val FILE_DROP_ACK = "file.drop.ack"
+    const val FILE_LIST = "file.list"
+    const val FILE_LIST_RESULT = "file.list.result"
+    const val FILE_PULL = "file.pull"
+    const val FILE_RENAME = "file.rename"
+    const val FILE_DELETE = "file.delete"
+    const val FILE_MUTATE_RESULT = "file.mutate.result"
 }
 
 object Capabilities {
@@ -74,6 +81,8 @@ object Capabilities {
     const val SCREEN_VIEW = "screen.view"
     const val TERMINAL_SHELL = "terminal.shell"
     const val SCREEN_CONTROL = "screen.control"
+    const val FILE_BROWSE = "file.browse"
+    const val FILE_MANAGE = "file.manage"
 }
 
 const val MAX_NOTIFICATION_TEXT_CHARS = 4096
@@ -116,6 +125,8 @@ data class DeviceHello(
             Capabilities.CLIPBOARD_SENSITIVE,
             Capabilities.CLIPBOARD_TEXT,
             Capabilities.FILE_DROP,
+            Capabilities.FILE_BROWSE,
+            Capabilities.FILE_MANAGE,
             Capabilities.NOTIFICATION_MIRROR,
             Capabilities.SCREEN_CONTROL,
             Capabilities.SCREEN_VIEW,
@@ -129,6 +140,8 @@ data class DeviceHello(
             "clipboard.sensitive",
             "clipboard.text",
             "file.drop",
+            "file.browse",
+            "file.manage",
             "notification.mirror",
             "screen.control",
             "screen.view",

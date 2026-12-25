@@ -1,17 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar and tile glyph: the launcher mark at 24dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="#FFFFFFFF">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M5,6h14v2.5H5z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M5,10.75h14v2.5H5z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M5,15.5h9v2.5H5z" />
+    android:viewportHeight="24">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.4"
+        android:scaleY="0.4"
+        android:translateX="-42"
+        android:translateY="-42">
+        <path
+            android:pathData="M32,71V44a11,11 0,0 1,22 0V57M54,57V44a11,11 0,0 1,22 0V71"
+            android:strokeWidth="8"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M49.6,72a4.4,4.4 0,1 1,8.8 0a4.4,4.4 0,1 1,-8.8 0z" />
+    </group>
 </vector>

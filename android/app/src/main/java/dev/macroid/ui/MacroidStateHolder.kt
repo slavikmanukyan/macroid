@@ -23,6 +23,7 @@ class MacroidStateHolder(
     private val _state = MutableStateFlow(initial)
     val state: StateFlow<MacroidUiState> = _state.asStateFlow()
     private var lastReceivedClearJob: Job? = null
+    private var lastDeliveredClearJob: Job? = null
 
     fun replace(next: MacroidUiState) {
         _state.value = next
@@ -219,17 +220,8 @@ class MacroidStateHolder(
         )
     }
 
-    fun setScreenControlRequested(requested: Boolean, paused: Boolean = false) {
-        replace(
-            _state.value.copy(
-                screenControlRequested = requested,
-                screenControlPaused = paused
-            )
-        )
-    }
-
-    fun setScreenKeyboardDraft(text: String) {
-        replace(_state.value.copy(screenKeyboardDraft = text.take(256)))
+    fun setScreenControlRequested(requested: Boolean) {
+        replace(_state.value.copy(screenControlRequested = requested))
     }
 
     fun noteScreenFrame(width: Int, height: Int) {
@@ -388,9 +380,7 @@ class MacroidStateHolder(
                 screenReconnecting = false,
                 screenControlStatus = null,
                 screenControlReason = null,
-                screenControlRequested = false,
-                screenControlPaused = false,
-                screenKeyboardDraft = ""
+                screenControlRequested = false
             )
         )
     }
@@ -407,6 +397,24 @@ class MacroidStateHolder(
                 replace(_state.value.copy(lastReceivedFile = null))
             }
         }
+    }
+
+    fun setLastDeliveredFile(name: String?) {
+        lastDeliveredClearJob?.cancel()
+        lastDeliveredClearJob = null
+        replace(_state.value.copy(lastDeliveredFile = name))
+        if (name.isNullOrBlank()) return
+        val scope = completionScope ?: return
+        lastDeliveredClearJob = scope.launch {
+            delay(completionAutoDismissMs)
+            if (_state.value.lastDeliveredFile == name) {
+                replace(_state.value.copy(lastDeliveredFile = null))
+            }
+        }
+    }
+
+    fun setFileHistory(entries: List<dev.macroid.filedrop.FileTransferHistoryEntry>) {
+        replace(_state.value.copy(fileHistory = entries))
     }
 
     companion object {

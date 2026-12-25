@@ -87,8 +87,6 @@ data class MacroidUiState(
     val screenControlStatus: String? = null,
     val screenControlReason: String? = null,
     val screenControlRequested: Boolean = false,
-    val screenControlPaused: Boolean = false,
-    val screenKeyboardDraft: String = "",
     val terminalCommandDraft: String = "",
     val terminalOutput: String = "",
     val terminalStatus: String? = null,
@@ -98,7 +96,9 @@ data class MacroidUiState(
     val terminalCwd: String? = null,
     val terminalHistory: List<String> = emptyList(),
     val terminalHistoryCursor: Int = 0,
-    val terminalHistoryDraftBackup: String = ""
+    val terminalHistoryDraftBackup: String = "",
+    val lastDeliveredFile: String? = null,
+    val fileHistory: List<dev.macroid.filedrop.FileTransferHistoryEntry> = emptyList()
 ) {
     val isPaired: Boolean get() = !pairedHost.isNullOrBlank()
 }
