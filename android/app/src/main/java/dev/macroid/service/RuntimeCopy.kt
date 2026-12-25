@@ -30,16 +30,25 @@ object RuntimeCopy {
         strings.get(R.string.feedback_incoming_file, filename)
 
     fun savedToDownloads(strings: StringResolver, filename: String): String =
-        strings.get(R.string.file_drop_saved, filename)
+        strings.get(R.string.file_drop_received_body, filename)
 
     fun savedFile(strings: StringResolver, filename: String): String =
         strings.get(R.string.feedback_saved_file, filename)
+
+    fun fileDelivered(strings: StringResolver, filename: String): String =
+        strings.get(R.string.feedback_file_delivered, filename)
+
+    fun fileWaitingAck(strings: StringResolver, filename: String): String =
+        strings.get(R.string.feedback_file_waiting_ack, filename)
 
     fun mediaTransferCancelled(strings: StringResolver): String =
         strings.get(R.string.feedback_media_cancelled)
 
     fun fileUnreadable(strings: StringResolver): String =
         strings.get(R.string.feedback_file_unreadable)
+
+    fun openDownloadsFailed(strings: StringResolver): String =
+        strings.get(R.string.open_downloads_failed)
 
     fun fileAcceptFailed(strings: StringResolver): String =
         strings.get(R.string.feedback_file_accept_failed)
@@ -58,6 +67,9 @@ object RuntimeCopy {
 
     fun fileOffered(strings: StringResolver, filename: String): String =
         strings.get(R.string.feedback_file_offered, filename)
+
+    fun fileSent(strings: StringResolver, filename: String): String =
+        strings.get(R.string.feedback_file_sent, filename)
 
     fun fileTransferStartFailed(strings: StringResolver): String =
         strings.get(R.string.feedback_file_start_failed)

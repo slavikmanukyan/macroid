@@ -12,11 +12,21 @@ import dev.macroid.clipboard.ClipboardPushBus
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
 import android.net.Uri
+import dev.macroid.filedrop.DownloadsFolder
 import dev.macroid.filedrop.FileDropEngine
 import dev.macroid.filedrop.FileDropMessageHandler
 import dev.macroid.filedrop.FileDropNotifier
 import dev.macroid.filedrop.FileDropStorage
+import dev.macroid.filedrop.FileTransferHistory
+import dev.macroid.filedrop.FileTransferHistoryEntry
 import dev.macroid.filedrop.MediaStoreDownloads
+import dev.macroid.filedrop.PhoneFileLibrary
+import dev.macroid.protocol.FileBrowsePath
+import dev.macroid.protocol.FileDropAck
+import dev.macroid.protocol.FileDropOffer
+import dev.macroid.protocol.FileListRequest
+import dev.macroid.protocol.FileListResult
+import dev.macroid.protocol.FilePullRequest
 import dev.macroid.actions.ActionResultHandler
 import dev.macroid.actions.QuickActionClient
 import dev.macroid.actions.QuickActionFeedback
@@ -108,6 +118,10 @@ object MacroidRuntime : ClipboardPushTrigger {
     private var peerCapabilities: Set<String> = DeviceHello.V1_CAPABILITIES.toSet()
     private lateinit var fileDropEngine: FileDropEngine
     private lateinit var fileDropHandler: FileDropMessageHandler
+    private lateinit var fileHistory: FileTransferHistory
+    private lateinit var phoneFiles: PhoneFileLibrary
+    @Volatile
+    private var pendingOutboundAck: FileDropOffer? = null
     @Volatile
     private var outboundCacheFile: File? = null
     private lateinit var shizukuController: ShizukuClipboardController
@@ -249,6 +263,9 @@ object MacroidRuntime : ClipboardPushTrigger {
         val downloads = File(appContext.cacheDir, "filedrop-verified").also { it.mkdirs() }
         val temp = File(appContext.cacheDir, "filedrop-tmp").also { it.mkdirs() }
         fileDropEngine = FileDropEngine(FileDropStorage(downloads, temp))
+        fileHistory = FileTransferHistory(appContext)
+        phoneFiles = PhoneFileLibrary(appContext)
+        stateHolder.setFileHistory(fileHistory.entries())
         fileDropHandler = FileDropMessageHandler(
             engine = fileDropEngine,
             localDeviceId = deviceId,
@@ -277,7 +294,9 @@ object MacroidRuntime : ClipboardPushTrigger {
                         stateHolder.setPendingFileDrop(null)
                         stateHolder.setFileDropProgress(null)
                         stateHolder.setLastReceivedFile(file.name)
+                        recordFileHistory(file.name, FileTransferHistoryEntry.Kind.RECEIVED)
                         FileDropNotifier.clear(appContext)
+                        FileDropNotifier.showReceived(appContext, file.name)
                         publish(
                             feedback = if (published != null) {
                                 RuntimeCopy.savedToDownloads(strings, file.name)
@@ -298,7 +317,49 @@ object MacroidRuntime : ClipboardPushTrigger {
                     publish(feedback = message)
                 }
             },
-            onOutboundFinished = { deleteOutboundCache() }
+            onOutboundFinished = { offer ->
+                deleteOutboundCache()
+                if (offer != null) {
+                    pendingOutboundAck = offer
+                    recordFileHistory(offer.filename, FileTransferHistoryEntry.Kind.SENT)
+                    scope.launch {
+                        publish(feedback = RuntimeCopy.fileWaitingAck(strings, offer.filename))
+                        delay(8_000)
+                        if (pendingOutboundAck?.transferId == offer.transferId) {
+                            pendingOutboundAck = null
+                            publish(feedback = RuntimeCopy.fileSent(strings, offer.filename))
+                        }
+                    }
+                }
+            },
+            onList = { request: FileListRequest -> phoneFiles.list(request.path) },
+            onPull = { request: FilePullRequest ->
+                val cached = phoneFiles.copyForPull(request.path)
+                if (cached == null) {
+                    FileListResult(
+                        path = FileBrowsePath.parent(request.path),
+                        entries = emptyList(),
+                        error = "not_found"
+                    )
+                } else {
+                    sendCachedFile(cached, null)
+                    null
+                }
+            },
+            onRename = { request -> phoneFiles.rename(request.path, request.newName) },
+            onDelete = { request -> phoneFiles.delete(request.path) },
+            onAck = { ack: FileDropAck ->
+                scope.launch {
+                    val pending = pendingOutboundAck
+                    if (pending != null && pending.transferId == ack.transferId) {
+                        pendingOutboundAck = null
+                        stateHolder.setLastDeliveredFile(ack.filename)
+                        recordFileHistory(ack.filename, FileTransferHistoryEntry.Kind.DELIVERED)
+                        FileDropNotifier.showDelivered(appContext, ack.filename)
+                        publish(feedback = RuntimeCopy.fileDelivered(strings, ack.filename))
+                    }
+                }
+            }
         )
         transport.session.register(fileDropHandler)
         orchestrator = SyncOrchestrator(
@@ -1257,6 +1318,27 @@ object MacroidRuntime : ClipboardPushTrigger {
         )
     }
 
+    fun clearFileHistory() {
+        if (::fileHistory.isInitialized) {
+            fileHistory.clear()
+            stateHolder.setFileHistory(emptyList())
+            publish()
+        }
+    }
+
+    fun openDownloadsFolder() {
+        if (!::appContext.isInitialized) return
+        if (!DownloadsFolder.open(appContext) && ::strings.isInitialized) {
+            publish(feedback = RuntimeCopy.openDownloadsFailed(strings))
+        }
+    }
+
+    private fun recordFileHistory(filename: String, kind: FileTransferHistoryEntry.Kind) {
+        if (!::fileHistory.isInitialized) return
+        fileHistory.record(filename, kind)
+        stateHolder.setFileHistory(fileHistory.entries())
+    }
+
     fun clearRecent() {
         stateHolder.clearRecent()
         publish()
@@ -1294,10 +1376,14 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     suspend fun declineIncomingFileDrop() {
         try {
+            val filename = fileDropEngine.pendingIncoming?.sanitizedFilename
             val decline = fileDropEngine.decline()
             stateHolder.setPendingFileDrop(null)
             FileDropNotifier.clear(appContext)
             fileDropHandler.sendAccept(decline)
+            if (filename != null) {
+                recordFileHistory(filename, FileTransferHistoryEntry.Kind.DECLINED)
+            }
             publish(feedback = RuntimeCopy.fileDeclined(strings))
         } catch (error: CancellationException) {
             throw error
@@ -1307,9 +1393,15 @@ object MacroidRuntime : ClipboardPushTrigger {
     }
 
     suspend fun cancelFileDrop() {
+        val filename = fileDropEngine.outboundOffer?.filename
+            ?: fileDropEngine.inboundProgress?.filename
+            ?: fileDropEngine.pendingIncoming?.sanitizedFilename
         val cancel = fileDropEngine.cancelOutbound() ?: fileDropEngine.cancelInbound()
         if (cancel != null) {
             fileDropHandler.sendCancel(cancel)
+            if (filename != null) {
+                recordFileHistory(filename, FileTransferHistoryEntry.Kind.CANCELLED)
+            }
         }
         deleteOutboundCache()
         stateHolder.setPendingFileDrop(null)

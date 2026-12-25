@@ -69,6 +69,12 @@ data class FileDropCancel(
     val reason: String? = null
 )
 
+@Serializable
+data class FileDropAck(
+    val transferId: String,
+    val filename: String
+)
+
 object FileDropDigest {
     fun sha256(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)

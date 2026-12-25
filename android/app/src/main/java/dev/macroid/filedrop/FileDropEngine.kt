@@ -70,6 +70,9 @@ class FileDropEngine(
             }
         }
 
+    val outboundOffer: FileDropOffer?
+        get() = synchronized(lock) { outbound?.offer }
+
     fun beginSend(file: File, mimeType: String? = null, transferId: String = dev.macroid.protocol.newTransferId()): FileDropOffer =
         synchronized(lock) {
             if (outbound != null) throw FileDropException(FileDropError.BUSY)

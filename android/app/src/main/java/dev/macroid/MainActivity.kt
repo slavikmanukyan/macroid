@@ -40,6 +40,10 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private val storagePermission = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { /* Listing still returns files Macroid can already read. */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MacroidRuntime.ensureInitialized(this)
@@ -49,6 +53,7 @@ open class MainActivity : ComponentActivity() {
         MacroidRuntime.refreshShizuku()
         MacroidRuntime.refreshNotificationAccess()
         MacroidRuntime.filePickLauncher = { openDocument.launch(arrayOf("*/*")) }
+        requestStorageAccessIfNeeded()
         enableEdgeToEdge()
         setContent {
             MacroidTheme {
@@ -113,6 +118,27 @@ open class MainActivity : ComponentActivity() {
             permissionGranted = granted,
             rationaleHandled = notificationRationaleHandled()
         )
+    }
+
+    private fun requestStorageAccessIfNeeded() {
+        val needed = storagePermissions().filter { permission ->
+            ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED
+        }
+        if (needed.isNotEmpty()) {
+            storagePermission.launch(needed.toTypedArray())
+        }
+    }
+
+    private fun storagePermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO
+            )
+        } else {
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
     }
 
     private fun requestNotificationPermissionAfterRationale() {

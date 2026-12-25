@@ -159,7 +159,17 @@
     <string name="file_drop_receiving">Receiving %1$s</string>
     <string name="file_drop_sending">Sending %1$s</string>
     <string name="file_drop_progress">%1$s / %2$s · %3$d%%</string>
-    <string name="file_drop_saved">Saved %1$s</string>
+    <string name="file_drop_saved">Received %1$s</string>
+    <string name="file_drop_delivered">Mac received %1$s</string>
+    <string name="file_drop_received_title">File received</string>
+    <string name="file_drop_received_body">Saved %1$s to Downloads</string>
+    <string name="file_drop_delivered_title">File received</string>
+    <string name="file_drop_delivered_body">The Mac received %1$s</string>
+    <string name="file_history_title">File activity</string>
+    <string name="file_history_empty">Sent and received files appear here.</string>
+    <string name="file_history_clear">Clear</string>
+    <string name="open_downloads">Open Downloads</string>
+    <string name="open_downloads_failed">Could not open the Downloads folder.</string>
     <string name="file_drop_notification_body">%1$s (%2$s) from %3$s</string>
     <string name="transfer_percent">%1$d%%</string>
     <string name="transfer_direction_in">Incoming transfer</string>
@@ -190,7 +200,9 @@
     <string name="feedback_action_no_capability">The paired Mac does not advertise quick actions</string>
     <string name="feedback_action_unsent">%1$s could not be sent</string>
     <string name="feedback_incoming_file">Incoming file %1$s needs confirmation.</string>
-    <string name="feedback_saved_file">Saved %1$s</string>
+    <string name="feedback_saved_file">Received %1$s</string>
+    <string name="feedback_file_delivered">The Mac received %1$s.</string>
+    <string name="feedback_file_waiting_ack">Sent %1$s. Waiting for the Mac to confirm.</string>
     <string name="feedback_media_cancelled">Media transfer cancelled</string>
     <string name="feedback_file_unreadable">That file could not be read.</string>
     <string name="feedback_file_accept_failed">Could not accept the incoming file.</string>
@@ -199,6 +211,7 @@
     <string name="feedback_file_cancelled">File transfer cancelled.</string>
     <string name="feedback_pair_before_file">Pair with a Mac before sending a file</string>
     <string name="feedback_file_offered">Offered %1$s to the Mac.</string>
+    <string name="feedback_file_sent">Sent %1$s.</string>
     <string name="feedback_file_start_failed">Could not start the file transfer.</string>
     <string name="feedback_pair_before_actions">Pair with a Mac before sending quick actions</string>
     <string name="feedback_action_timeout">No response from the Mac</string>

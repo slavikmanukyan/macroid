@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,13 +42,15 @@ fun TransferCard(
     onAccept: () -> Unit,
     onDecline: () -> Unit,
     onCancelFileDrop: () -> Unit,
-    onCancelMedia: () -> Unit
+    onCancelMedia: () -> Unit,
+    onOpenDownloads: () -> Unit = {}
 ) {
     val pending = state.pendingFileDrop
     val fileProgress = state.fileDropProgress
     val mediaProgress = state.mediaProgress
     val saved = state.lastReceivedFile
-    if (pending == null && fileProgress == null && mediaProgress == null && saved == null) {
+    val delivered = state.lastDeliveredFile
+    if (pending == null && fileProgress == null && mediaProgress == null && saved == null && delivered == null) {
         return
     }
 
@@ -96,6 +99,12 @@ fun TransferCard(
                     )
                 }
             }
+        }
+        delivered?.let { name ->
+            AssistChip(
+                onClick = {},
+                label = { Text(stringResource(R.string.file_drop_delivered, name)) }
+            )
         }
     }
 }

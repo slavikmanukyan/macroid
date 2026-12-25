@@ -45,7 +45,42 @@ object FileDropNotifier {
         manager.notify(NOTIFICATION_ID, notification)
     }
 
+    fun showReceived(context: Context, filename: String) {
+        showStatus(
+            context,
+            RECEIVED_NOTIFICATION_ID,
+            context.getString(R.string.file_drop_received_title),
+            context.getString(R.string.file_drop_received_body, filename)
+        )
+    }
+
+    fun showDelivered(context: Context, filename: String) {
+        showStatus(
+            context,
+            DELIVERED_NOTIFICATION_ID,
+            context.getString(R.string.file_drop_delivered_title),
+            context.getString(R.string.file_drop_delivered_body, filename)
+        )
+    }
+
     fun clear(context: Context) {
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
+
+    private fun showStatus(context: Context, id: Int, title: String, body: String) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.file_drop_channel), NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_macroid)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(id, notification)
+    }
+
+    const val RECEIVED_NOTIFICATION_ID = 17492
+    const val DELIVERED_NOTIFICATION_ID = 17493
 }

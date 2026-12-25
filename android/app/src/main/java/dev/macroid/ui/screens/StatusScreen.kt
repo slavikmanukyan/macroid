@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -88,8 +89,10 @@ fun StatusScreen(
     onCopyRecent: (SyncedClipboardItem) -> Unit,
     onCopyHost: (String) -> Boolean = { false },
     onClearRecent: () -> Unit,
+    onClearFileHistory: () -> Unit = {},
     onCancelMedia: () -> Unit = {},
     onSendFile: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
     onAcceptFileDrop: () -> Unit = {},
     onDeclineFileDrop: () -> Unit = {},
     onCancelFileDrop: () -> Unit = {},
@@ -199,12 +202,19 @@ fun StatusScreen(
                     }
                 }
             }
+            OutlinedButton(
+                onClick = onOpenDownloads,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.open_downloads))
+            }
             TransferCard(
                 state = state,
                 onAccept = onAcceptFileDrop,
                 onDecline = onDeclineFileDrop,
                 onCancelFileDrop = onCancelFileDrop,
-                onCancelMedia = onCancelMedia
+                onCancelMedia = onCancelMedia,
+                onOpenDownloads = onOpenDownloads
             )
             SyncToggleCard(
                 checked = state.syncEnabled,
@@ -221,6 +231,10 @@ fun StatusScreen(
                     icon = Icons.Outlined.Info
                 )
             }
+            FileHistoryList(
+                items = state.fileHistory,
+                onClear = onClearFileHistory
+            )
             RecentList(
                 items = state.recentItems,
                 onCopy = onCopyRecent,
@@ -575,6 +589,38 @@ private fun CompactActionChip(
         ) {
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun FileHistoryList(
+    items: List<dev.macroid.filedrop.FileTransferHistoryEntry>,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(stringResource(R.string.file_history_title), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = onClear, enabled = items.isNotEmpty()) {
+            Text(stringResource(R.string.file_history_clear))
+        }
+    }
+    if (items.isEmpty()) {
+        Text(
+            stringResource(R.string.file_history_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        items.take(8).forEach { item ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(MacroidSpacing.section)) {
+                    Text(item.summary())
+                }
+            }
         }
     }
 }
