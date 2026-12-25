@@ -8,6 +8,18 @@ public enum PairingFailure: Error, Equatable, Sendable {
     case alreadyPaired
 }
 
+public enum PairingInvalidationReason: String, Equatable, Sendable {
+    case invalidCode
+    case invalidPayload
+    case alreadyPaired
+    case rateLimited
+}
+
+public enum PairingEvent: Equatable, Sendable {
+    case codeInvalidated(reason: PairingInvalidationReason)
+    case rateLimited(retryAfterSeconds: Int)
+}
+
 /// Pairing codes, global 5/300s lockout, and token issuance.
 public actor PairingManager {
     private let tokenStore: any TokenStore
@@ -21,6 +33,7 @@ public actor PairingManager {
     private var activeCode: String?
     private var codeExpiresAt: Date?
     private var failureTimestamps: [Date] = []
+    private var eventContinuations: [UUID: AsyncStream<PairingEvent>.Continuation] = [:]
 
     public init(
         tokenStore: any TokenStore,
@@ -38,6 +51,16 @@ public actor PairingManager {
         self.codeTTL = codeTTL
         self.rateLimitWindow = rateLimitWindow
         self.maxAttempts = maxAttempts
+    }
+
+    public func events() -> AsyncStream<PairingEvent> {
+        AsyncStream { continuation in
+            let id = UUID()
+            eventContinuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeContinuation(id) }
+            }
+        }
     }
 
     public func beginPairing(port: Int) -> PairingQR {
@@ -82,6 +105,7 @@ public actor PairingManager {
         pruneFailures()
         if failureTimestamps.count >= maxAttempts {
             invalidateActiveCode()
+            emit(.rateLimited(retryAfterSeconds: retryAfterSeconds()))
         }
     }
 
@@ -89,18 +113,21 @@ public actor PairingManager {
     public func recordInvalidPayload() {
         invalidateActiveCode()
         recordFailure()
+        emitFailureEvent(defaultReason: .invalidPayload)
     }
 
     public func completePairing(_ request: PairingRequest, wsPort: Int) async throws -> PairingResponse {
         pruneFailures()
         if failureTimestamps.count >= maxAttempts {
             invalidateActiveCode()
+            emit(.rateLimited(retryAfterSeconds: retryAfterSeconds()))
             throw PairingFailure.rateLimited
         }
 
         guard PairingRequestValidation.validate(request) else {
             invalidateActiveCode()
             recordFailure()
+            emitFailureEvent(defaultReason: .invalidPayload)
             throw PairingFailure.invalidPayload
         }
 
@@ -111,11 +138,13 @@ public actor PairingManager {
         guard matches && unexpired && activeCode != nil else {
             invalidateActiveCode()
             recordFailure()
+            emitFailureEvent(defaultReason: .invalidCode)
             throw PairingFailure.invalidCode
         }
 
         if try await tokenStore.device(id: request.deviceId) != nil {
             invalidateActiveCode()
+            emit(.codeInvalidated(reason: .alreadyPaired))
             throw PairingFailure.alreadyPaired
         }
 
@@ -200,5 +229,23 @@ public actor PairingManager {
         if clock.now() >= expires {
             invalidateActiveCode()
         }
+    }
+
+    private func emitFailureEvent(defaultReason: PairingInvalidationReason) {
+        if failureTimestamps.count >= maxAttempts {
+            emit(.rateLimited(retryAfterSeconds: retryAfterSeconds()))
+        } else {
+            emit(.codeInvalidated(reason: defaultReason))
+        }
+    }
+
+    private func emit(_ event: PairingEvent) {
+        for continuation in eventContinuations.values {
+            continuation.yield(event)
+        }
+    }
+
+    private func removeContinuation(_ id: UUID) {
+        eventContinuations.removeValue(forKey: id)
     }
 }

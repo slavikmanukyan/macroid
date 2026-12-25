@@ -54,6 +54,8 @@ struct PairingView: View {
 
             if let session = model.pairingSession {
                 pairingBody(session)
+            } else if let notice = model.pairingNotice {
+                pairingLockoutBanner(notice)
             } else if let error = model.lastError {
                 MacroidStatusBanner(text: error, isError: true)
                     .padding(.vertical, 24)
@@ -102,9 +104,16 @@ struct PairingView: View {
     private func pairingBody(_ session: PairingSession) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = session.remainingSeconds(at: context.date)
-            let expired = model.pairingSessionExpired || session.isExpired(at: context.date)
+            let lockoutRemaining = model.pairingLockoutUntil
+                .map { max(0, Int(ceil($0.timeIntervalSince(context.date)))) } ?? 0
+            let lockedOut = lockoutRemaining > 0
+            let expired = lockedOut || model.pairingSessionExpired || session.isExpired(at: context.date)
 
             VStack(spacing: 14) {
+                if let notice = model.pairingNotice {
+                    MacroidStatusBanner(text: notice, isError: true)
+                }
+
                 QRCodeView(payload: session.uri, dimension: 248)
                     .opacity(expired ? 0.35 : 1)
 
@@ -123,9 +132,13 @@ struct PairingView: View {
                     .accessibilityLabel("Pairing code \(session.code)")
 
                 HStack(spacing: 6) {
-                    Image(systemName: expired ? "exclamationmark.circle.fill" : "timer")
-                    Text(expired ? "Code expired" : "Expires in \(PairingSupport.countdownLabel(remainingSeconds: remaining))")
-                        .monospacedDigit()
+                    Image(systemName: lockedOut ? "lock.fill" : (expired ? "exclamationmark.circle.fill" : "timer"))
+                    Text(
+                        lockedOut
+                            ? "Locked for \(PairingSupport.countdownLabel(remainingSeconds: lockoutRemaining))"
+                            : (expired ? "Code expired" : "Expires in \(PairingSupport.countdownLabel(remainingSeconds: remaining))")
+                    )
+                    .monospacedDigit()
                 }
                 .font(.callout.weight(.medium))
                 .foregroundStyle(expired ? Color.red : Color.secondary)
@@ -135,7 +148,11 @@ struct PairingView: View {
                     (expired ? MacroidTheme.errorFill : MacroidTheme.cardFill),
                     in: Capsule()
                 )
-                .accessibilityLabel(expired ? "Pairing code expired" : "Pairing code expires in \(remaining) seconds")
+                .accessibilityLabel(
+                    lockedOut
+                        ? "Pairing locked for \(lockoutRemaining) seconds"
+                        : (expired ? "Pairing code expired" : "Pairing code expires in \(remaining) seconds")
+                )
 
                 DisclosureGroup("Manual details") {
                     VStack(spacing: 6) {
@@ -155,12 +172,37 @@ struct PairingView: View {
         }
     }
 
+    @ViewBuilder
+    private func pairingLockoutBanner(_ notice: String) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let lockoutRemaining = model.pairingLockoutUntil
+                .map { max(0, Int(ceil($0.timeIntervalSince(context.date)))) } ?? 0
+            VStack(spacing: 12) {
+                MacroidStatusBanner(text: notice, isError: true)
+                if lockoutRemaining > 0 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                        Text("Locked for \(PairingSupport.countdownLabel(remainingSeconds: lockoutRemaining))")
+                            .monospacedDigit()
+                    }
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(Color.red)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(MacroidTheme.errorFill, in: Capsule())
+                }
+            }
+            .padding(.vertical, 24)
+        }
+    }
+
     private var pairingActions: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
+            let lockedOut = (model.pairingLockoutUntil?.timeIntervalSince(context.date) ?? 0) > 0
             let expired = model.pairingSession != nil
-                && (model.pairingSessionExpired || model.pairingSession?.isExpired(at: context.date) == true)
+                && (lockedOut || model.pairingSessionExpired || model.pairingSession?.isExpired(at: context.date) == true)
             HStack {
-                if expired {
+                if expired && !lockedOut {
                     Button("Regenerate Code") {
                         Task { await model.regeneratePairingCode() }
                     }
@@ -172,7 +214,7 @@ struct PairingView: View {
                         Task { await model.regeneratePairingCode() }
                     }
                     .buttonStyle(.macroid)
-                    .disabled(model.isBusy)
+                    .disabled(model.isBusy || lockedOut)
                     .keyboardShortcut("r", modifiers: [.command])
                 }
 

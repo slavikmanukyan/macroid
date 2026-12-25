@@ -298,6 +298,9 @@ private fun pairingErrorText(error: PairingError): String = when (error) {
     PairingError.INVALID_CODE -> stringResource(R.string.pairing_error_code)
     PairingError.INVALID_QR -> stringResource(R.string.pairing_error_qr)
     PairingError.EXPIRED_CODE -> stringResource(R.string.pairing_error_expired)
+    PairingError.ALREADY_PAIRED -> stringResource(R.string.pairing_error_already_paired)
+    PairingError.NOT_ON_TAILNET -> stringResource(R.string.pairing_error_not_on_tailnet)
+    PairingError.INVALID_PAYLOAD -> stringResource(R.string.pairing_error_invalid_payload)
     PairingError.RATE_LIMITED -> stringResource(R.string.pairing_error_rate_limited)
     PairingError.UNREACHABLE -> stringResource(R.string.pairing_error_unreachable)
 }

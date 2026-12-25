@@ -11,6 +11,7 @@ import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.MacroidSocketClient
 import dev.macroid.transport.PairingClient
 import dev.macroid.transport.PeerEndpoint
+import dev.macroid.transport.TransportException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +74,19 @@ class SyncOrchestratorTest {
     }
 
     @Test
+    fun healthPolicyRejectionPropagatesTypedTransportError() = runBlocking {
+        val orchestrator = orchestrator(
+            FakePairingClient(healthy = false, healthError = TransportException.NotOnTailnet()),
+            FakeSocketClient()
+        )
+        val error = runCatching {
+            orchestrator.pair(PeerEndpoint("my-mac.tailnet.ts.net"), "482917", useTls = false)
+        }.exceptionOrNull()
+        assertTrue(error is TransportException.NotOnTailnet)
+        assertEquals(ConnectionStatus.UNREACHABLE, orchestrator.status.value)
+    }
+
+    @Test
     fun pauseDisconnectsAndResumeReconnects() = runBlocking {
         val socket = FakeSocketClient()
         val orchestrator = orchestrator(FakePairingClient(healthy = true), socket)
@@ -96,9 +110,13 @@ class SyncOrchestratorTest {
 }
 
 private class FakePairingClient(
-    private val healthy: Boolean
+    private val healthy: Boolean,
+    private val healthError: Exception? = null
 ) : PairingClient {
-    override suspend fun health(endpoint: PeerEndpoint): Boolean = healthy
+    override suspend fun health(endpoint: PeerEndpoint): Boolean {
+        healthError?.let { throw it }
+        return healthy
+    }
 
     override suspend fun pair(endpoint: PeerEndpoint, request: PairingRequest): PairingResponse {
         return PairingResponse(

@@ -1649,15 +1649,8 @@ object MacroidRuntime : ClipboardPushTrigger {
 
     private fun skipMessage(reason: SkipReason): String? = RuntimeCopy.skipMessage(strings, reason)
 
-    private fun mapPairingFailure(error: Exception): PairingError {
-        val message = (error.message ?: "").lowercase()
-        return when {
-            "429" in message || "rate" in message -> PairingError.RATE_LIMITED
-            "401" in message || "expired" in message || "invalid_pairing_code" in message ->
-                PairingError.EXPIRED_CODE
-            else -> PairingError.UNREACHABLE
-        }
-    }
+    private fun mapPairingFailure(error: Exception): PairingError =
+        PairingErrorMapper.map(error)
 
     private const val PREFS = "macroid.session"
     private const val KEY_DEVICE_ID = "device_id"

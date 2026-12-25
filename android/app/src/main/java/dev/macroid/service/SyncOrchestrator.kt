@@ -16,6 +16,7 @@ import dev.macroid.transport.DeviceToken
 import dev.macroid.transport.MacroidSocketClient
 import dev.macroid.transport.PairingClient
 import dev.macroid.transport.PeerEndpoint
+import dev.macroid.transport.TransportException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +78,14 @@ class SyncOrchestrator(
             pairingClient.health(endpoint)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            if (
+                error is TransportException.NotOnTailnet ||
+                error is TransportException.CleartextNotAllowed ||
+                error is TransportException.NotTailscaleHost
+            ) {
+                _status.value = ConnectionStatus.UNREACHABLE
+                throw error
+            }
             false
         }
         if (!reachable) {
