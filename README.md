@@ -1,142 +1,188 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="88" alt="">
+
 # Macroid
 
-**Peer-to-peer clipboard (and more) between Android and macOS — over Tailscale, with no cloud relay.**
+**Your Android phone and your Mac, working together over your own private network.**
+
+Shared clipboard, files, notifications, screen control and a terminal.<br>
+No cloud, no account, nothing leaves your tailnet.
 
 [![CI](https://github.com/slavikmanukyan/macroid/actions/workflows/ci.yml/badge.svg)](https://github.com/slavikmanukyan/macroid/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Protocol](https://img.shields.io/badge/protocol-v1-informational.svg)](protocol/PROTOCOL.md)
-[![macOS](https://img.shields.io/badge/macOS-14%2B-black.svg)](macos/)
-[![Android](https://img.shields.io/badge/Android-10%2B-3DDC84.svg)](android/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-171717.svg)](LICENSE)
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-171717.svg)](macos/)
+[![Android 10+](https://img.shields.io/badge/Android-10%2B-171717.svg)](android/)
+[![Protocol v1](https://img.shields.io/badge/protocol-v1-171717.svg)](protocol/PROTOCOL.md)
 
-Macroid is an open-source companion that links an Android phone (for example a Galaxy S26 Ultra) to a Mac on the **same Tailscale tailnet**. Copy on the Mac and it appears on the phone automatically. On Android 10+, sending phone → Mac is an explicit push (tile, notification, share, or app focus) because the OS blocks background clipboard reads. An optional Shizuku mode can watch the clipboard in the background; the manual push paths stay available as the zero-setup default. File drop sends a user-confirmed file over the same WebSocket. Notification mirroring forwards Android notifications to the Mac, redacted by default. After pairing, the phone can open a Mac screen stream once the Mac user turns on **Allow screen view** (off by default) and grants macOS Screen Recording permission. Pointer and keyboard control stay off until the Mac user also turns on **Allow screen control** and grants Accessibility. The wire protocol is intentionally small, versioned, and extensible so later features can land as new message types — not as a rewrite. Clipboard images, HTML/RTF, allowlisted quick actions, and screen view already use that additive path.
+[Features](#features) · [Get started](#get-started) · [Security](#security) · [How it works](#how-it-works) · [Documentation](#documentation)
 
-Traffic stays on [Tailscale](https://tailscale.com/) WireGuard. There is **no Macroid cloud**, no account, and no clipboard content leaving your tailnet.
+<img src="docs/images/hero.png" alt="Macroid in the Mac menu bar, on the Android home screen, and controlling the Mac from the phone">
 
----
+</div>
 
-## Why this exists
+## Why Macroid
 
-Continuity features are excellent inside a single vendor garden. Macroid is for people who live on **Android + Mac** and already trust Tailscale as their private network. Pair once with a 6-digit code, then clipboard text syncs both ways with SHA-256 loop prevention so your own writes never echo forever.
-
-## Architecture
-
-```mermaid
-flowchart LR
-  subgraph android [Android]
-    AC[Clipboard watcher]
-    AT[OkHttp WebSocket client]
-    AD[Discovery / QR]
-  end
-  subgraph ts [Tailscale WireGuard]
-    TN["Tailnet CGNAT\n100.64.0.0/10"]
-  end
-  subgraph mac [macOS]
-    MS[HTTP + WS host]
-    MC[NSPasteboard]
-    MD["tailscale status --json"]
-  end
-  AC <--> AT
-  AT <--> TN
-  TN <--> MS
-  MS <--> MC
-  AD --> TN
-  MD --> TN
-```
-
-The **Mac** runs a small HTTP + WebSocket server bound only to the Tailscale interface (`/v1/health`, `/v1/pair`, `/v1/capabilities`, `/v1/ws`). The **phone** is the client. After pairing, every frame is a versioned envelope:
-
-```json
-{
-  "version": 1,
-  "id": "550e8400-e29b-41d4-a716-446655440000",
-  "type": "clipboard.update",
-  "timestamp": "2026-12-19T13:00:00.000Z",
-  "sourceDeviceId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-  "payload": { }
-}
-```
-
-Full contract: [`protocol/PROTOCOL.md`](protocol/PROTOCOL.md). Deep dive: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Continuity is excellent if everything you own comes from one company. Macroid is for people who use **Android and a Mac**, and who already trust [Tailscale](https://tailscale.com/) as their private network. Pair once with a QR code and the two devices talk directly to each other, at home or away.
 
 ## Features
 
-| Now | Next |
+| | |
 | --- | --- |
-| Bidirectional UTF-8 clipboard sync | Multi-peer (more than one phone) |
-| Image / HTML / RTF clipboard media | |
-| Optional Shizuku background Android → Mac sync | |
-| Device pairing (6-digit code + QR) | |
-| File drop / AirDrop-style send | |
-| Notification mirroring (Android → Mac, redacted by default) | |
-| Allowlisted quick actions | |
-| Mac screen stream | |
-| Mac screen pointer and keyboard control | |
-| Paired phone Mac terminal | |
-| Capability negotiation (`device.hello`) | |
-| SHA-256 loop prevention | |
-| Heartbeats, health, Tailscale bind policy | |
+| **Clipboard** | Copy on the Mac, paste on the phone. Text, links, images, HTML and rich text. From the phone, push with one tap or [sync automatically with Shizuku](docs/SHIZUKU.md). |
+| **Files** | Send files either way from the app, Finder or the Android share sheet. Transfers are confirmed, resumable and checksummed. |
+| **Phone files** | Browse Downloads, Documents, Pictures and Movies from the Mac. Download, upload, rename and delete. |
+| **Mac screen** | Watch the Mac from the phone, with pinch to zoom, pan and landscape. |
+| **Mac control** | Use the phone as a trackpad and keyboard for the Mac. |
+| **Terminal** | Run shell commands on the Mac and stream the output. |
+| **Notifications** | See phone notifications on the Mac, with message text hidden until you say otherwise. |
+| **Quick actions** | Lock the Mac, pause media, mute, or open a link. |
 
-See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full list.
+Everything that lets the phone act on the Mac is **off until you turn it on**.
 
-## Security highlights
+<div align="center">
+<br>
+<img src="docs/images/android-home.png" width="23%" alt="Android home screen in dark mode">
+<img src="docs/images/android-files.png" width="23%" alt="Incoming and outgoing file transfers">
+<img src="docs/images/android-control.png" width="23%" alt="Controlling the Mac with the phone as a trackpad">
+<img src="docs/images/android-terminal.png" width="23%" alt="Mac terminal on the phone">
+</div>
 
-- **Zero cloud relays.** Packets go phone ↔ Mac on your tailnet.
-- **Tailscale CGNAT / MagicDNS only.** Example hosts: `my-mac.tailnet.ts.net`, `100.64.0.10` (generic — not real nodes). LAN and public binds are rejected in production builds.
-- **Pairing token + Bearer auth** after a short-lived 6-digit code. WebSocket upgrades use `Authorization: Bearer` only. Optional HMAC for later hardening.
-- **Clipboard privacy:** password-manager bundle/package IDs are excluded; a `sensitive` flag can skip writing secrets. Details in [`docs/SECURITY.md`](docs/SECURITY.md).
-- **Notification privacy:** mirroring is off by default. Message bodies stay hidden unless **Full notification text** is enabled.
-- **Optional Shizuku auto-sync:** off by default. Setup notes: [`docs/SHIZUKU.md`](docs/SHIZUKU.md).
-- **Phone terminal:** off by default. The paired phone can run Mac shell commands only after **Allow phone terminal** is enabled in Macroid Settings → Terminal. The phone shows the session working directory. Command history stays in memory for the app session.
-- **Screen control:** off by default. Opening the Mac screen stays look-only until the phone turns on Control. The paired phone can click and type only after the Mac user confirms **Allow screen control** and grants Accessibility. **Stop control** on the Mac leaves the stream view-only.
+### Controlling the Mac
 
-## Quick start
+Open **Mac screen** on the phone and tap **Control the Mac**. The whole screen becomes a trackpad, and the view follows the pointer.
 
-1. Put the Mac and the phone on the **same tailnet**. Follow [`docs/TAILSCALE_SETUP.md`](docs/TAILSCALE_SETUP.md).
-2. Build and run the macOS menu bar app (`macos/` — Swift Package, macOS 14+).
-3. Build and install the Android app (`android/` — minSdk 29, targetSdk 35).
-4. On the Mac, generate a pairing code. On the phone, scan the QR (or type the MagicDNS name + 6 digits).
-5. Copy text on either device. It should appear on the other.
-6. Optional: install [Shizuku](https://shizuku.rikka.app/download/), start it with Wireless Debugging, then enable **Automatic Background Sync (Shizuku)** in Macroid Settings. After a reboot, start Shizuku again unless you use root or Sui.
+| Touch | On the Mac |
+| --- | --- |
+| Slide | Move the pointer |
+| Tap, or tap twice | Click, or double-click |
+| Hold, or tap with two fingers | Right-click |
+| Hold, then slide | Drag or select |
+| Slide two fingers | Scroll |
+| Pinch | Zoom the view |
 
-Until the platform agents land, the modules are **compilable skeletons** plus a **normative protocol**. Validate the contract from any machine:
+**Keyboard** opens the phone's own keyboard, with an extra row for esc, tab, ⌘ ⇧ ⌥ ⌃ and the arrows. **Stop** returns to viewing only.
+
+## Get started
+
+You need a Mac on macOS 14 or later, a phone on Android 10 or later, and both signed in to the **same Tailscale network**. The [Tailscale guide](docs/TAILSCALE_SETUP.md) covers that part.
+
+There are no prebuilt downloads yet, so you build both apps from source.
+
+### 1. Build the Mac app
+
+With Xcode 15 or later, or a Swift 5.9 toolchain:
 
 ```bash
-python3 -m pip install -r tests/protocol/requirements.txt
-python3 tests/protocol/validate.py
+cd macos
+swift build -c release
+
+APP=Macroid.app/Contents
+mkdir -p "$APP/MacOS" "$APP/Resources"
+cp "$(swift build -c release --show-bin-path)/Macroid" "$APP/MacOS/"
+cp Resources/Info.plist "$APP/"
+cp Resources/AppIcon.icns "$APP/Resources/"
+codesign --force --sign - Macroid.app
+open Macroid.app
 ```
 
-## Repository layout
+Macroid appears in the menu bar. For a quick look during development, `swift run Macroid` also works, but notification banners need the app bundle.
 
-| Path | What lives there | Typical owner |
-| --- | --- | --- |
-| [`protocol/`](protocol/) | v1 spec, JSON Schema (Draft 2020-12), constants | Architect / protocol |
-| [`tests/protocol/`](tests/protocol/) | Golden vectors + `validate.py` | Architect / protocol |
-| [`macos/Sources/MacroidProtocol`](macos/Sources/MacroidProtocol) | Codable models matching the schemas | macOS protocol |
-| [`macos/Sources/MacroidClipboard`](macos/Sources/MacroidClipboard) | NSPasteboard + loop guard | macOS clipboard |
-| [`macos/Sources/MacroidTransport`](macos/Sources/MacroidTransport) | HTTP/WS server & auth | macOS transport |
-| [`macos/Sources/MacroidDiscovery`](macos/Sources/MacroidDiscovery) | Tailscale CLI / LocalAPI | macOS discovery |
-| [`macos/Sources/MacroidActions`](macos/Sources/MacroidActions) | Allowlisted native quick-action handlers | macOS actions |
-| [`macos/Sources/MacroidScreen`](macos/Sources/MacroidScreen) | ScreenCaptureKit JPEG capture for the paired screen view | macOS screen |
-| [`macos/Sources/MacroidControl`](macos/Sources/MacroidControl) | Accessibility pointer and keyboard injection for paired screen control | macOS control |
-| [`macos/Sources/MacroidApp`](macos/Sources/MacroidApp) | SwiftUI menu bar | macOS app |
-| [`android/.../protocol`](android/app/src/main/java/dev/macroid/protocol) | Kotlinx Serialization models | Android protocol |
-| [`android/.../transport`](android/app/src/main/java/dev/macroid/transport) | OkHttp WS + pairing client | Android transport |
-| [`android/.../clipboard`](android/app/src/main/java/dev/macroid/clipboard) | ClipboardManager + loop guard | Android clipboard |
-| [`android/.../discovery`](android/app/src/main/java/dev/macroid/discovery) | Peer / QR / manual host | Android discovery |
-| [`android/.../service`](android/app/src/main/java/dev/macroid/service) | Foreground sync + QS tile | Android service |
-| [`android/.../notifications`](android/app/src/main/java/dev/macroid/notifications) | Opt-in notification listener and mirroring | Android notifications |
-| [`android/.../ui`](android/app/src/main/java/dev/macroid/ui) | Compose + Material 3 | Android UI |
-| [`docs/`](docs/) | Architecture, security, Tailscale, roadmap | docs |
-| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Schema CI, commit lint, hygiene, Swift tests, Android unit tests | CI |
+### 2. Install the Android app
+
+With JDK 17 and the Android SDK, and the phone connected by USB:
+
+```bash
+cd android
+./gradlew installDebug
+```
+
+### 3. Pair
+
+1. On the Mac, choose **Pair a Phone…** in the Macroid menu.
+2. On the phone, tap **Pair with Mac** and scan the QR code.
+3. Copy something on the Mac. It is on the phone.
+
+### 4. Turn on what you want
+
+| Feature | Where |
+| --- | --- |
+| Screen view and control | Mac: Settings → Screen |
+| Terminal | Mac: Settings → Terminal |
+| Quick actions | Mac: Settings → Quick Actions |
+| Notifications | Phone: Settings → **Mirror to Mac** |
+| Automatic phone → Mac clipboard | Phone: Settings → **Automatic sync with Shizuku** ([guide](docs/SHIZUKU.md)) |
+
+> [!NOTE]
+> Android 10 and later stop apps from reading the clipboard in the background. That is why phone → Mac takes a tap by default: the app, the notification, the Quick Settings tile or the share sheet. Mac → phone is always automatic.
+
+## Security
+
+- **Direct connection.** Traffic goes from phone to Mac over Tailscale's WireGuard encryption. There is no Macroid server.
+- **Not on your LAN or the internet.** The Mac listens only on its Tailscale address and refuses everything else.
+- **Paired devices only.** A 6-digit code that expires in 5 minutes is exchanged for a device token, kept in the Mac's Keychain and Android's Keystore.
+- **Off by default.** Screen view, screen control, terminal, quick actions and notification mirroring each need your consent.
+- **Always visible, always stoppable.** The Mac menu shows when the phone is watching, controlling or running a command, with a Stop button.
+- **Private by habit.** Clipboard contents, keystrokes, commands and notification text are never logged.
+
+> [!IMPORTANT]
+> Macroid relies on Tailscale for encryption, and a paired phone with the terminal enabled can do anything your Mac user can. Read the [security model](docs/SECURITY.md) before turning it on.
+
+## How it works
+
+The Mac hosts a small HTTP and WebSocket server. The phone connects to it. Everything travels as versioned JSON messages over that one connection.
+
+```mermaid
+flowchart LR
+  subgraph phone [Android]
+    A1[Clipboard and files]
+    A2[Notifications]
+    A3[Screen, control, terminal]
+  end
+  subgraph net [Tailscale]
+    T{{WireGuard}}
+  end
+  subgraph mac [macOS menu bar app]
+    M1[Pasteboard and Downloads]
+    M2[Notification banners]
+    M3[Screen capture, input, shell]
+  end
+  A1 <--> T
+  A2 --> T
+  A3 <--> T
+  T <--> M1
+  T --> M2
+  T <--> M3
+```
+
+Each clipboard change is identified by its SHA-256 hash, so a synced copy never bounces back. New features are negotiated as capabilities, so an older app on one side keeps working.
+
+| Path | Contents |
+| --- | --- |
+| [`macos/`](macos/) | Menu bar app. Swift Package, SwiftUI. |
+| [`android/`](android/) | Phone app. Kotlin, Jetpack Compose. |
+| [`protocol/`](protocol/) | Specification, JSON Schemas and shared constants. |
+| [`tests/protocol/`](tests/protocol/) | Golden test vectors that both apps must pass. |
+| [`docs/`](docs/) | Guides and design notes. |
+
+## Documentation
+
+| Guide | What it covers |
+| --- | --- |
+| [Tailscale setup](docs/TAILSCALE_SETUP.md) | Connecting both devices, access rules and troubleshooting |
+| [Automatic sync with Shizuku](docs/SHIZUKU.md) | Hands-free phone → Mac clipboard |
+| [Architecture](docs/ARCHITECTURE.md) | How the apps are built and how each feature works |
+| [Security model](docs/SECURITY.md) | What is trusted, what is not, and every control |
+| [Security audit](docs/security-audit.md) | Findings from the December 2026 review |
+| [Protocol](protocol/PROTOCOL.md) | The complete wire format |
+| [Roadmap](docs/ROADMAP.md) | What has shipped and what may come next |
 
 ## Contributing
 
-Please read [CONTRIBUTING.md](CONTRIBUTING.md). The short version:
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). This repository is public, so please use example hostnames and addresses, never your own.
 
-- **Conventional Commits** on every commit (`feat(protocol): …`, `docs(readme): …`).
-- This repository is **public**. Never commit secrets, real emails, real Tailscale IPs, hostnames, or tokens. Use generic examples only.
-- Treat `protocol/` as the API: if you change the wire format, update schemas **and** golden vectors in the same PR.
+Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE) © Macroid Contributors
+[MIT](LICENSE) © Macroid Contributors. The Android app includes the Geist typefaces under the [SIL Open Font License](docs/licenses/Geist-OFL.txt).

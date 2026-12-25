@@ -1,8 +1,18 @@
 # Architecture
 
-Macroid is a **paired 1:1 companion**: a macOS host and an Android client on the same Tailscale tailnet. This document describes process layout, the pairing sequence, and clipboard sync including loop prevention.
+Macroid pairs one Mac with one Android phone on the same Tailscale network. The Mac hosts, the phone connects, and every feature shares a single WebSocket. This document explains how the pieces fit together.
 
-Related: [PROTOCOL.md](../protocol/PROTOCOL.md), [SECURITY.md](SECURITY.md), [TAILSCALE_SETUP.md](TAILSCALE_SETUP.md).
+**Contents**
+
+- [Process layout](#process-layout)
+- [Pairing](#pairing)
+- [Clipboard sync](#clipboard-sync-and-loop-prevention) · [Android limits](#android-10-clipboard) · [Shizuku](#optional-shizuku-background-sync)
+- [Messages and capabilities](#messages-and-capabilities)
+- [Screen view](#screen-view) · [Screen control](#screen-control) · [Terminal](#phone-terminal)
+- [Files](#files) · [Notifications](#notifications)
+- [Reconnecting](#heartbeats-and-reconnect) · [Failures](#failure-domains) · [Extending](#extending-the-system)
+
+See also the [protocol](../protocol/PROTOCOL.md), the [security model](SECURITY.md) and the [Tailscale guide](TAILSCALE_SETUP.md).
 
 ## Process layout
 
@@ -48,14 +58,14 @@ flowchart TB
 
 - Does not listen. Dials the host over MagicDNS (`*.ts.net`) for cleartext `ws://`. CGNAT and Tailscale IPv6 ULA remain protocol-valid hosts; Android `network_security_config` cannot grant CIDR-scoped cleartext, so raw IP literals are not used for Android `ws://`. `wss://` via `tailscale cert` also works on `*.ts.net`.
 - Runs a **foreground `specialUse` service** that keeps the WebSocket alive and **writes** inbound Mac clipboard text. Android 15 caps `dataSync` foreground services; a persistent Tailscale socket uses `FOREGROUND_SERVICE_TYPE_SPECIAL_USE`. On Android 10+, a foreground service **cannot read** `ClipboardManager.getPrimaryClip()` unless the app is focused or is the default IME.
-- `RECEIVE_BOOT_COMPLETED` is not declared yet. It will be added when a `BootReceiver` is implemented to restart sync after reboot.
+- Does not start on boot. Open the app once after a restart to resume syncing.
 - Android → Mac therefore uses explicit, focused push paths (see [Android clipboard](#android-10-clipboard)).
 
 Shared language is JSON envelopes defined in `protocol/schemas/`. Swift `MacroidProtocol` and Kotlin `dev.macroid.protocol` MUST stay field-compatible with those schemas.
 
-## Pairing sequence
+## Pairing
 
-The human who can see the Mac proves they also hold the phone. Tailscale already proves both nodes are on the tailnet.
+Tailscale proves both devices are on your network. The code proves that the person holding the phone can also see the Mac.
 
 ```mermaid
 sequenceDiagram
@@ -69,7 +79,7 @@ sequenceDiagram
   Mac->>Mac: Random 6-digit code, TTL 300s
   Mac->>User: Show code + QR (host, port, code, deviceId)
   User->>Phone: Scan QR or type MagicDNS + code
-    Phone->>TS: Dial my-mac.tailnet.ts.net:17490 (MagicDNS; Android cleartext)
+  Phone->>TS: Dial my-mac.tailnet.ts.net:17490 (MagicDNS; Android cleartext)
   Phone->>Mac: POST /v1/pair (pairingCode, deviceId, platform)
   alt code valid and source is CGNAT
     Mac->>Phone: 200 deviceToken, wsUrl, peerDeviceId
@@ -100,7 +110,7 @@ Deep link form: `macroid://pair?v=1&host=my-mac.tailnet.ts.net&port=17490&code=4
 
 ## Clipboard sync and loop prevention
 
-Without a hash guard, writing the peer’s clipboard retriggers the local watcher and the payload ping-pongs until someone kills the app.
+Writing the other device’s clipboard triggers the local watcher. Without a guard, the same text would bounce between the devices forever. Macroid recognizes its own writes by their hash.
 
 **Identity of a snapshot** is `sha256(utf8(text))` plus `byteLength = len(utf8(text))`. Envelope `id` is *not* used for loop detection (each hop mints a new id).
 
@@ -182,38 +192,95 @@ flowchart TB
 Android 10+ blocks background `ClipboardManager` reads. Users who already run [Shizuku](https://shizuku.rikka.app/) can opt in to automatic phone → Mac sync:
 
 1. Install Shizuku and start it (Wireless Debugging on Android 11+, or root / Sui).
-2. In Macroid Settings, enable **Automatic Background Sync (Shizuku)** (off by default).
+2. In Macroid Settings, enable **Automatic sync with Shizuku** (off by default).
 3. Grant Macroid the Shizuku permission when prompted.
 
 Macroid then binds a Shizuku UserService that runs as shell UID 2000, which holds `READ_CLIPBOARD_IN_BACKGROUND`. The UserService registers a hidden `IOnPrimaryClipChangedListener` and returns clip text plus `ClipDescription.EXTRA_IS_SENSITIVE` over AIDL. Hidden `IClipboard` signatures differ across Android 10–16 and some One UI builds (`callingPackage`, `userId`, `attributionTag`, `deviceId`); Macroid tries those overloads defensively.
 
 The captured clip still goes through the existing loop guard, sensitive-clip filter, UTF-8 `clipboard.update` payload, and 1 MiB size cap. Clips Macroid just wrote from the Mac are not re-broadcast. If Shizuku is missing, stopped, or the permission is revoked, Macroid tears the UserService down and the tile / notification / share / focus paths keep working. After a reboot, start Shizuku again unless the device uses root or Sui.
 
-## Message router
+## Messages and capabilities
 
-Transport delivers envelopes to a namespace-keyed `MessageRouter` (`clipboard`, `device`, `file`, `notification`, `action`, `screen`, `terminal`, `ping`, `pong`). Feature agents register a `MessageHandling` implementation. Unknown namespaces are ignored. Do not add a second socket or a process-wide `onEnvelope` closure.
+Every message is an envelope with a `namespace.action` type. The transport hands it to a `MessageRouter`, which picks the handler registered for that namespace. Unknown namespaces are ignored.
 
-## Capability negotiation
+The first message from each side is `device.hello`, which lists its capabilities. A feature is available only when **both** sides list it, so an older app keeps working with what it knows.
 
-First WebSocket message from each side is `device.hello`. A feature is enabled only if **both** advertise it. v1 clipboard apps require `clipboard.text`. v1.1 adds `clipboard.image` and `clipboard.html`; peers that omit those tokens keep text-only sync. File drop requires `file.drop` on both hellos and uses `file.drop.offer` / `accept` / `chunk` / `complete` / `cancel` on the same WebSocket. Notification mirroring requires `notification.mirror`. Quick actions require `action.invoke` on both hellos, and the Mac still default-denies each catalog action until the user grants it. Screen view requires `screen.view` on both hellos and uses `screen.start` / `stop` / `status` / `frame` on the same authenticated WebSocket. Screen control requires `screen.control` on both hellos and uses `screen.control` / `screen.control.status` / `screen.pointer` / `screen.key` on that same WebSocket; the Mac still default-denies pointer and keyboard injection until the user enables **Allow screen control**. The phone terminal requires `terminal.shell` on both hellos and uses `terminal.run` / `stop` / `output` / `status` on the same authenticated WebSocket; the Mac still default-denies shell commands until the user enables **Allow phone terminal**. Unknown future types are ignored by peers that do not implement them.
+| Feature | Capability | Messages | Also needs consent |
+| --- | --- | --- | --- |
+| Clipboard text | `clipboard.text` | `clipboard.update`, `ack`, `request` | |
+| Images, HTML, RTF | `clipboard.image`, `clipboard.html` | `clipboard.image`, `clipboard.update` | |
+| File transfer | `file.drop` | `file.drop.offer`, `accept`, `chunk`, `complete`, `cancel` | Receiver accepts each file |
+| Browse phone files | `file.browse` | `file.list`, `file.list.result`, `file.pull` | Android storage permission |
+| Rename, delete | `file.manage` | `file.rename`, `file.delete`, `file.mutate.result` | Mac confirms each delete |
+| Notifications | `notification.mirror` | `notification.post`, `dismiss`, `action` | Phone: Mirror to Mac |
+| Quick actions | `action.invoke` | `action.invoke` and its result | Mac: each action |
+| Screen view | `screen.view` | `screen.start`, `stop`, `status`, `frame` | Mac: Allow screen view |
+| Screen control | `screen.control` | `screen.control`, `screen.pointer`, `screen.key` | Mac: Allow screen control |
+| Terminal | `terminal.shell` | `terminal.run`, `stop`, `output`, `status` | Mac: Allow phone terminal |
 
 ## Screen view
 
-The paired phone can open a Mac screen stream from the connected home screen. Screen view is off on the Mac until the user turns on **Allow screen view**. After that opt-in, the Mac captures the main display only after `screen.start`, JPEG-encodes downscaled frames, and sends `screen.frame` on the existing Bearer-authenticated WebSocket. Capture requires macOS Screen Recording permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state. The Mac menu bar shows an eye indicator and a **Stop viewing** button while a phone is watching. The phone viewer supports pinch-zoom, pan, and landscape, and hides the status card while frames are live. If the Tailscale socket reconnects while that screen route is still open and the stream was live or still starting, the phone shows a short reconnecting state and sends `screen.start` again. A Mac **Stop viewing** or opt-out stays in effect until the phone reopens the view. Backgrounding or leaving the route still sends `screen.stop` and does not resume capture. Pointer and keyboard control is a separate opt-in described below.
+After the user turns on **Allow screen view**, the phone can ask for the Mac's main display.
+
+1. The phone sends `screen.start`. Nothing is captured before that.
+2. The Mac captures the display, scales it down and sends JPEG `screen.frame` messages.
+3. The phone draws each frame, with local zoom and pan in any orientation.
+
+| Situation | What happens |
+| --- | --- |
+| Screen Recording permission is missing | The Mac asks for it, and both apps show `permission_required` |
+| The connection drops while watching | The phone shows a reconnecting state and sends `screen.start` again |
+| **Stop viewing** is pressed on the Mac | The stream ends and stays off until the phone reopens the view |
+| The phone leaves the view or goes to the background | It sends `screen.stop` |
+
+The Mac menu bar shows an eye while a phone is watching.
 
 ## Screen control
 
-The paired phone can click and type on the Mac while the screen stream is open. Opening the viewer stays look-only until the phone user turns on Control. Screen control is off on the Mac until the user confirms **Allow screen control**. After that opt-in, and only while **Allow screen view** is on and the stream is running, the phone sends normalized `screen.pointer` and `screen.key` events on the existing Bearer-authenticated WebSocket. The phone maps taps through the current zoom and pan, and can send two-finger scroll, double-tap, long-press right click, and Command, Option, Control, and Shift. Printable keys sent with Command or Control use the ANSI virtual key code; plain typing stays on the Unicode path. Injection requires macOS Accessibility permission. If that permission is missing, the host requests it and both apps show a clear `permission_required` state; the phone retries after Accessibility is granted. If the opt-in is off, both apps show `unavailable` / `disabled_on_host`. Pause on the phone and **Stop control** on the Mac stop injection and leave the stream view-only. Control also stops on `screen.stop`, disconnect, unpair, or when the Mac user turns the opt-in off.
+Watching is always view-only until the phone user taps **Control the Mac**. The Mac must also have **Allow screen control** on, the Accessibility permission granted and a stream running.
+
+**Pointer.** The phone acts as a trackpad. It keeps its own pointer position, moves it by the finger's travel with mild acceleration, and draws a ring there straight away. The Mac's real cursor follows a few frames later. Positions are sent as fractions of the display, so resolution does not matter.
+
+| Gesture | `screen.pointer` |
+| --- | --- |
+| Slide | `move`, at most one about every 30 ms |
+| Tap | `click`. Quick taps raise `clickCount` to 2 and 3 |
+| Hold, or two-finger tap | `click` with the right button |
+| Hold, then slide | `down`, `move`, `up` |
+| Slide two fingers | `scroll`, in whole lines with the remainder carried over |
+| Pinch | Nothing. Zoom is local to the phone |
+
+On a tall phone the view starts zoomed in and pans to keep the pointer visible.
+
+**Keyboard.** A hidden text field receives whatever the phone's keyboard produces, including swipes and autocorrect. Macroid compares each edit with the last and sends the difference as `screen.key` messages. Modifiers from the key row apply to one press. With ⌘ or ⌃ held, letters are sent as key codes so shortcuts work in any keyboard layout. Plain typing is sent as Unicode text.
+
+Control ends when either side presses **Stop**, and on disconnect, unpair, the end of the stream, or when the setting is turned off. The Mac releases any button still held.
 
 ## Phone terminal
 
-The paired phone can open a Mac terminal from the connected home screen. After the user enables **Allow phone terminal** on the Mac, `terminal.run` starts one login-shell command, `terminal.output` streams stdout/stderr, and `terminal.stop` ends a running command. The host keeps a session working directory, starts it at the home folder, updates it after each command, and reports it on `terminal.status`. The phone shows that directory. Disconnect, unpair, or turning the terminal off resets the directory to home. The host ignores terminal messages until the WebSocket session is paired and Bearer-authenticated. If the Mac setting is off, both apps show `permission_required`. Disconnect or unpair stops any running command. Leaving the terminal screen leaves a running command alive; the home screen shows that running state and keeps Stop available. The phone keeps command history in memory for the app session, with recall, copy, and clear, and does not persist or log that history. The shell runs in its own process group so stop reaches child processes, and the Mac menu bar shows the command text with a Stop control. This runner cannot answer prompts. Commands inherit Macroid's privacy permissions; see [SECURITY.md](SECURITY.md).
+After the user turns on **Allow phone terminal**, the phone can run one command at a time in the Mac's login shell.
 
-## Notification mirroring (Android → Mac)
+- `terminal.run` starts a command, `terminal.output` streams its output and `terminal.stop` ends it along with any child processes.
+- The working directory starts at the home folder and follows `cd`. It resets on disconnect, unpair or when the setting is turned off.
+- Leaving the terminal screen does not stop a command. The home screen shows that it is running and offers **Stop**.
+- Command history stays in memory for the app session.
+- Commands cannot answer interactive prompts.
 
-Android notification mirroring is opt-in and off by default. After the user enables **Notification mirroring** and grants Notification Access, `MacroidNotificationListenerService` forwards posted notifications as `notification.post` and removals as `notification.dismiss`. Ongoing / foreground-service posts, lock-screen-secret, local-only, group-summary, and Macroid’s own notifications are skipped. Bodies are replaced with `Notification content hidden` unless **Full notification text** is on.
+Commands run with Macroid's own macOS permissions. See the [security model](SECURITY.md#phone-terminal).
 
-The Mac shows inbound posts as `UNUserNotificationCenter` banners behind `MirroredNotificationPresenting` so unit tests do not need notification entitlements. Dismissing a banner sends `notification.dismiss` back to the originating phone; activating an action sends `notification.action`. Echo dismissals are suppressed on both sides.
+## Files
+
+**Transfers.** Either side can offer a file. The receiver sees the name, size and sender, and accepts or declines. Chunks travel over the shared WebSocket, can resume after a short disconnect, and are checked against a SHA-256 hash of the whole file. Files are saved to Downloads on both platforms.
+
+**Phone files.** The Mac can browse `Downloads`, `Documents`, `Pictures` and `Movies` on the phone. Paths are relative to those folders, and anything that tries to leave them is refused. Downloading a file asks the phone to start a normal transfer, which the Mac accepts without a second prompt because the user just requested it. Renaming and deleting are separate messages, and the Mac asks before every delete.
+
+## Notifications
+
+Mirroring goes from Android to the Mac and is off by default. Once **Mirror to Mac** is on and Notification Access is granted, the phone forwards new notifications and their removal.
+
+- Skipped: ongoing and foreground-service notifications, lock-screen secrets, local-only posts, group summaries and Macroid's own.
+- Message text is replaced with `Notification content hidden` unless **Show full text** is on.
+- Dismissing or acting on a banner on the Mac does the same on the phone.
 
 ## Heartbeats and reconnect
 
@@ -223,7 +290,7 @@ Either side may `ping` with a UUID `nonce`. The other must `pong` the same nonce
 
 | Failure | Behavior |
 | --- | --- |
-| Tailscale down | Connect fails; UI shows “tailnet unreachable” |
+| Tailscale down | Connect fails; the phone shows “Mac unreachable” with Retry |
 | Host not bound to CGNAT | Client cannot dial; host refuses non-CGNAT sources with 403 |
 | Pairing expired | 401 `invalid_pairing_code`; generate a new code |
 | Clipboard > 1 MiB | Do not send; inbound → ack `too_large` |

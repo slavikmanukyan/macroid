@@ -1,27 +1,26 @@
-# Optional Shizuku background clipboard sync
+# Automatic sync with Shizuku
 
-Macroid’s default Android → Mac path is an explicit push: Quick Settings tile, notification action, Share sheet, or app focus. That path needs no extra apps.
+By default, sending the phone's clipboard to the Mac takes one tap: the app, the notification, the Quick Settings tile or the share sheet. Android 10 and later block apps from reading the clipboard in the background, so Macroid cannot do it silently on its own.
 
-Android 10+ blocks background clipboard reads. If you want copies on the phone to appear on the Mac without tapping Push, you can opt in to Shizuku.
+[Shizuku](https://shizuku.rikka.app/) is a separate app that can grant that access. With it, anything you copy on the phone appears on the Mac by itself. It is optional and off by default.
 
-## Setup
+## Set it up
 
 1. Install [Shizuku](https://shizuku.rikka.app/download/).
-2. Start Shizuku:
-   - **Android 11+ without a computer:** enable Developer options → Wireless debugging, then follow Shizuku’s on-device start flow.
-   - **Root / Sui:** start Shizuku or Sui as usual.
-3. Open Macroid → Settings → enable **Automatic Background Sync (Shizuku)**. The switch is off by default.
-4. Grant Macroid permission in the Shizuku prompt.
+2. Start Shizuku.
+   - **Android 11 or later, no computer:** turn on Developer options → Wireless debugging, then follow the steps in Shizuku.
+   - **Rooted, or using Sui:** start it as usual.
+3. In Macroid, open **Settings** and turn on **Automatic sync with Shizuku**.
+4. Allow Macroid when Shizuku asks.
 
-Status in Settings shows **Not installed**, **Shizuku not running**, **Permission required**, or **Active**.
+Macroid's Settings show the current state: **Not installed**, **Shizuku not running**, **Permission required** or **Active**.
 
-## After reboot
+> [!IMPORTANT]
+> On phones without root, Shizuku stops when the phone restarts. Start it again, then reopen Macroid.
 
-On non-rooted phones, Shizuku stops when the device restarts. Start Shizuku again (Wireless Debugging), then reopen Macroid. Root / Sui setups usually come back without that extra step.
+## Good to know
 
-## What stays the same
-
-- Tile, notification, Share sheet, and in-app Push still work if Shizuku is off or unavailable.
-- Sensitive clips (password managers, OTPs) are not auto-pushed unless **Sync sensitive clips** is on.
-- Clipboard text still uses the existing `clipboard.update` protocol, UTF-8 digest, SHA-256 loop guard, and 1 MiB size cap.
-- Traffic stays on the Tailscale tailnet. Shizuku only grants local clipboard access on the phone.
+- One-tap push keeps working when Shizuku is off or unavailable.
+- Passwords, one-time codes and other clips marked as sensitive are not sent unless **Include sensitive clips** is on.
+- The same 1 MiB text limit and loop prevention apply.
+- Shizuku only provides clipboard access on the phone. Everything still travels over your tailnet.
