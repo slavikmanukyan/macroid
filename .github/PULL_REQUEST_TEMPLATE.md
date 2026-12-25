@@ -1,21 +1,18 @@
-## Summary
+## What changed and why?
 
-<!-- What changed and why. Reference protocol types / modules by name. -->
+<!-- Use a conventional title, for example fix(android): restore clipboard sync. -->
+<!-- Link a related issue with Closes #123 when applicable. -->
 
-## Module
+## Verification
 
-- [ ] `protocol/`
-- [ ] `macos/` (`MacroidProtocol` / `MacroidClipboard` / `MacroidTransport` / `MacroidDiscovery` / `MacroidApp`)
-- [ ] `android/` (`protocol` / `transport` / `clipboard` / `discovery` / `service` / `ui`)
-- [ ] `docs/` or CI
+<!-- List commands, results and devices tested. Mention anything still untested. -->
 
-## Protocol
+## Screenshots or video
 
-- [ ] No wire-format change, **or** schemas + golden vectors in `tests/protocol/vectors/` were updated
-- [ ] `python3 tests/protocol/validate.py` passes locally
+<!-- For visual changes, show before and after with sample data only. -->
 
-## Hygiene
+## Compatibility and privacy
 
-- [ ] Conventional Commits title (`feat(scope): …`)
-- [ ] No secrets, tokens, real Tailscale IPs/hostnames, emails, or `.env` files
-- [ ] Examples stay generic (`100.64.0.10`, `my-mac.tailnet.ts.net`)
+- [ ] I checked compatibility with the other platform and updated schemas and vectors for any wire changes.
+- [ ] I updated the relevant documentation or confirmed that behavior is unchanged.
+- [ ] Logs, examples and screenshots contain no credentials, live network identifiers or personal data.

@@ -63,7 +63,7 @@ class PairingQrParser : QrParser {
     }
 
     private fun decode(value: String): String =
-        URLDecoder.decode(value, StandardCharsets.UTF_8)
+        URLDecoder.decode(value, StandardCharsets.UTF_8.name())
 
     companion object {
         private val CODE = Regex("^[0-9]{6}$")

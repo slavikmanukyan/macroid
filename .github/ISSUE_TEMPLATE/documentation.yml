@@ -1,0 +1,23 @@
+name: Documentation correction
+description: Report missing or unclear instructions.
+labels: [documentation, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove tokens, pairing codes, IP addresses, device names and clipboard content. [Report vulnerabilities privately](https://github.com/slavikmanukyan/macroid/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: "Page or section"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "What is missing or unclear?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Suggested wording"
+    validations:
+      required: false

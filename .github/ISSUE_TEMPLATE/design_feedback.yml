@@ -1,0 +1,28 @@
+name: Design feedback
+description: Suggest an interface or accessibility improvement.
+labels: [design, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove tokens, pairing codes, IP addresses, device names and clipboard content. [Report vulnerabilities privately](https://github.com/slavikmanukyan/macroid/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: "Screen, device and app version"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "What makes this difficult to use?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Suggested improvement"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Redacted screenshot or recording"
+    validations:
+      required: false

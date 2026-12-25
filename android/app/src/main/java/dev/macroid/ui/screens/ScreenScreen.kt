@@ -57,7 +57,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -153,8 +152,9 @@ fun ScreenScreen(
         }
     }
 
-    val bitmap by produceState<ImageBitmap?>(null, state.screenFrameNonce, frameBytes) {
-        value = withContext(Dispatchers.Default) {
+    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(state.screenFrameNonce, frameBytes) {
+        bitmap = withContext(Dispatchers.Default) {
             frameBytes?.let { bytes ->
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
             }

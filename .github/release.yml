@@ -1,0 +1,10 @@
+changelog:
+  categories:
+    - title: New features
+      labels: [enhancement]
+    - title: Fixes
+      labels: [bug]
+    - title: Maintenance
+      labels: [dependencies, ci, documentation]
+    - title: Other changes
+      labels: ["*"]

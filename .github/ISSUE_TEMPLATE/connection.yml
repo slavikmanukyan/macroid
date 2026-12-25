@@ -1,0 +1,33 @@
+name: Pairing or connection problem
+description: Get help with pairing or reconnecting.
+labels: [connection, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove tokens, pairing codes, IP addresses, device names and clipboard content. [Report vulnerabilities privately](https://github.com/slavikmanukyan/macroid/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: "Where does the connection fail?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Macroid, macOS, Android and Tailscale versions"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Can the devices see each other in Tailscale?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Steps tried and redacted error text"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Redacted screenshots"
+    validations:
+      required: false

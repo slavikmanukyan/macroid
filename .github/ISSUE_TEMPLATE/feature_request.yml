@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a change to Macroid.
+labels: [enhancement, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove tokens, pairing codes, IP addresses, device names and clipboard content. [Report vulnerabilities privately](https://github.com/slavikmanukyan/macroid/security/advisories/new).
+  - type: textarea
+    attributes:
+      label: "What problem are you trying to solve?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "How should it work?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: "Alternatives you have tried"
+    validations:
+      required: false

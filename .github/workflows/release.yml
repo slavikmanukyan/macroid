@@ -1,0 +1,52 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency: release-${{ github.ref }}
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a versioned commit from main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          python3 - <<'PY'
+          import os, pathlib, plistlib, re
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+              raise SystemExit("Expected vMAJOR.MINOR.PATCH")
+          info = plistlib.loads(pathlib.Path("macos/Resources/Info.plist").read_bytes())
+          gradle = pathlib.Path("android/app/build.gradle.kts").read_text()
+          if info["CFBundleShortVersionString"] != tag[1:] or f'versionName = "{tag[1:]}"' not in gradle:
+              raise SystemExit("Update both app versions before tagging")
+          PY
+  build:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos
+          path: dist
+      - name: Prepare draft for local signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/Macroid-${GITHUB_REF_NAME#v}.dmg" \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag --generate-notes \
+            --title "Macroid ${GITHUB_REF_NAME#v}" \
+            --notes "Requires Android 10+, macOS 14+ and Tailscale on both devices. The universal Mac app is ad hoc signed and has not been notarized. Gatekeeper may block it. See the README for source build instructions."
+          echo "Finish locally with python3 scripts/sign-release.py $GITHUB_REF_NAME $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"

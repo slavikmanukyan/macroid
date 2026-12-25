@@ -1,5 +1,6 @@
 package dev.macroid.service
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -22,6 +23,8 @@ open class ClipboardPushTileService : TileService() {
         qsTile?.updateTile()
     }
 
+    // The PendingIntent overload is unavailable below API 34.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         val intent = Intent(this, ClipboardPushActivity::class.java).apply {
             putExtra(ClipboardPushActivity.EXTRA_REASON, ClipboardPushReason.QUICK_SETTINGS_TILE.name)
