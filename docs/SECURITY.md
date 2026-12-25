@@ -1,8 +1,20 @@
-# Security
+# Security model
 
-Macroid moves clipboard contents — which often include secrets — between a phone and a Mac. This document is the threat model, the network assumptions, and the controls we actually implement.
+Macroid moves sensitive data between a phone and a Mac, and can let the phone control the Mac. This document describes what it trusts, what it does not, and how each feature is protected. To report a problem, see the [security policy](../SECURITY.md).
 
-Report vulnerabilities privately if you can; do not open public issues that include live tokens, real tailnet identifiers, or clipboard dumps.
+**At a glance**
+
+| | Default | Turned on by | Also requires |
+| --- | --- | --- | --- |
+| Clipboard sync | On after pairing | Pairing | |
+| File transfer | On after pairing | Pairing | Accepting each file |
+| Phone files | On after pairing | Pairing | Android storage permission |
+| Shizuku auto-sync | Off | Phone settings | Shizuku permission |
+| Notification mirroring | Off | Phone settings | Notification Access |
+| Quick actions | Off | Mac settings, per action | |
+| Screen view | Off | Mac settings | Screen Recording |
+| Screen control | Off | Mac settings, with confirmation | Accessibility, and Control on the phone |
+| Terminal | Off | Mac settings, with confirmation | |
 
 ## What we trust
 
@@ -61,34 +73,62 @@ Clipboard data is **sensitive by default**. Controls:
 | Control | Behavior |
 | --- | --- |
 | Password-manager exclusions | macOS can often attribute `originApp` via the frontmost app. **Android cannot reliably verify `originApp`**: clipboard reads do not expose a trustworthy source package to third-party apps. Treat Android `originApp` as optional and untrusted. Prefer the `sensitive` flag and user-initiated push. |
-| `sensitive` flag | Sender MAY mark an update. Receivers SHOULD skip the system clipboard unless the user enabled “sync sensitive content”. |
+| `sensitive` flag | Sender MAY mark an update. Receivers SHOULD skip the system clipboard unless the user enabled **Include sensitive clips**. |
 | Size cap | 1 MiB UTF-8 text/HTML/RTF. Images are capped at 8 MiB and 4096 px, then downscaled. Larger payloads are not sent. |
 | Empty clipboard | Allowed, but implementations MAY debounce clears (300ms) to avoid wipe storms. |
 | No cloud history | Macroid does not persist clipboard bodies. Loop prevention keeps only `lastRemoteAppliedHash` in memory. |
 | Android 10+ read restriction | Background services cannot read the clipboard. Default Android → Mac paths require a focused activity, share sheet, or app focus. |
-| Optional Shizuku auto-sync | Off by default. When the user opts in and grants Shizuku, a shell-UID UserService can read background clips. Sensitive clips are still skipped unless “sync sensitive content” is on. Shizuku itself is a privileged helper the user installs and starts; Macroid does not bundle it. |
+| Optional Shizuku auto-sync | Off by default. When the user opts in and grants Shizuku, a shell-UID UserService can read background clips. Sensitive clips are still skipped unless **Include sensitive clips** is on. Shizuku itself is a privileged helper the user installs and starts; Macroid does not bundle it. |
 
 ## Notification privacy
 
-Notification mirroring is **off by default**. The Android listener stays disabled until the user opts in and grants Notification Access. Message bodies are redacted unless the user enables **Full notification text**. Macroid never forwards its own notifications, ongoing / foreground-service noise, lock-screen-secret alerts, local-only notifications, or group summaries. Logs may include notification `key` and `packageName`, never `title`, `text`, or `replyText`.
+Notification mirroring is **off by default**. The Android listener stays disabled until the user opts in and grants Notification Access. Message bodies are redacted unless the user enables **Show full text**. Macroid never forwards its own notifications, ongoing / foreground-service noise, lock-screen-secret alerts, local-only notifications, or group summaries. Logs may include notification `key` and `packageName`, never `title`, `text`, or `replyText`.
 
 v1 does not inspect *content* for password-shaped strings (too many false positives). Origin-app exclusion is best-effort on macOS and unreliable on Android.
 
 ## Screen view
 
-The Mac screen stream is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start capture. **Allow screen view** is off by default; a paired phone cannot start capture until the Mac user opts in. Frames travel as JPEG on the existing Tailscale connection; Macroid does not open a second port. Capture starts only after the phone sends `screen.start` and stops on `screen.stop`, disconnect, unpair, or a Stop viewing action on the Mac. If the phone is still on the screen route when the Tailscale socket reconnects, and the Mac user has not stopped viewing or turned screen view off, it may send `screen.start` again on the same paired session. It must not resume capture after the app is backgrounded, the route is closed, or the Mac user ends the stream. macOS Screen Recording permission is required after opt-in; without it the host sends no frames and reports `permission_required`. The phone sets `FLAG_SECURE` while the screen view is open. Zoom and pan stay on the phone. Frame bytes are never logged.
+- Available only to the paired device. Other tailnet members cannot start a capture.
+- Off until the Mac user turns on **Allow screen view**. macOS Screen Recording permission is also required. Without it no frames are sent.
+- Capture starts on request and stops when the phone leaves the view or goes to the background, on disconnect or unpair, or with **Stop viewing** on the Mac.
+- After a dropped connection the phone may resume a view that is still open, but never one the Mac user ended.
+- The phone blocks screenshots and screen recording of the view (`FLAG_SECURE`).
+- Frames use the existing connection, with no second port, and are never logged.
 
 ## Screen control
 
-Pointer and keyboard control is available only on the paired, Bearer-authenticated WebSocket, and only while the `screen.view` stream is running. **Allow screen control** is off by default and requires a confirmation dialog on the Mac. Opening the phone viewer stays look-only until the phone user turns on Control. A paired phone cannot inject clicks or keys until the Mac user opts in. macOS Accessibility permission is required after opt-in; without it the host injects nothing and reports `permission_required`. Pause on the phone and **Stop control** on the Mac stop injection while the stream can continue as view-only. Control also stops on `screen.stop`, disconnect, unpair, or when the Mac user turns the opt-in off. Typed keys and text are never logged.
+- Off until the Mac user turns on **Allow screen control** and confirms. macOS Accessibility permission is also required. Without it nothing is injected.
+- Works only while the screen stream is running, so the Mac always shows that a phone is connected to it.
+- The phone starts view-only. Its user must tap **Control the Mac** each time.
+- **Stop** on the phone or **Stop control** on the Mac ends control and leaves the view running. Control also ends on disconnect, unpair or when the setting is turned off.
+- Keys and typed text are never logged.
 
 ## Phone terminal
 
-The phone terminal is available only on the paired, Bearer-authenticated WebSocket. Unpaired tailnet peers cannot start a shell. The Mac default-denies the feature until the user enables **Allow phone terminal** in Settings → Terminal, after a confirmation dialog. Commands run as the Macroid process user in the login shell. The session working directory starts at the home folder, follows `cd` for later commands, and resets to home on disconnect, unpair, or when the terminal is turned off. A phone terminal command therefore inherits every privacy permission Macroid holds, including Screen Recording and Accessibility, even when **Allow screen view** and **Allow screen control** are off. One command runs at a time. The host starts the shell in its own process group and signals that group on `terminal.stop`, disconnect, or unpair. Leaving the phone terminal screen does not stop a running command; disconnect still does. Pipe reads are bounded so a leftover child cannot leave the terminal busy. The Mac menu bar shows the running command locally and offers Stop. Command text, output, and phone command history are never logged. History stays in memory for the app session and is not persisted. The phone sets `FLAG_SECURE` while the terminal screen is open. This runner cannot answer prompts.
+> [!WARNING]
+> A terminal command can do anything your Mac user account can. It also inherits every macOS permission Macroid holds, including Screen Recording and Accessibility, **even when screen view and screen control are off**.
 
-## File drop
+- Off until the Mac user turns on **Allow phone terminal** and confirms. Only the paired device can use it.
+- One command runs at a time, in its own process group. Stop, disconnect and unpair end the whole group.
+- Leaving the terminal screen on the phone does not stop a command.
+- The Mac menu bar shows the running command and offers **Stop**.
+- The working directory resets to the home folder on disconnect, unpair or when the terminal is turned off.
+- Commands, output and history are never logged. History stays in memory for the app session.
+- The phone blocks screenshots and screen recording of the terminal.
 
-Incoming files are not written until the user confirms filename, size, and sender. Filenames are sanitized to a single path segment; traversal (`..`), leading dots, control characters, and names longer than 255 UTF-8 bytes are rejected. Temporary files are named from a validated lowercase UUID `transferId` and must resolve inside the transfer temp directory. Transfers are verified with a full-file SHA-256; a mismatch deletes the temporary file. Saves go to Downloads (macOS) or MediaStore Downloads (Android). Chunk bytes are never logged.
+## File transfer
+
+- Nothing is written until the receiver confirms the file name, size and sender. The one exception is a download the Mac user just requested from **Phone Files**.
+- File names are reduced to a single safe name. Path traversal, leading dots, control characters, reserved names and names over 255 bytes are refused.
+- Temporary files are named after a validated transfer ID and must stay inside the transfer folder. Symbolic links are refused.
+- The whole file is verified with SHA-256. A mismatch deletes it.
+- File contents are never logged.
+
+## Phone files
+
+- The Mac sees only `Downloads`, `Documents`, `Pictures` and `Movies`, and only what Android's storage permission allows.
+- Absolute paths, `..` and backslashes are refused, and the four folders themselves cannot be renamed or deleted.
+- The Mac asks for confirmation before every delete.
 
 ## Threat scenarios
 
@@ -98,20 +138,15 @@ Incoming files are not written until the user confirms filename, size, and sende
 | Random Internet host hits :17490 | Port is not on a public interface |
 | Tailnet member who is not the paired phone | No valid `deviceToken`; 401 on `/v1/ws` and `/v1/pair` without the code |
 | Shoulder-surfs the pairing code | 300s TTL; any failure invalidates the code; global 5-attempt window |
-| Compromised GitHub PR adds a webhook exfil | Code review + no network except Tailscale in the app allowlist (future) |
 | Infinite clipboard loop DoS | SHA-256 `LoopGuard` on both sides |
 | Token leaked in a screenshot / log | `macroid_` prefix for secret scanning; rotate via unpair + pair |
 | Public repo leak of a real node IP | Hygiene CI; CONTRIBUTING examples-only rule |
 
 ## Logging and crash reports
 
-If you add telemetry later:
+Macroid has no telemetry. Any future addition must:
 
-- Opt-in only
-- Hash clipboard payloads; never send `text`
-- Redact Bearer headers and pairing codes
-- Do not include Tailscale node keys or auth keys
-
-## Disclosure
-
-This is an MIT-licensed community project. Prefer a private report describing the issue **without** live credentials. Rotate any token you believe was exposed.
+- Be opt-in
+- Hash clipboard contents and never send the text
+- Remove tokens and pairing codes
+- Leave out Tailscale node and auth keys

@@ -1,89 +1,37 @@
 # Roadmap
 
-v1 is **bidirectional UTF-8 clipboard sync** plus the pairing, capability, and transport foundation. Everything below is additive: new `type` values, new capability tokens, same envelope.
+Macroid grows by adding message types and capabilities to protocol v1. Existing apps keep working when a new feature lands.
 
-## v1 — Clipboard text (current)
+## Shipped
 
-- [x] Protocol envelope, schemas, golden vectors
-- [x] Pairing (6-digit code / QR → device token)
-- [x] `device.hello` capability negotiation
-- [x] `clipboard.update` / `ack` / `request`
-- [x] SHA-256 loop prevention
-- [x] `ping` / `pong`
-- [x] macOS NSPasteboard watcher/writer (`MacroidClipboard`)
-- [x] macOS Tailscale-bound HTTP/WS host (`MacroidTransport`)
-- [x] macOS Tailscale discovery (`MacroidDiscovery`)
-- [x] macOS menu bar host wiring (`MacroidApp` + live server, Keychain tokens, clipboard LWW/ack)
-- [x] Android ClipboardManager + foreground service (`clipboard` / `service`)
-- [x] Android OkHttp client (`transport`)
-- [x] Android discovery, QR parsing, and Compose UI
-- [x] Optional Shizuku background Android → Mac clipboard watcher (opt-in; manual push remains the default)
+| Release | Feature | Highlights |
+| --- | --- | --- |
+| 1.0 | **Clipboard text** | Pairing by QR or 6-digit code, two-way sync, loop prevention, optional [Shizuku auto-sync](SHIZUKU.md) |
+| 1.1 | **Rich clipboard** | PNG and JPEG images, HTML and RTF, size limits, progress and cancel |
+| 1.2 | **File transfer** | Finder and share sheet, confirmation, resume, SHA-256 checks, saves to Downloads |
+| 1.3 | **Notifications** | Android → Mac banners, dismiss and reply actions, message text hidden by default |
+| 1.4 | **Quick actions** | Lock, pause media, mute, open a link, each allowed separately on the Mac |
+| 1.5 | **Mac screen** | Live view with zoom, pan and reconnect, plus trackpad and keyboard control |
+| 1.6 | **Terminal** | Shell commands with streamed output, a working directory and Stop |
+| Latest | **Phone files** | Browse, download, upload, rename and delete phone files from the Mac |
 
-## v1.1 — Clipboard media
-
-- [x] `clipboard.image` with `image/png` / `image/jpeg`, size caps, downscaling
-- [x] HTML / RTF as optional extra MIME alongside `text/plain`
-- [x] Progress / cancellation for large payloads
-
-Capability tokens: `clipboard.image`, `clipboard.html`.
-
-## v1.2 — File drop
-
-AirDrop-like send from Finder / Sharesheet to the paired peer:
-
-- [x] `file.drop.offer` / `file.drop.accept` / `file.drop.chunk` / `file.drop.complete` / `file.drop.cancel`
-- [x] Resume, checksums, user confirmation on the receiver
-- [x] Default save locations (Downloads on Mac, Downloads/MediaStore on Android)
-- [x] Capability token `file.drop` in `device.hello`
-
-Stay on the existing WebSocket. Do not introduce a cloud bucket or Tailscale Funnel.
-
-## v1.3 — Notification mirroring
-
-- [x] `notification.post` / `notification.dismiss` / `notification.action`
-- [x] Android `NotificationListenerService` → macOS banners
-- [x] macOS → Android capture remains out of scope (Focus modes); Android→Mac shipped first
-- [x] Redact message bodies unless the user enables “full notification text”
-
-## v1.4 — Quick actions
-
-- [x] `action.invoke` with a small catalog: “lock Mac”, “pause media”, “open URL”, “toggle mute”
-- [x] Android Quick Settings tile and macOS menu extras
-- [x] Explicit user-granted action allowlist (no silent remote shell)
-
-## v1.5 — Screen view
-
-- [x] `screen.start` / `screen.stop` / `screen.status` / `screen.frame`
-- [x] Capability token `screen.view` in `device.hello`
-- [x] Paired, Bearer-authenticated JPEG stream on the existing WebSocket
-- [x] macOS Screen Recording permission request and missing-permission state
-- [x] Mac **Allow screen view** opt-in, off by default, with a Stop viewing control
-- [x] Android screen view opened from the connected home screen
-- [x] Pinch-zoom, pan, landscape, and a reconnect resume while the viewer stays open
-- [x] Remote click / keyboard control (`screen.control`, off by default)
-
-## v1.6 — Phone terminal
-
-- [x] `terminal.run` / `terminal.stop` / `terminal.output` / `terminal.status`
-- [x] Capability token `terminal.shell` in `device.hello`
-- [x] Paired, Bearer-authenticated shell on the existing WebSocket
-- [x] Mac default-deny until **Allow phone terminal** is enabled
-- [x] Android terminal screen opened from the connected home screen
-
-## Later
+## Under consideration
 
 | Idea | Notes |
 | --- | --- |
-| Multi-peer | One Mac, several phones; still no mesh routing through Macroid |
-| iOS client | Out of v1 scope; protocol is platform-tagged (`android` / `macos` only today) |
-| Shared clipboard history | Local-only, opt-in, encrypted at rest |
-| Required HMAC | Flip v1 optional HMAC to mandatory without changing the envelope |
-| Tailscale LocalAPI on Android | Richer discovery than QR / manual host |
-| Files as Tailscale Funnel | **Won’t do** — Funnel would expose Macroid to the Internet |
+| Several phones per Mac | One Mac, more than one paired phone. No routing between phones. |
+| Shared clipboard history | Local only, opt-in, encrypted at rest. |
+| Required message signing | HMAC is specified and optional today. It can become mandatory without a new message format. |
+| Automatic discovery on Android | Find the Mac through Tailscale instead of a QR code. |
+| iOS app | The protocol identifies platforms, but only Android and macOS exist today. |
 
-## Stability rules
+## Not planned
 
-- Additive message types keep `version: 1`.
-- Unknown types are ignored.
-- Breaking envelope changes require `version: 2` and a new schema directory.
-- Every new type ships with JSON Schema + golden vectors in the same PR.
+- **Cloud relay or Tailscale Funnel.** Either would expose Macroid outside your private network.
+- **Mac → Android notifications.** macOS does not offer a supported way to read them.
+
+## Compatibility rules
+
+- New message types keep `version: 1`, and apps ignore types they do not know.
+- A breaking change to the message envelope needs `version: 2` and its own schema directory.
+- Every new type ships with a JSON Schema and golden test vectors in the same pull request.

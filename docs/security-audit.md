@@ -1,6 +1,6 @@
-# Security audit (December 2026)
+# Security audit, December 2026
 
-This note records the hardening pass on `main` for pairing, transport, file drop, quick actions, Android intents, and public-repo hygiene. The standing threat model remains [`docs/SECURITY.md`](SECURITY.md).
+This is a record of a hardening pass covering pairing, transport, file drop, quick actions, Android intents, and public-repo hygiene. The standing threat model remains [`docs/SECURITY.md`](SECURITY.md).
 
 ## 1. Threat model and scope
 
@@ -13,7 +13,7 @@ Macroid is a Tailscale-only Android ↔ macOS companion. The audit assumed:
 
 Layers inspected: pairing and token storage, WebSocket handshake, bind policy, frame/JSON/clipboard/file size caps, file-drop path handling, quick-action allowlists, Android manifest/intents/share URIs, sensitive clipboard markers, and log/hygiene rules.
 
-## 2. Findings fixed in this PR
+## 2. Findings and fixes
 
 | Severity | Finding | Root cause | Fix | Tests |
 | --- | --- | --- | --- | --- |

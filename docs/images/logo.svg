@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Macroid">
+  <rect x="0.5" y="0.5" width="127" height="127" rx="29.5" fill="#171717" stroke="#3a3a3a"/>
+  <g transform="translate(64 64) scale(1.42) translate(-54 -56)">
+    <path d="M32 71V44a11 11 0 0 1 22 0V57M54 57V44a11 11 0 0 1 22 0V71" fill="none" stroke="#f2f2f2" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="54" cy="72" r="4.4" fill="#3dd68c"/>
+  </g>
+</svg>

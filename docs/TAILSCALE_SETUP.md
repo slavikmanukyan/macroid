@@ -1,12 +1,10 @@
-# Tailscale setup (macOS + Android)
+# Tailscale setup
 
-Macroid does not replace Tailscale. Both devices must already be nodes on the **same tailnet**. This guide uses only generic names.
-
-Official installers: [https://tailscale.com/download](https://tailscale.com/download)
+Macroid uses [Tailscale](https://tailscale.com/) as its private network. Both devices must be on the **same tailnet** before you pair them. All names and addresses below are examples.
 
 ## 1. Create or join a tailnet
 
-1. Install Tailscale on the Mac and sign in.
+1. [Install Tailscale](https://tailscale.com/download) on the Mac and sign in.
 2. Install Tailscale on the Android phone and sign in with the **same tailnet** (same account, or an invited user on that tailnet).
 3. In the Tailscale admin console, confirm both devices show as **connected**.
 
@@ -19,13 +17,14 @@ my-phone.tailnet.ts.net
 
 and CGNAT addresses in `100.64.0.0/10`, for example `100.64.0.10`. **Do not paste your real names or IPs into GitHub issues.**
 
-## 2. Enable MagicDNS (recommended)
+## 2. Keep MagicDNS on
 
-In the admin console, keep **MagicDNS** enabled (the Tailscale default) so Macroid can dial `my-mac.tailnet.ts.net` instead of a CGNAT literal.
+In the admin console, leave **MagicDNS** enabled, which is the default. The phone finds the Mac by name, for example `my-mac.tailnet.ts.net`.
 
-Android cleartext `ws://` **requires** MagicDNS. Android `network_security_config` can allow cleartext only by domain name (`*.ts.net`); it cannot scope CIDR ranges, so the app will not open cleartext sockets to `100.64.0.0/10` or `fd7a:115c:a1e0::/48` literals. Those addresses remain valid in the protocol, schemas, and on macOS.
+> [!IMPORTANT]
+> The Android app **requires** MagicDNS. Android can limit unencrypted connections to a domain such as `*.ts.net`, but not to a range of IP addresses, so the app does not connect to raw `100.x` addresses. WireGuard still encrypts all of this traffic.
 
-`wss://` also works on `*.ts.net` when the host presents a certificate from `tailscale cert`. HTTPS is **not** required for v1 macOS ↔ Android over MagicDNS (WireGuard encrypts).
+HTTPS is not needed. If you prefer it, `wss://` works with a certificate from `tailscale cert`.
 
 ## 3. Check connectivity
 
@@ -36,13 +35,13 @@ tailscale status
 tailscale ping my-phone
 ```
 
-From a terminal that can reach the tailnet, the phone should ping the Mac’s MagicDNS name. Android’s Tailscale app should list the Mac as a peer.
+The Mac should also appear in the Tailscale app on the phone.
 
-If `tailscale ping` fails, Macroid will not connect. Fix Tailscale first (ACLs, subnet routers, “use Tailscale DNS”, expired key).
+If the ping fails, Macroid cannot connect either. Check that both devices are signed in, that their keys have not expired, that Tailscale DNS is in use, and that your access rules allow the connection.
 
-## 4. ACLs
+## 4. Access rules
 
-Default tailnets allow node-to-node traffic. If you use custom ACLs, allow TCP **17490** between the phone and the Mac. Example (generic):
+A default tailnet needs no changes. If you use custom ACLs, allow TCP **17490** from the phone to the Mac:
 
 ```json
 {
@@ -56,41 +55,41 @@ Default tailnets allow node-to-node traffic. If you use custom ACLs, allow TCP *
 }
 ```
 
-Tighten `src` / `dst` to tags if you tag `tag:macroid-host` and `tag:macroid-phone`.
+To be stricter, tag the two devices and use the tags for `src` and `dst`.
 
 ## 5. Run Macroid
 
-1. Start the macOS app. It should bind `17490` on the Tailscale interface.
-2. Confirm health from the Mac itself:
+1. Open Macroid on the Mac. It listens on port `17490` of the Tailscale interface.
+2. Check that it answers on the Mac:
 
    ```bash
    curl -sS http://127.0.0.1:17490/v1/health
    ```
 
-   From another tailnet node (example):
+   And from another device on the tailnet:
 
    ```bash
    curl -sS http://my-mac.tailnet.ts.net:17490/v1/health
    ```
 
-3. Open Macroid on Android, scan the QR (or enter host + 6-digit code).
-4. Keep Tailscale connected on both devices while syncing.
+3. On the Mac, choose **Pair a Phone…**. On the phone, scan the QR code, or enter the name and 6-digit code by hand.
+4. Keep Tailscale connected on both devices.
 
-## 6. Common failures
+## 6. Troubleshooting
 
-| Symptom | Likely cause |
+| What you see | Likely cause and fix |
 | --- | --- |
-| `403 not_on_tailnet` | Request did not arrive from `100.64.0.0/10` (VPN off, wrong NIC) |
-| Connection timeout | ACL blocks 17490, Tailscale disconnected, or host bound to loopback only |
-| MagicDNS does not resolve | MagicDNS disabled. Re-enable it. Android cleartext cannot fall back to a CGNAT / ULA literal; macOS MAY dial the CGNAT address shown in Tailscale |
-| Android cleartext blocked for an IP host | Expected: use `my-mac.tailnet.ts.net` (or `wss://` on `*.ts.net`) |
-| Pairing 401 | Code expired (300s) or mistyped; generate a new one |
-| Android cannot keep syncing in background | Foreground service not started / notification permission denied |
+| **Mac unreachable** on the phone | Tailscale is off on one device, the Mac is asleep, or Macroid is not running |
+| `403 not_on_tailnet` | The request did not come through Tailscale. Turn Tailscale on. |
+| Connection times out | Access rules block port 17490, or Tailscale is disconnected |
+| The name does not resolve | MagicDNS is off. Turn it on in the admin console. |
+| An IP address is rejected on the phone | Expected. Use the MagicDNS name, such as `my-mac.tailnet.ts.net`. |
+| Pairing fails | The code expired after 5 minutes or was mistyped. Generate a new one. |
+| Sync stops in the background | Allow Macroid's notifications. Android needs one to keep the connection open. |
 
-## 7. What not to do
+## 7. Stay safe
 
-- Do not port-forward 17490 on your router.
-- Do not put Tailscale auth keys into this repository, screenshots in issues, or chat logs.
-- Do not disable Tailscale’s encryption or use “exit node only” in a way that drops node-to-node paths.
+- Do not forward port 17490 on your router.
+- Do not put Tailscale auth keys, real device names or addresses in issues, screenshots or commits.
 
-When Macroid is running, `GET /v1/health` is unauthenticated **by design** (liveness). Clipboard and pairing endpoints are not.
+`GET /v1/health` answers without authentication on purpose, so you can check that the app is running. It is reachable only on your tailnet. Everything else requires pairing.
