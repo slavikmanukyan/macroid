@@ -145,7 +145,6 @@
     <string name="copy_recent_item">Copy</string>
     <string name="section_expanded">Expanded</string>
     <string name="section_collapsed">Collapsed</string>
-    <string name="push_clipboard_sent">Clipboard pushed to Mac</string>
     <string name="push_clipboard_empty">Clipboard is empty</string>
     <string name="share_sent">Sending to Macroid…</string>
     <string name="share_empty">Nothing to share</string>
@@ -231,7 +230,10 @@
     <string name="feedback_clipboard_pushed">Clipboard pushed</string>
     <string name="feedback_clipboard_image_pushed">Clipboard image pushed</string>
     <string name="feedback_peer_unreachable">Could not reach the paired Mac</string>
-    <string name="feedback_peer_no_image">The paired Mac does not advertise clipboard.image</string>
+    <string name="feedback_peer_no_image">This Mac app cannot receive images. Update Macroid on the Mac, or turn on image sync there.</string>
+    <string name="feedback_image_unreadable">That image could not be read. Copy it again, or share it to Macroid.</string>
+    <string name="feedback_image_sync_off">Turn on Images and rich text in Settings to send images.</string>
+    <string name="feedback_clipboard_from_mac">This came from the Mac, so there is nothing to send.</string>
     <string name="feedback_clipboard_too_large">Clipboard is larger than 1 MiB</string>
     <string name="tailscale_hint_offline">Tailscale does not look connected on this phone. Open Tailscale and confirm both devices are on the same tailnet.</string>
     <string name="tailscale_hint_unreachable">Tailscale is up, but MagicDNS did not resolve or the Mac did not answer. Confirm Macroid is running on the Mac.</string>
@@ -293,13 +295,9 @@
     <string name="mac_terminal_run">Run</string>
     <string name="mac_terminal_stop">Stop</string>
     <string name="mac_terminal_output_empty">Run a command to see its output here.</string>
-    <string name="mac_terminal_idle">Ready</string>
     <string name="mac_terminal_running">Command running on the Mac…</string>
     <string name="mac_terminal_running_short">running</string>
     <string name="mac_terminal_exit">exit %1$d</string>
-    <string name="mac_terminal_finished">Command finished with exit code %1$d.</string>
-    <string name="mac_terminal_failed">Command failed with exit code %1$d.</string>
-    <string name="mac_terminal_stopped">Command stopped.</string>
     <string name="mac_terminal_permission_required">Phone terminal is off on the Mac. On the Mac, open Macroid Settings → Terminal and enable Allow phone terminal.</string>
     <string name="mac_terminal_unavailable">The paired Mac cannot run a terminal command right now.</string>
     <string name="mac_terminal_busy">A command is already running on the Mac. Stop it before starting another.</string>
@@ -315,7 +313,15 @@
     <string name="mac_terminal_history_empty">Commands you run stay in memory for this app session.</string>
     <string name="mac_terminal_history_older">Previous</string>
     <string name="mac_terminal_history_newer">Next</string>
-    <string name="mac_terminal_history_copy">Copy</string>
+    <string name="mac_terminal_stopped_short">stopped</string>
+    <string name="mac_terminal_reuse">Use this command again</string>
+    <string name="mac_terminal_copy_output">Copy output</string>
+    <string name="mac_terminal_copied">Copied</string>
+    <string name="mac_terminal_clear_output">Clear output</string>
+    <string name="mac_terminal_wrap">Wrap long lines</string>
+    <string name="mac_terminal_jump_to_end">Jump to the latest output</string>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
     <string name="mac_terminal_history_clear">Clear</string>
     <string name="mac_terminal_home_running">Command running on the Mac</string>
 </resources>

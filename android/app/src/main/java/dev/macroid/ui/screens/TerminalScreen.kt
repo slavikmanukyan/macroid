@@ -1,8 +1,11 @@
 package dev.macroid.ui.screens
 
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,28 +13,37 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.WrapText
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,33 +56,60 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.macroid.R
+import dev.macroid.protocol.MAX_TERMINAL_COMMAND_CHARS
 import dev.macroid.protocol.TerminalStatus
 import dev.macroid.service.ConnectionStatus
+import dev.macroid.terminal.TerminalBlock
+import dev.macroid.terminal.TerminalScreenPolicy
+import dev.macroid.terminal.TerminalTranscript
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.theme.GeistMono
 import dev.macroid.ui.theme.MacroidSpacing
 import dev.macroid.ui.theme.MacroidTheme
 import dev.macroid.ui.theme.macroid
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TerminalScreen(
     state: MacroidUiState,
@@ -81,14 +120,49 @@ fun TerminalScreen(
     onHistoryOlder: () -> Unit = {},
     onHistoryNewer: () -> Unit = {},
     onHistorySelect: (String) -> Unit = {},
-    onHistoryCopy: () -> Unit = {},
-    onHistoryClear: () -> Unit = {}
+    onHistoryClear: () -> Unit = {},
+    onCopy: (String) -> Unit = {},
+    onClearOutput: () -> Unit = {}
 ) {
     val connected = state.connection == ConnectionStatus.CONNECTED
     val running = state.terminalStatus == TerminalStatus.RUNNING
-    val outputScroll = rememberScrollState()
+    val canRun = connected && !running && state.terminalCommandDraft.isNotBlank()
     val view = LocalView.current
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var wrap by rememberSaveable { mutableStateOf(true) }
     var historyOpen by remember { mutableStateOf(false) }
+    var following by remember { mutableStateOf(true) }
+    // The field owns its cursor, and reloads only when something other than typing sets the draft.
+    var field by remember(state.terminalDraftRevision) {
+        mutableStateOf(
+            TextFieldValue(state.terminalCommandDraft, TextRange(state.terminalCommandDraft.length))
+        )
+    }
+    val edit = { next: TextFieldValue ->
+        if (next.text.length <= MAX_TERMINAL_COMMAND_CHARS) {
+            val changed = next.text != field.text
+            field = next
+            if (changed) onCommandChange(next.text)
+        }
+    }
+    val openKeyboard: () -> Unit = {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    val run = {
+        if (canRun) {
+            historyOpen = false
+            following = true
+            onRun()
+        }
+    }
+    val reuse = { command: String ->
+        historyOpen = false
+        onHistorySelect(command)
+        openKeyboard()
+    }
+
     DisposableEffect(view) {
         val window = view.context.findActivity()?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -96,31 +170,48 @@ fun TerminalScreen(
             window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
-    LaunchedEffect(state.terminalOutput) {
-        outputScroll.animateScrollTo(outputScroll.maxValue)
+    LaunchedEffect(Unit) {
+        if (connected && state.terminalTranscript.blocks.isEmpty()) openKeyboard()
     }
+    BackHandler(enabled = historyOpen) { historyOpen = false }
     DarkSystemBars()
     MacroidTheme(darkTheme = true) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                .statusBarsPadding()
         ) {
-            TerminalHeader(state = state, onBack = onBack)
-            Text(
-                text = state.terminalOutput.ifBlank { stringResource(R.string.mac_terminal_output_empty) },
+            // On its side with the keyboard up, a phone has no room for more than the command and its output.
+            val cramped = LocalConfiguration.current.screenHeightDp < 480 && WindowInsets.isImeVisible
+            if (!cramped) {
+                TerminalHeader(
+                    state = state,
+                    wrap = wrap,
+                    onWrapChange = { wrap = it },
+                    onClearOutput = onClearOutput,
+                    onBack = onBack,
+                    modifier = Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    )
+                )
+            }
+            TerminalOutput(
+                transcript = state.terminalTranscript,
+                wrap = wrap,
+                following = following,
+                onFollowingChange = { following = it },
+                onReuse = reuse,
+                onCopy = onCopy,
                 modifier = Modifier
-                    .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(outputScroll)
-                    .padding(horizontal = MacroidSpacing.screen, vertical = MacroidSpacing.grid),
-                color = if (state.terminalOutput.isBlank()) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                style = MonoStyle
+                    .then(
+                        if (cramped) {
+                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             )
             Column(
                 modifier = Modifier
@@ -129,63 +220,27 @@ fun TerminalScreen(
                         MaterialTheme.colorScheme.surfaceContainerLow,
                         RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                     )
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(MacroidSpacing.stack),
+                    // The keyboard and the navigation bar overlap, so this takes the taller of the two.
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                    )
+                    .padding(vertical = if (cramped) MacroidSpacing.grid else MacroidSpacing.stack),
                 verticalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
             ) {
                 AnimatedVisibility(historyOpen && state.terminalHistory.isNotEmpty()) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(R.string.mac_terminal_history),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = MacroidSpacing.stack)
-                            )
-                            MacroidButton(
-                                text = stringResource(R.string.mac_terminal_history_copy),
-                                onClick = onHistoryCopy,
-                                kind = ButtonKind.LINK,
-                                compact = true
-                            )
-                            MacroidButton(
-                                text = stringResource(R.string.mac_terminal_history_clear),
-                                onClick = onHistoryClear,
-                                kind = ButtonKind.LINK,
-                                compact = true
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 200.dp)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            state.terminalHistory.asReversed().forEach { command ->
-                                Text(
-                                    text = command,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable(enabled = !running) {
-                                            onHistorySelect(command)
-                                            historyOpen = false
-                                        }
-                                        .padding(horizontal = MacroidSpacing.stack, vertical = 13.dp),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MonoStyle,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                    // A command brought back with the arrows is not something being searched for.
+                    val typed = if (state.terminalHistoryCursor >= state.terminalHistory.size) field.text else ""
+                    HistoryPanel(
+                        commands = remember(state.terminalHistory, typed) {
+                            TerminalScreenPolicy.historyMatches(state.terminalHistory, typed)
+                        },
+                        onSelect = reuse,
+                        onClear = onHistoryClear
+                    )
                 }
                 Row(
                     modifier = Modifier
+                        .padding(horizontal = MacroidSpacing.stack)
                         .fillMaxWidth()
                         .background(MaterialTheme.macroid.controlFill, RoundedCornerShape(18.dp))
                         .padding(start = MacroidSpacing.section, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -198,13 +253,19 @@ fun TerminalScreen(
                         style = InputStyle
                     )
                     BasicTextField(
-                        value = state.terminalCommandDraft,
-                        onValueChange = onCommandChange,
+                        value = field,
+                        onValueChange = edit,
+                        // Always enabled: disabling it while a command runs would close the keyboard.
                         modifier = Modifier
                             .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        enabled = connected && !running,
-                        singleLine = true,
+                            .focusRequester(focus)
+                            .onPreviewKeyEvent { event ->
+                                val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+                                if (!enter || event.isShiftPressed) return@onPreviewKeyEvent false
+                                if (event.type == KeyEventType.KeyDown) run()
+                                true
+                            },
+                        maxLines = 4,
                         textStyle = InputStyle.copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(
@@ -212,10 +273,10 @@ fun TerminalScreen(
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Send
                         ),
-                        keyboardActions = KeyboardActions(onSend = { if (connected && !running) onRun() }),
+                        keyboardActions = KeyboardActions(onSend = { run() }),
                         decorationBox = { inner ->
                             Box {
-                                if (state.terminalCommandDraft.isEmpty()) {
+                                if (field.text.isEmpty()) {
                                     Text(
                                         text = stringResource(R.string.mac_terminal_command_hint),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -229,35 +290,26 @@ fun TerminalScreen(
                     )
                     RunButton(
                         running = running,
-                        enabled = connected && (running || state.terminalCommandDraft.isNotBlank()),
-                        onClick = if (running) onStop else onRun
+                        enabled = connected && (running || canRun),
+                        onClick = if (running) onStop else run
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val hasHistory = state.terminalHistory.isNotEmpty()
-                    ToolButton(
-                        Icons.Outlined.KeyboardArrowUp,
-                        R.string.mac_terminal_history_older,
-                        hasHistory && !running,
-                        onHistoryOlder
-                    )
-                    ToolButton(
-                        Icons.Outlined.KeyboardArrowDown,
-                        R.string.mac_terminal_history_newer,
-                        hasHistory && !running,
-                        onHistoryNewer
-                    )
-                    Spacer(Modifier.weight(1f))
-                    MacroidButton(
-                        text = stringResource(R.string.mac_terminal_history),
-                        onClick = { historyOpen = !historyOpen },
-                        icon = Icons.Outlined.History,
-                        kind = ButtonKind.LINK,
-                        enabled = hasHistory,
-                        compact = true
+                if (!cramped) {
+                    KeyRow(
+                        hasHistory = state.terminalHistory.isNotEmpty(),
+                        onOlder = onHistoryOlder,
+                        onNewer = onHistoryNewer,
+                        onHistory = { historyOpen = !historyOpen },
+                        onSymbol = { symbol ->
+                            val start = field.selection.min
+                            edit(
+                                TextFieldValue(
+                                    field.text.replaceRange(start, field.selection.max, symbol),
+                                    TextRange(start + symbol.length)
+                                )
+                            )
+                            openKeyboard()
+                        }
                     )
                 }
             }
@@ -268,14 +320,247 @@ fun TerminalScreen(
 private val MonoStyle = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, fontFamily = GeistMono)
 private val InputStyle = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontFamily = GeistMono)
 
+/** Stays at the end while output arrives or the keyboard opens, until you scroll up to read. */
 @Composable
-private fun TerminalHeader(state: MacroidUiState, onBack: () -> Unit) {
-    val failed = state.terminalStatus == TerminalStatus.PERMISSION_REQUIRED ||
-        state.terminalStatus == TerminalStatus.FAILED ||
-        state.terminalStatus == TerminalStatus.ERROR ||
-        state.terminalStatus == TerminalStatus.UNAVAILABLE
-    val badge = terminalBadge(state)
-    Column(Modifier.fillMaxWidth()) {
+private fun TerminalOutput(
+    transcript: TerminalTranscript,
+    wrap: Boolean,
+    following: Boolean,
+    onFollowingChange: (Boolean) -> Unit,
+    onReuse: (String) -> Unit,
+    onCopy: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scroll = rememberScrollState()
+    val slack = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val follow by rememberUpdatedState(following)
+    LaunchedEffect(scroll) {
+        var previous = scroll.value
+        snapshotFlow { scroll.value to scroll.maxValue }.collect { (position, end) ->
+            if (end == Int.MAX_VALUE) return@collect // Not laid out yet.
+            val stay = TerminalScreenPolicy.follows(follow, previous, position, end, slack)
+            previous = position
+            if (stay != follow) onFollowingChange(stay)
+            // A finger on the screen cancels this, which must not end the collection.
+            if (stay && position < end) launch { scroll.scrollTo(end) }
+        }
+    }
+    LaunchedEffect(following) {
+        if (following) scroll.scrollTo(scroll.maxValue)
+    }
+    Box(modifier.fillMaxWidth()) {
+        if (transcript.blocks.isEmpty()) {
+            Text(
+                text = stringResource(R.string.mac_terminal_output_empty),
+                modifier = Modifier.padding(horizontal = MacroidSpacing.screen, vertical = MacroidSpacing.stack),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MonoStyle
+            )
+        }
+        SelectionContainer {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(bottom = MacroidSpacing.stack)
+            ) {
+                transcript.blocks.forEachIndexed { index, block ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.macroid.divider)
+                    CommandBlock(block, wrap, onReuse, onCopy)
+                }
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !following,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(MacroidSpacing.stack)
+        ) {
+            IconButton(
+                onClick = { onFollowingChange(true) },
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            ) {
+                Icon(
+                    Icons.Outlined.KeyboardDoubleArrowDown,
+                    contentDescription = stringResource(R.string.mac_terminal_jump_to_end),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandBlock(
+    block: TerminalBlock,
+    wrap: Boolean,
+    onReuse: (String) -> Unit,
+    onCopy: (String) -> Unit
+) {
+    // Plenty of tools report progress on stderr, so it is set apart without looking like a failure.
+    val stderr = MaterialTheme.macroid.warning
+    val output = remember(block.chunks, stderr) {
+        buildAnnotatedString {
+            block.chunks.forEach { chunk ->
+                if (chunk.stderr) withStyle(SpanStyle(color = stderr)) { append(chunk.text) } else append(chunk.text)
+            }
+        }.let { it.subSequence(0, it.text.trimEnd('\n').length) }
+    }
+    DisableSelection {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    onClickLabel = stringResource(R.string.mac_terminal_reuse),
+                    role = Role.Button
+                ) { onReuse(block.command) }
+                .heightIn(min = 48.dp)
+                .padding(start = MacroidSpacing.screen, end = MacroidSpacing.tight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MacroidSpacing.grid)
+        ) {
+            Text(
+                text = "$ ${block.command}",
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = MacroidSpacing.grid),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MonoStyle
+            )
+            BlockResult(block)
+            if (output.isNotEmpty()) {
+                IconButton(onClick = { onCopy(block.output) }) {
+                    Icon(
+                        Icons.Outlined.ContentCopy,
+                        contentDescription = stringResource(R.string.mac_terminal_copy_output),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+    if (output.isNotEmpty()) {
+        Text(
+            text = output,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+                .padding(start = MacroidSpacing.screen, end = MacroidSpacing.screen, bottom = MacroidSpacing.stack),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MonoStyle,
+            softWrap = wrap
+        )
+    }
+}
+
+@Composable
+private fun BlockResult(block: TerminalBlock) {
+    val code = block.exitCode ?: if (block.status == TerminalStatus.FAILED) 1 else 0
+    val text = when (block.status) {
+        TerminalStatus.FINISHED, TerminalStatus.FAILED -> stringResource(R.string.mac_terminal_exit, code)
+        TerminalStatus.STOPPED -> stringResource(R.string.mac_terminal_stopped_short)
+        else -> return
+    }
+    Text(
+        text = text,
+        modifier = Modifier.padding(end = if (block.chunks.isEmpty()) MacroidSpacing.stack else 0.dp),
+        color = if (code != 0) MaterialTheme.macroid.danger else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = GeistMono)
+    )
+}
+
+@Composable
+private fun HistoryPanel(commands: List<String>, onSelect: (String) -> Unit, onClear: () -> Unit) {
+    Column(Modifier.padding(horizontal = MacroidSpacing.stack)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.mac_terminal_history),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = MacroidSpacing.stack)
+            )
+            MacroidButton(
+                text = stringResource(R.string.mac_terminal_history_clear),
+                onClick = onClear,
+                kind = ButtonKind.LINK,
+                compact = true
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 200.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            commands.forEach { command ->
+                Text(
+                    text = command,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { onSelect(command) }
+                        .padding(horizontal = MacroidSpacing.stack, vertical = 13.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MonoStyle,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** History on the edges, and between them the characters a phone keyboard hides. */
+@Composable
+private fun KeyRow(
+    hasHistory: Boolean,
+    onOlder: () -> Unit,
+    onNewer: () -> Unit,
+    onHistory: () -> Unit,
+    onSymbol: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MacroidSpacing.tight),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ToolButton(Icons.Outlined.KeyboardArrowUp, R.string.mac_terminal_history_older, hasHistory, onOlder)
+        ToolButton(Icons.Outlined.KeyboardArrowDown, R.string.mac_terminal_history_newer, hasHistory, onNewer)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(MaterialTheme.shapes.small)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TerminalScreenPolicy.symbols.forEach { symbol ->
+                KeyCap(symbol, symbol, minWidth = 40.dp) { onSymbol(symbol) }
+            }
+        }
+        ToolButton(Icons.Outlined.History, R.string.mac_terminal_history, hasHistory, onHistory)
+    }
+}
+
+@Composable
+private fun TerminalHeader(
+    state: MacroidUiState,
+    wrap: Boolean,
+    onWrapChange: (Boolean) -> Unit,
+    onClearOutput: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val connected = state.connection == ConnectionStatus.CONNECTED
+    Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -287,7 +572,7 @@ private fun TerminalHeader(state: MacroidUiState, onBack: () -> Unit) {
             Column(
                 Modifier
                     .weight(1f)
-                    .padding(start = MacroidSpacing.tight, end = MacroidSpacing.stack)
+                    .padding(start = MacroidSpacing.tight, end = MacroidSpacing.grid)
             ) {
                 Text(
                     text = stringResource(R.string.mac_terminal),
@@ -295,20 +580,45 @@ private fun TerminalHeader(state: MacroidUiState, onBack: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = state.terminalCwd ?: stringResource(R.string.mac_terminal_cwd_unknown),
+                    text = state.terminalCwd?.let { TerminalScreenPolicy.shortPath(it) }
+                        ?: stringResource(R.string.mac_terminal_cwd_unknown),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (badge != null) TerminalBadge(badge, terminalStatusText(state))
+            if (connected && state.terminalStatus == TerminalStatus.RUNNING) {
+                TerminalBadge(
+                    Badge(stringResource(R.string.mac_terminal_running_short), MaterialTheme.macroid.warning),
+                    stringResource(R.string.mac_terminal_running)
+                )
+            }
+            if (state.terminalTranscript.blocks.isNotEmpty()) {
+                val wrapState = stringResource(if (wrap) R.string.state_on else R.string.state_off)
+                IconButton(
+                    onClick = { onWrapChange(!wrap) },
+                    modifier = Modifier.semantics { stateDescription = wrapState }
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.WrapText,
+                        contentDescription = stringResource(R.string.mac_terminal_wrap),
+                        tint = if (wrap) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        },
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                ToolButton(Icons.Outlined.DeleteSweep, R.string.mac_terminal_clear_output, true, onClearOutput)
+            }
         }
-        if (badge == null) {
+        terminalProblem(state)?.let { problem ->
             Text(
-                text = terminalStatusText(state),
-                modifier = Modifier.padding(horizontal = MacroidSpacing.screen, vertical = MacroidSpacing.tight),
-                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                text = problem,
+                modifier = Modifier.padding(horizontal = MacroidSpacing.screen, vertical = MacroidSpacing.grid),
+                color = if (connected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -317,30 +627,6 @@ private fun TerminalHeader(state: MacroidUiState, onBack: () -> Unit) {
 }
 
 private data class Badge(val text: String, val color: Color)
-
-/** How the last command went, short enough for the header. Anything needing words gets a line instead. */
-@Composable
-private fun terminalBadge(state: MacroidUiState): Badge? {
-    if (state.connection != ConnectionStatus.CONNECTED) return null
-    return when (state.terminalStatus) {
-        TerminalStatus.RUNNING -> Badge(
-            stringResource(R.string.mac_terminal_running_short),
-            MaterialTheme.macroid.warning
-        )
-        TerminalStatus.FINISHED -> {
-            val code = state.terminalExitCode ?: 0
-            Badge(
-                stringResource(R.string.mac_terminal_exit, code),
-                if (code == 0) MaterialTheme.macroid.success else MaterialTheme.macroid.danger
-            )
-        }
-        TerminalStatus.FAILED -> Badge(
-            stringResource(R.string.mac_terminal_exit, state.terminalExitCode ?: 1),
-            MaterialTheme.macroid.danger
-        )
-        else -> null
-    }
-}
 
 @Composable
 private fun TerminalBadge(badge: Badge, description: String) {
@@ -395,22 +681,13 @@ private fun ToolButton(icon: ImageVector, @StringRes label: Int, enabled: Boolea
     }
 }
 
+/** What keeps commands from running, or null. How a command ended is shown next to it. */
 @Composable
-private fun terminalStatusText(state: MacroidUiState): String {
+private fun terminalProblem(state: MacroidUiState): String? {
     if (state.connection != ConnectionStatus.CONNECTED) {
         return stringResource(R.string.mac_terminal_disconnected)
     }
     return when (state.terminalStatus) {
-        TerminalStatus.RUNNING -> stringResource(R.string.mac_terminal_running)
-        TerminalStatus.FINISHED -> stringResource(
-            R.string.mac_terminal_finished,
-            state.terminalExitCode ?: 0
-        )
-        TerminalStatus.FAILED -> stringResource(
-            R.string.mac_terminal_failed,
-            state.terminalExitCode ?: 1
-        )
-        TerminalStatus.STOPPED -> stringResource(R.string.mac_terminal_stopped)
         TerminalStatus.PERMISSION_REQUIRED -> stringResource(R.string.mac_terminal_permission_required)
         TerminalStatus.UNAVAILABLE -> when (state.terminalReason) {
             "busy" -> stringResource(R.string.mac_terminal_busy)
@@ -422,6 +699,6 @@ private fun terminalStatusText(state: MacroidUiState): String {
             "send_failed" -> stringResource(R.string.mac_terminal_send_failed)
             else -> stringResource(R.string.mac_terminal_error)
         }
-        else -> stringResource(R.string.mac_terminal_idle)
+        else -> null
     }
 }

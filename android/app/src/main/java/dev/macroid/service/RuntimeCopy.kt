@@ -104,6 +104,15 @@ object RuntimeCopy {
     fun peerMissingImageCapability(strings: StringResolver): String =
         strings.get(R.string.feedback_peer_no_image)
 
+    fun imageUnreadable(strings: StringResolver): String =
+        strings.get(R.string.feedback_image_unreadable)
+
+    fun imageSyncOff(strings: StringResolver): String =
+        strings.get(R.string.feedback_image_sync_off)
+
+    fun clipboardFromMac(strings: StringResolver): String =
+        strings.get(R.string.feedback_clipboard_from_mac)
+
     fun clipboardEmpty(strings: StringResolver): String =
         strings.get(R.string.push_clipboard_empty)
 

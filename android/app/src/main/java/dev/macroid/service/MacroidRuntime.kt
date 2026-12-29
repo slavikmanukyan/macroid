@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import dev.macroid.BuildConfig
+import dev.macroid.R
 import dev.macroid.clipboard.AndroidClipboardAccess
 import dev.macroid.clipboard.ClipboardEngine
 import dev.macroid.clipboard.ClipboardMessageHandler
@@ -12,6 +13,8 @@ import dev.macroid.clipboard.ClipboardPushBus
 import dev.macroid.clipboard.ClipboardPushReason
 import dev.macroid.clipboard.ClipboardPushTrigger
 import android.net.Uri
+import android.os.Build
+import android.widget.Toast
 import dev.macroid.filedrop.DownloadsFolder
 import dev.macroid.filedrop.FileDropEngine
 import dev.macroid.filedrop.FileDropMessageHandler
@@ -88,8 +91,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -113,8 +118,12 @@ object MacroidRuntime : ClipboardPushTrigger {
     private lateinit var localDeviceId: String
     @Volatile
     private var mediaCancelled = false
+    /** Hash of the image being uploaded, so one press does not send it twice. Main thread only. */
+    private var imageInFlight: String? = null
     @Volatile
     private var peerCapabilities: Set<String> = DeviceHello.V1_CAPABILITIES.toSet()
+    /** False until the Mac says what it supports. Before that [peerCapabilities] is only a guess. */
+    private val peerHelloSeen = MutableStateFlow(false)
     private lateinit var fileDropEngine: FileDropEngine
     private lateinit var fileDropHandler: FileDropMessageHandler
     private lateinit var fileHistory: FileTransferHistory
@@ -235,8 +244,16 @@ object MacroidRuntime : ClipboardPushTrigger {
             stateHolder.setMediaProgress(null, null)
             publish()
         }
-        clipboardEngine.onImageOutbound = { image, _ ->
-            scope.launch { sendImage(image, quiet = false) }
+        clipboardEngine.onImageOutbound = { image, reason ->
+            scope.launch {
+                val outcome = sendImage(image, quiet = false)
+                // The tile and the notification have no screen of ours to show the result on.
+                if (reason == ClipboardPushReason.QUICK_SETTINGS_TILE ||
+                    reason == ClipboardPushReason.NOTIFICATION_ACTION
+                ) {
+                    Toast.makeText(appContext, outcome, Toast.LENGTH_SHORT).show()
+                }
+            }
         }
         transport.session.register(clipboardHandler)
         notificationEngine = NotificationMirrorEngine(
@@ -256,6 +273,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         transport.session.register(
             DeviceHelloHandler { hello ->
                 peerCapabilities = hello.capabilities.toSet()
+                peerHelloSeen.value = true
                 scope.launch { resumeScreenViewIfOpen() }
             }
         )
@@ -478,7 +496,7 @@ object MacroidRuntime : ClipboardPushTrigger {
                     if (!TerminalCommandMatch.applies(output.commandId, stateHolder.state.value.terminalCommandId)) {
                         return@launch
                     }
-                    stateHolder.appendTerminalOutput(output.text)
+                    stateHolder.appendTerminalOutput(output.text, stderr = output.stream == TerminalOutput.STDERR)
                     publish()
                 }
             }
@@ -573,40 +591,78 @@ object MacroidRuntime : ClipboardPushTrigger {
         }
     }
 
-    fun onExplicitText(
-        text: String?,
+    /** Text handed to us directly, for example from the share sheet. */
+    fun onExplicitText(text: String?, reason: ClipboardPushReason) {
+        if (!initialized) return
+        scope.launch { pushExplicitText(text, reason, sensitive = false) }
+    }
+
+    /**
+     * The user pressed push. [onComplete] gets what to tell them, once the clipboard has been read
+     * and the caller no longer needs to hold window focus. A large image is still uploading then.
+     */
+    fun onExplicitClipboard(
+        clip: FocusedClipboardClip?,
         reason: ClipboardPushReason,
-        sensitive: Boolean = false,
-        onComplete: ((clipIsImage: Boolean) -> Unit)? = null,
+        onComplete: (message: String?) -> Unit,
     ) {
         if (!initialized) {
-            onComplete?.invoke(false)
+            onComplete(null)
             return
         }
         scope.launch {
-            var clipIsImage = false
+            var message: String? = null
             try {
-                if (peerSupportsImage()) {
-                    val image = clipboardEngine.snapshotImageForRequest()
-                    if (image != null) {
-                        clipIsImage = true
-                        clipboardEngine.requestPushAwaitingImage(reason)
-                        return@launch
+                val image = clipboardEngine.snapshotImageForRequest()
+                message = when {
+                    image != null -> pushExplicitImage(image, reason)
+                    clip?.imageOnly == true -> {
+                        val problem = if (stateHolder.state.value.syncMedia) {
+                            RuntimeCopy.imageUnreadable(strings)
+                        } else {
+                            RuntimeCopy.imageSyncOff(strings)
+                        }
+                        publish(feedback = problem)
+                        problem
                     }
-                }
-                when (val decision = coordinator.evaluateExplicit(text, reason)) {
-                    is PushDecision.Send -> send(decision, sensitive)
-                    is PushDecision.Skip -> publish(feedback = skipMessage(decision.reason))
+                    else -> pushExplicitText(clip?.text, reason, clip?.sensitive == true)
                 }
             } finally {
-                onComplete?.invoke(clipIsImage)
+                onComplete(message)
             }
         }
     }
 
-    suspend fun focusedClipIsImage(): Boolean {
-        if (!initialized) return false
-        return peerSupportsImage() && clipboardEngine.snapshotImageForRequest() != null
+    private fun pushExplicitImage(image: PreparedClipboardImage, reason: ClipboardPushReason): String {
+        // Opening the app may already be sending this very image.
+        if (image.sha256 == imageInFlight) return RuntimeCopy.sendingImage(strings)
+        val blocked = outboundBlocker()
+        if (blocked != null) {
+            publish(feedback = blocked)
+            return blocked
+        }
+        return if (clipboardEngine.pushImageExplicitly(image, reason)) {
+            RuntimeCopy.sendingImage(strings)
+        } else {
+            RuntimeCopy.clipboardFromMac(strings).also { publish(feedback = it) }
+        }
+    }
+
+    private suspend fun pushExplicitText(
+        text: String?,
+        reason: ClipboardPushReason,
+        sensitive: Boolean,
+    ): String? = when (val decision = coordinator.evaluateExplicit(text, reason)) {
+        is PushDecision.Send -> send(decision, sensitive)
+        is PushDecision.Skip -> {
+            val message = if (decision.reason == SkipReason.REMOTE_ECHO) {
+                RuntimeCopy.clipboardFromMac(strings)
+            } else {
+                skipMessage(decision.reason)
+            }
+            publish(feedback = message)
+            message
+        }
     }
 
     suspend fun handleSnapshot(snapshot: ClipboardSnapshot, reason: ClipboardPushReason) {
@@ -967,14 +1023,18 @@ object MacroidRuntime : ClipboardPushTrigger {
         publish()
     }
 
-    fun copyTerminalHistory(): Boolean {
-        if (!initialized) return false
-        val text = stateHolder.state.value.terminalCommandDraft.ifBlank {
-            stateHolder.state.value.terminalHistory.lastOrNull().orEmpty()
-        }
-        if (text.isBlank()) return false
+    fun clearTerminalOutput() {
+        stateHolder.clearTerminalOutput()
+        publish()
+    }
+
+    fun copyTerminalText(text: String) {
+        if (!initialized || text.isBlank()) return
         AndroidClipboardWriter(appContext).write(ClipboardDigest.snapshot(text))
-        return true
+        // Android 13 and later show their own confirmation.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            Toast.makeText(appContext, strings.get(R.string.mac_terminal_copied), Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun markTerminalDisconnected() {
@@ -1083,6 +1143,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         cancelActiveTransfersForUnpair()
         orchestrator.unpair()
         peerCapabilities = emptySet()
+        peerHelloSeen.value = false
         tokenStore.clear()
         prefs.edit()
             .remove(KEY_HOST)
@@ -1483,18 +1544,20 @@ object MacroidRuntime : ClipboardPushTrigger {
         capabilities = RuntimeSessionCleanup.localCapabilities(stateHolder.state.value.syncMedia)
     )
 
-    private suspend fun send(decision: PushDecision.Send, sensitive: Boolean, quiet: Boolean = false) {
-        if (orchestrator.session == null) {
-            if (!quiet) publish(feedback = RuntimeCopy.pairBeforePush(strings))
-            return
-        }
-        if (!stateHolder.state.value.syncEnabled) {
-            if (!quiet) publish(feedback = RuntimeCopy.syncOff(strings))
-            return
-        }
-        if (stateHolder.state.value.paused) {
-            if (!quiet) publish(feedback = RuntimeCopy.syncPaused(strings))
-            return
+    /** Why nothing can be sent right now, or null when it can. */
+    private fun outboundBlocker(): String? = when {
+        orchestrator.session == null -> RuntimeCopy.pairBeforePush(strings)
+        !stateHolder.state.value.syncEnabled -> RuntimeCopy.syncOff(strings)
+        stateHolder.state.value.paused -> RuntimeCopy.syncPaused(strings)
+        else -> null
+    }
+
+    /** Sends text and returns what happened, in words for the user. */
+    private suspend fun send(decision: PushDecision.Send, sensitive: Boolean, quiet: Boolean = false): String {
+        val blocked = outboundBlocker()
+        if (blocked != null) {
+            if (!quiet) publish(feedback = blocked)
+            return blocked
         }
         val outbound = stampOutbound(decision, sensitive)
         val html = if (peerSupportsHtml()) outbound?.update?.html else null
@@ -1516,10 +1579,10 @@ object MacroidRuntime : ClipboardPushTrigger {
                     direction = "out"
                 )
             )
-            if (!quiet) publish(feedback = RuntimeCopy.clipboardPushed(strings)) else publish()
-        } else if (!quiet) {
-            publish(feedback = RuntimeCopy.peerUnreachable(strings))
         }
+        val message = if (sent) RuntimeCopy.clipboardPushed(strings) else RuntimeCopy.peerUnreachable(strings)
+        if (!quiet) publish(feedback = message) else if (sent) publish()
+        return message
     }
 
     /**
@@ -1572,6 +1635,7 @@ object MacroidRuntime : ClipboardPushTrigger {
         val peerId = prefs.getString(KEY_PEER_ID, "") ?: ""
         val peerName = prefs.getString(KEY_PEER_NAME, host) ?: host
         peerCapabilities = DeviceHello.V1_CAPABILITIES.toSet()
+        peerHelloSeen.value = false
         orchestrator.restore(
             PairedSession(
                 endpoint = PeerEndpoint(host, port),
@@ -1670,29 +1734,23 @@ object MacroidRuntime : ClipboardPushTrigger {
     private const val KEY_NOTIFICATION_MIRRORING = "notification_mirroring"
     private const val KEY_NOTIFICATION_FULL_TEXT = "notification_full_text"
 
-    private suspend fun sendImage(image: PreparedClipboardImage, quiet: Boolean) {
-        if (orchestrator.session == null) {
-            if (!quiet) publish(feedback = RuntimeCopy.pairBeforePush(strings))
-            return
+    /** Sends an image and returns what happened, in words for the user. */
+    private suspend fun sendImage(image: PreparedClipboardImage, quiet: Boolean): String {
+        imageInFlight = image.sha256
+        var sent = false
+        val message = try {
+            val problem = outboundBlocker() ?: imageBlocker()
+            if (problem == null) sent = uploadImage(image)
+            when {
+                problem != null -> problem
+                sent -> RuntimeCopy.clipboardImagePushed(strings)
+                mediaCancelled -> RuntimeCopy.mediaTransferCancelled(strings)
+                else -> RuntimeCopy.peerUnreachable(strings)
+            }
+        } finally {
+            imageInFlight = null
+            stateHolder.setMediaProgress(null, null)
         }
-        if (!stateHolder.state.value.syncEnabled || stateHolder.state.value.paused) return
-        if (!stateHolder.state.value.syncMedia) return
-        if (!peerSupportsImage()) {
-            if (!quiet) publish(feedback = RuntimeCopy.peerMissingImageCapability(strings))
-            return
-        }
-        mediaCancelled = false
-        stateHolder.setMediaProgress(0f, RuntimeCopy.sendingImage(strings))
-        publish()
-        val sent = orchestrator.pushImage(
-            image = image,
-            cancelled = { mediaCancelled },
-            onProgress = { progress ->
-                stateHolder.setMediaProgress(progress.toFloat(), RuntimeCopy.sendingImage(strings))
-                publish()
-            },
-        )
-        stateHolder.setMediaProgress(null, null)
         if (sent) {
             stateHolder.addRecent(
                 SyncedClipboardItem(
@@ -1701,17 +1759,39 @@ object MacroidRuntime : ClipboardPushTrigger {
                     direction = "out"
                 )
             )
-            if (!quiet) publish(feedback = RuntimeCopy.clipboardImagePushed(strings)) else publish()
-        } else if (!quiet) {
-            publish(
-                feedback = if (mediaCancelled) {
-                    RuntimeCopy.mediaTransferCancelled(strings)
-                } else {
-                    RuntimeCopy.peerUnreachable(strings)
-                }
-            )
-        } else {
-            publish()
+        } else if (!mediaCancelled) {
+            clipboardEngine.forgetUnsentImage(image.sha256)
         }
+        if (!quiet) publish(feedback = message) else publish()
+        return message
     }
+
+    /**
+     * Connects first when needed: right after a start the Mac has not said yet that it takes images,
+     * and guessing no would drop the image.
+     */
+    private suspend fun imageBlocker(): String? {
+        if (!stateHolder.state.value.syncMedia) return RuntimeCopy.imageSyncOff(strings)
+        if (peerSupportsImage()) return null
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) orchestrator.connect()
+        if (orchestrator.status.value != ConnectionStatus.CONNECTED) return RuntimeCopy.peerUnreachable(strings)
+        withTimeoutOrNull(PEER_HELLO_TIMEOUT_MS) { peerHelloSeen.first { it } }
+        return if (peerSupportsImage()) null else RuntimeCopy.peerMissingImageCapability(strings)
+    }
+
+    private suspend fun uploadImage(image: PreparedClipboardImage): Boolean {
+        mediaCancelled = false
+        stateHolder.setMediaProgress(0f, RuntimeCopy.sendingImage(strings))
+        publish()
+        return orchestrator.pushImage(
+            image = image,
+            cancelled = { mediaCancelled },
+            onProgress = { progress ->
+                stateHolder.setMediaProgress(progress.toFloat(), RuntimeCopy.sendingImage(strings))
+                publish()
+            },
+        )
+    }
+
+    private const val PEER_HELLO_TIMEOUT_MS = 5_000L
 }

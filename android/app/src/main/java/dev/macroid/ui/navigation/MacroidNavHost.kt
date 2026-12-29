@@ -131,8 +131,9 @@ fun MacroidNavHost(
                 onHistoryOlder = { MacroidRuntime.recallTerminalHistory(older = true) },
                 onHistoryNewer = { MacroidRuntime.recallTerminalHistory(older = false) },
                 onHistorySelect = { MacroidRuntime.recallTerminalHistoryEntry(it) },
-                onHistoryCopy = { MacroidRuntime.copyTerminalHistory() },
-                onHistoryClear = { MacroidRuntime.clearTerminalHistory() }
+                onHistoryClear = { MacroidRuntime.clearTerminalHistory() },
+                onCopy = { MacroidRuntime.copyTerminalText(it) },
+                onClearOutput = { MacroidRuntime.clearTerminalOutput() }
             )
         }
         composable(Routes.PAIRING) {

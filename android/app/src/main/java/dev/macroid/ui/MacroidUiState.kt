@@ -4,6 +4,7 @@ import dev.macroid.protocol.DEFAULT_PORT
 import dev.macroid.protocol.PROTOCOL_VERSION
 import dev.macroid.service.ConnectionStatus
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
+import dev.macroid.terminal.TerminalTranscript
 
 data class SyncedClipboardItem(
     val text: String,
@@ -91,7 +92,9 @@ data class MacroidUiState(
     val screenControlReason: String? = null,
     val screenControlRequested: Boolean = false,
     val terminalCommandDraft: String = "",
-    val terminalOutput: String = "",
+    /** Goes up when something other than typing changes the draft, so the field knows to reload it. */
+    val terminalDraftRevision: Int = 0,
+    val terminalTranscript: TerminalTranscript = TerminalTranscript(),
     val terminalStatus: String? = null,
     val terminalReason: String? = null,
     val terminalExitCode: Int? = null,

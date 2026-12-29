@@ -204,4 +204,34 @@ class MacroidStateHolderTest {
         assertNull(holder.state.value.terminalCwd)
         assertEquals(listOf("pwd"), holder.state.value.terminalHistory)
     }
+
+    @Test
+    fun runningACommandEmptiesTheInputAndReloadsTheField() {
+        val holder = MacroidStateHolder()
+        holder.setTerminalDraft("pwd")
+        val revision = holder.state.value.terminalDraftRevision
+        holder.beginTerminalCommand("cmd-1", "pwd")
+        assertEquals("", holder.state.value.terminalCommandDraft)
+        assertEquals(revision + 1, holder.state.value.terminalDraftRevision)
+        holder.beginTerminalCommand("cmd-2", "pwd")
+        assertEquals(listOf("pwd"), holder.state.value.terminalHistory)
+        holder.recallTerminalHistory(older = true)
+        assertEquals("pwd", holder.state.value.terminalCommandDraft)
+        assertEquals(revision + 3, holder.state.value.terminalDraftRevision)
+    }
+
+    @Test
+    fun terminalOutputBelongsToItsCommandAndCanBeCleared() {
+        val holder = MacroidStateHolder()
+        holder.beginTerminalCommand("cmd-1", "false")
+        holder.appendTerminalOutput("oops\n", stderr = true)
+        holder.setTerminalStatus("failed", exitCode = 1)
+        val block = holder.state.value.terminalTranscript.blocks.single()
+        assertEquals("oops", block.output)
+        assertEquals("failed", block.status)
+        assertEquals(1, block.exitCode)
+        holder.clearTerminalOutput()
+        assertTrue(holder.state.value.terminalTranscript.blocks.isEmpty())
+        assertEquals(listOf("false"), holder.state.value.terminalHistory)
+    }
 }

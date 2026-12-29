@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
@@ -78,7 +79,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -489,6 +493,39 @@ fun MacroidButton(
             style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
             color = content,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+/** One key of the strip above the phone keyboard. Keys that latch pass [selected]. */
+@Composable
+internal fun KeyCap(
+    symbol: String,
+    description: String,
+    selected: Boolean? = null,
+    minWidth: Dp = 46.dp,
+    onClick: () -> Unit
+) {
+    val on = selected == true
+    Box(
+        modifier = Modifier
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                if (selected != null) this.selected = selected
+            }
+            .pressable(true, MaterialTheme.shapes.small, Role.Button, onClick)
+            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.macroid.controlFill)
+            .height(44.dp)
+            .widthIn(min = minWidth)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            symbol,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.clearAndSetSemantics {}
         )
     }
 }

@@ -71,4 +71,11 @@ class FocusedClipboardCaptureTest {
         assertTrue(FocusedClipboardCapture.shouldReadPrimaryItem(1))
         assertFalse(FocusedClipboardCapture.shouldReadPrimaryItem(0))
     }
+
+    @Test
+    fun imageClipIsNotTreatedAsText() {
+        assertTrue(FocusedClipboardCapture.isImageOnly(hasImageType = true, itemText = null))
+        assertFalse(FocusedClipboardCapture.isImageOnly(hasImageType = true, itemText = "cell A1"))
+        assertFalse(FocusedClipboardCapture.isImageOnly(hasImageType = false, itemText = null))
+    }
 }

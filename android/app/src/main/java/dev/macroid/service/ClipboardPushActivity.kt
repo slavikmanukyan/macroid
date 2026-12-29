@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.os.Bundle
 import android.widget.Toast
-import dev.macroid.R
 import dev.macroid.clipboard.ClipboardPushReason
 
 /**
@@ -31,21 +30,9 @@ class ClipboardPushActivity : Activity() {
             clipboard = clipboard,
             syncSensitive = MacroidRuntime.syncSensitive(),
         )
-        val text = captured?.text
-        MacroidRuntime.onExplicitText(
-            text,
-            reasonFromIntent(),
-            sensitive = captured?.sensitive == true,
-        ) { clipIsImage ->
+        MacroidRuntime.onExplicitClipboard(captured, reasonFromIntent()) { message ->
             runOnUiThread {
-                val message = if (clipIsImage) {
-                    getString(R.string.push_clipboard_sent)
-                } else if (text.isNullOrEmpty()) {
-                    getString(R.string.push_clipboard_empty)
-                } else {
-                    getString(R.string.push_clipboard_sent)
-                }
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
                 finish()
             }
         }

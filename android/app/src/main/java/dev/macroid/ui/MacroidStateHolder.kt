@@ -252,28 +252,35 @@ class MacroidStateHolder(
     }
 
     fun beginTerminalCommand(commandId: String, command: String) {
-        val prefix = if (_state.value.terminalOutput.isBlank()) "" else _state.value.terminalOutput + "\n"
-        val history = (_state.value.terminalHistory + command).takeLast(100)
+        val current = _state.value
+        // Repeating a command should not bury the one before it.
+        val history = if (current.terminalHistory.lastOrNull() == command) {
+            current.terminalHistory
+        } else {
+            (current.terminalHistory + command).takeLast(100)
+        }
         replace(
-            _state.value.copy(
+            current.copy(
                 terminalCommandId = commandId,
                 terminalStatus = "running",
                 terminalReason = null,
                 terminalExitCode = null,
-                terminalOutput = (prefix + "$ $command\n").takeLast(65_536),
+                terminalTranscript = current.terminalTranscript.begin(commandId, command),
                 terminalHistory = history,
                 terminalHistoryCursor = history.size,
-                terminalHistoryDraftBackup = ""
+                terminalHistoryDraftBackup = "",
+                terminalCommandDraft = "",
+                terminalDraftRevision = current.terminalDraftRevision + 1
             )
         )
     }
 
-    fun appendTerminalOutput(text: String) {
-        replace(
-            _state.value.copy(
-                terminalOutput = (_state.value.terminalOutput + text).takeLast(65_536)
-            )
-        )
+    fun appendTerminalOutput(text: String, stderr: Boolean = false) {
+        replace(_state.value.copy(terminalTranscript = _state.value.terminalTranscript.append(text, stderr)))
+    }
+
+    fun clearTerminalOutput() {
+        replace(_state.value.copy(terminalTranscript = _state.value.terminalTranscript.cleared()))
     }
 
     fun setTerminalStatus(
@@ -287,7 +294,8 @@ class MacroidStateHolder(
                 terminalStatus = status,
                 terminalReason = reason,
                 terminalExitCode = exitCode,
-                terminalCwd = cwd?.take(4_096)
+                terminalCwd = cwd?.take(4_096),
+                terminalTranscript = _state.value.terminalTranscript.finish(status, exitCode)
             )
         )
     }
@@ -298,7 +306,8 @@ class MacroidStateHolder(
                 terminalStatus = "idle",
                 terminalReason = "not_connected",
                 terminalCommandId = null,
-                terminalCwd = null
+                terminalCwd = null,
+                terminalTranscript = _state.value.terminalTranscript.finish(status = null)
             )
         )
     }
@@ -319,7 +328,8 @@ class MacroidStateHolder(
                 _state.value.copy(
                     terminalHistoryCursor = next,
                     terminalHistoryDraftBackup = backup,
-                    terminalCommandDraft = history[next]
+                    terminalCommandDraft = history[next],
+                    terminalDraftRevision = _state.value.terminalDraftRevision + 1
                 )
             )
             return
@@ -330,7 +340,8 @@ class MacroidStateHolder(
         replace(
             _state.value.copy(
                 terminalHistoryCursor = next.coerceAtMost(history.size),
-                terminalCommandDraft = draft
+                terminalCommandDraft = draft,
+                terminalDraftRevision = _state.value.terminalDraftRevision + 1
             )
         )
     }
@@ -340,6 +351,7 @@ class MacroidStateHolder(
         replace(
             _state.value.copy(
                 terminalCommandDraft = command.take(4_096),
+                terminalDraftRevision = _state.value.terminalDraftRevision + 1,
                 terminalHistoryCursor = if (index >= 0) index else _state.value.terminalHistory.size,
                 terminalHistoryDraftBackup = _state.value.terminalCommandDraft
             )
@@ -363,7 +375,8 @@ class MacroidStateHolder(
                 terminalReason = null,
                 terminalExitCode = null,
                 terminalCommandId = null,
-                terminalCwd = null
+                terminalCwd = null,
+                terminalTranscript = _state.value.terminalTranscript.finish(status = null)
             )
         )
     }
