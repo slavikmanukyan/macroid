@@ -117,6 +117,25 @@ class ClipboardEngine(
     }
 
     /**
+     * The user pressed push. Unlike [requestPushAwaitingImage] this sends an image that was already
+     * seen, because seeing it does not mean the Mac got it. Only the echo of the Mac's own image is
+     * held back, in which case this returns false.
+     */
+    @Synchronized
+    fun pushImageExplicitly(image: PreparedClipboardImage, reason: ClipboardPushReason): Boolean {
+        emittedOnLastPush = false
+        lastObservedHash = null
+        emitLocalImage(image, reason)
+        return emittedOnLastPush
+    }
+
+    /** An image never reached the Mac, so the next focus check should offer it again. */
+    @Synchronized
+    fun forgetUnsentImage(sha256: String) {
+        if (lastObservedHash == sha256) lastObservedHash = null
+    }
+
+    /**
      * Same policy as [requestPush], returning whether a new outbound update
      * was minted. Used by [ClipboardPushBus] so resume captures do not restamp.
      */

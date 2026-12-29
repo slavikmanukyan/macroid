@@ -6,8 +6,10 @@ import dev.macroid.protocol.ClipboardUpdate
 import dev.macroid.protocol.PreparedClipboardImage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.util.Base64
@@ -112,5 +114,55 @@ class ClipboardImageEngineTest {
         engine.requestPushAwaitingImage(ClipboardPushReason.APP_FOCUS)
         assertEquals(1, emitted)
         assertNotNull(engine.snapshotImageForRequest())
+    }
+
+    @Test
+    fun pressingPushResendsAnImageTheFocusCheckAlreadySaw() = runBlocking {
+        val engine = engineWithLocalImage()
+        var emitted = 0
+        engine.onImageOutbound = { _, _ -> emitted += 1 }
+        engine.requestPushAwaitingImage(ClipboardPushReason.APP_FOCUS)
+        engine.requestPushAwaitingImage(ClipboardPushReason.APP_FOCUS)
+        assertEquals(1, emitted)
+        val image = requireNotNull(engine.snapshotImageForRequest())
+        assertTrue(engine.pushImageExplicitly(image, ClipboardPushReason.APP_FOCUS))
+        assertTrue(engine.pushImageExplicitly(image, ClipboardPushReason.QUICK_SETTINGS_TILE))
+        assertEquals(3, emitted)
+    }
+
+    @Test
+    fun focusCheckRetriesAnImageThatNeverReachedTheMac() = runBlocking {
+        val engine = engineWithLocalImage()
+        var emitted = 0
+        engine.onImageOutbound = { image, _ ->
+            emitted += 1
+            engine.forgetUnsentImage(image.sha256)
+        }
+        engine.requestPushAwaitingImage(ClipboardPushReason.APP_FOCUS)
+        engine.requestPushAwaitingImage(ClipboardPushReason.APP_FOCUS)
+        assertEquals(2, emitted)
+    }
+
+    @Test
+    fun pressingPushDoesNotSendTheMacItsOwnImage() = runBlocking {
+        val engine = ClipboardEngine(FakeClipboardAccess(), phone)
+        val image = PreparedClipboardImage(png, "image/png", 1, 1, ClipboardDigest.sha256(png))
+        engine.applyInboundImage(
+            "550e8400-e29b-41d4-a716-446655440030",
+            "2026-12-19T13:00:02.000Z",
+            mac,
+            ClipboardImageChunks.split(image).single(),
+        )
+        var emitted = 0
+        engine.onImageOutbound = { _, _ -> emitted += 1 }
+        assertFalse(engine.pushImageExplicitly(image, ClipboardPushReason.APP_FOCUS))
+        assertEquals(0, emitted)
+    }
+
+    private fun engineWithLocalImage(): ClipboardEngine {
+        val clipboard = FakeClipboardAccess()
+        clipboard.itemCount = 1
+        clipboard.image = LocalClipboardImage(png, "image/png", 1, 1)
+        return ClipboardEngine(clipboard, phone, clock = { Instant.parse("2026-12-19T13:00:00.000Z") })
     }
 }

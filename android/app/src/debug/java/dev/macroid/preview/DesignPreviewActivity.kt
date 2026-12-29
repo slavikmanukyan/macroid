@@ -13,10 +13,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.macroid.filedrop.FileTransferHistoryEntry
 import dev.macroid.filedrop.FileTransferHistoryEntry.Kind
@@ -26,6 +28,7 @@ import dev.macroid.service.ConnectionStatus
 import dev.macroid.shizuku.ShizukuAutoSyncStatus
 import dev.macroid.ui.FileDropProgressUi
 import dev.macroid.ui.IncomingFileDropUi
+import dev.macroid.ui.MacroidStateHolder
 import dev.macroid.ui.MacroidUiState
 import dev.macroid.ui.PairingFormState
 import dev.macroid.ui.SyncedClipboardItem
@@ -37,6 +40,8 @@ import dev.macroid.ui.screens.StatusScreen
 import dev.macroid.ui.screens.TerminalScreen
 import dev.macroid.ui.theme.MacroidTheme
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Renders any screen with fake data for design review, the Android counterpart
@@ -205,25 +210,56 @@ private fun Pairing() {
     )
 }
 
+/** Commands really run through the state holder. `stream` prints slowly and `fail` fails. */
 @Composable
 private fun Terminal() {
-    var draft by remember { mutableStateOf("git status") }
-    TerminalScreen(
-        state = paired.copy(
-            terminalCommandDraft = draft,
-            terminalStatus = "finished",
-            terminalExitCode = 0,
-            terminalCwd = "~/projects/macroid",
-            terminalHistory = listOf("ls -la", "git log --oneline -3"),
-            terminalOutput = "$ git log --oneline -3\n" +
+    val holder = remember {
+        MacroidStateHolder(paired).apply {
+            fun ran(id: String, command: String, output: String) {
+                beginTerminalCommand(id, command)
+                appendTerminalOutput(output)
+                setTerminalStatus("finished", exitCode = 0, cwd = "/Users/alice/projects/macroid")
+            }
+            ran("1", "ls", "CONTRIBUTING.md\nREADME.md\nandroid\ndocs\nmacos\nprotocol\n")
+            ran(
+                "2",
+                "git log --oneline -3",
                 "18f627e style: carry the theme to transfers\n" +
-                "6738437 revert: drop the device hero card\n" +
-                "4c62326 style: fit the popup with action tiles\n"
-        ),
+                    "6738437 revert: drop the device hero card\n" +
+                    "4c62326 style: fit the popup with action tiles\n"
+            )
+            setTerminalDraft("git status")
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val state by holder.state.collectAsState()
+    TerminalScreen(
+        state = state,
         onBack = {},
-        onCommandChange = { draft = it },
-        onRun = {},
-        onStop = {}
+        onCommandChange = holder::setTerminalDraft,
+        onRun = {
+            val command = state.terminalCommandDraft.trim()
+            holder.beginTerminalCommand(command, command)
+            scope.launch {
+                repeat(if (command == "stream") 60 else 3) { line ->
+                    delay(if (command == "stream") 150 else 30)
+                    if (holder.state.value.terminalStatus != "running") return@launch
+                    holder.appendTerminalOutput("line ${line + 1} of $command, long enough to need a second row on a phone\n")
+                }
+                if (command == "fail") {
+                    holder.appendTerminalOutput("\u001B[31mfail: something went wrong\u001B[0m\n", stderr = true)
+                    holder.setTerminalStatus("failed", exitCode = 2)
+                } else {
+                    holder.setTerminalStatus("finished", exitCode = 0)
+                }
+            }
+        },
+        onStop = { holder.setTerminalStatus("stopped") },
+        onHistoryOlder = { holder.recallTerminalHistory(older = true) },
+        onHistoryNewer = { holder.recallTerminalHistory(older = false) },
+        onHistorySelect = holder::recallTerminalHistoryEntry,
+        onHistoryClear = holder::clearTerminalHistory,
+        onClearOutput = holder::clearTerminalOutput
     )
 }
 

@@ -84,8 +84,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
@@ -706,37 +704,9 @@ private fun emptyField() = TextFieldValue(
     TextRange(ScreenKeyboardInput.ANCHOR.length)
 )
 
-/** Modifiers pass [selected] and latch for one press; the rest fire straight away. */
 @Composable
-private fun KeyCap(
-    symbol: String,
-    @StringRes label: Int,
-    selected: Boolean? = null,
-    onClick: () -> Unit
-) {
-    val description = stringResource(label)
-    val on = selected == true
-    Box(
-        modifier = Modifier
-            .semantics(mergeDescendants = true) {
-                contentDescription = description
-                if (selected != null) this.selected = selected
-            }
-            .pressable(true, MaterialTheme.shapes.small, Role.Button, onClick)
-            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.macroid.controlFill)
-            .height(44.dp)
-            .widthIn(min = 46.dp)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            symbol,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.clearAndSetSemantics {}
-        )
-    }
+private fun KeyCap(symbol: String, @StringRes label: Int, selected: Boolean? = null, onClick: () -> Unit) {
+    KeyCap(symbol, stringResource(label), selected, onClick = onClick)
 }
 
 private val ChromeFill = Color(0xE61A1A1A)

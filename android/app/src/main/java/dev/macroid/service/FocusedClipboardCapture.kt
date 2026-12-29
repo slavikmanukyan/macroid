@@ -62,6 +62,13 @@ object FocusedClipboardCapture {
     ): FocusedClipboardClip? {
         val clip = clipboard.primaryClip ?: return null
         val sensitive = isSensitiveDescription(clip.description, sdkInt)
+        val imageOnly = isImageOnly(
+            hasImageType = clip.description?.hasMimeType("image/*") == true,
+            itemText = if (clip.itemCount > 0) clip.getItemAt(0).text else null,
+        )
+        if (imageOnly && !shouldSkipSensitive(sdkInt, sensitive, syncSensitive)) {
+            return FocusedClipboardClip(text = null, sensitive = sensitive, imageOnly = true)
+        }
         val text = capture(
             itemCount = clip.itemCount,
             sdkInt = sdkInt,
@@ -73,6 +80,10 @@ object FocusedClipboardCapture {
         return FocusedClipboardClip(text = text, sensitive = sensitive)
     }
 
+    /** An image clip only coerces to its content:// address, which is useless on the Mac. */
+    fun isImageOnly(hasImageType: Boolean, itemText: CharSequence?): Boolean =
+        hasImageType && itemText.isNullOrBlank()
+
     fun isSensitiveDescription(description: ClipDescription?, sdkInt: Int): Boolean {
         if (sdkInt < MIN_SENSITIVE_API || description == null) return false
         val extras = description.extras ?: return false
@@ -83,6 +94,7 @@ object FocusedClipboardCapture {
 }
 
 data class FocusedClipboardClip(
-    val text: String,
+    val text: String?,
     val sensitive: Boolean,
+    val imageOnly: Boolean = false,
 )
